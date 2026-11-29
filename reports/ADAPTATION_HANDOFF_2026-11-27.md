@@ -1,14 +1,14 @@
-# Adaptation work handoff: completed experiments and RF gating
+# Adaptation work handoff: experiments, differentiable forests and RF gating
 
-Date: November 27, 2026  
-Project: Adaptation improvement  
-Scope: NN-kNN adaptation experiments and the current RF-gating design.
+Created November 27; updated November 28, 2026.
+Project: Adaptation improvement.
+Scope: NN-kNN adaptation experiments, differentiable forests and deferred RF gating.
 
-**Current state:** all recorded adaptation studies listed below are complete through `ar4`. The active research direction is **per-forest, per-pair gating**. Its design is discussed here; **RF gating has not been implemented or evaluated**. Magnitude/direction separation remains shelved, and the original production/default adapter behavior has not been changed.
+**Current state (November 28).** The differentiable forest enables end-to-end joint training and is an experimental option. The completed regression (`sf1`) and classification (`sfc1`) comparisons show small, inconsistent predictive gains over matched frozen training. The earlier apply/skip gating design is deferred. [Implementation and results](DIFFERENTIABLE_FOREST_ADAPTER_LOCAL_2026-11-28.md).
 
-This is the combined handoff and RF-gating discussion. Start with the completed-work index, then the motivation, three gate variants and training proposal. The final sections identify implementation locations, experiment conventions and the work still needed.
+This is the combined adaptation handoff and RF-gating discussion. Start with the completed-work index and current differentiable-forest direction. The later gate motivation, three variants and training proposal remain a deferred design, not the current experiment plan.
 
-**Preferred design: one shared gate applied to the entire forest's prediction for each query–retrieved-case pair.** A case that passes the gate receives its full forest adaptation. A case that fails the gate retains its original solution. Both kinds of cases remain in the final average with their original retrieval weights.
+**Preferred gate design, if resumed: one shared gate applied to the entire forest's prediction for each query–retrieved-case pair.** A case that passes the gate receives its full forest adaptation. A case that fails the gate retains its original solution. Both kinds of cases remain in the final average with their original retrieval weights.
 
 The motivation is to preserve RF's useful corrections while avoiding harmful ones. Existing results establish that the forest helps overall; they do not establish that we can reliably identify its mistakes in advance.
 
@@ -18,6 +18,8 @@ The [consolidated adapter results](ADAPTER_RESULTS_SUMMARY_2026-11-26.md) contai
 
 | Study | What we tried | Main finding / current disposition | Report |
 | --- | --- | --- | --- |
+| `sfc1` | Same soft forest protocol on the seven classification datasets × three seeds | Joint training gives 3.313% error versus 3.354% for matched frozen continuation, with mean log loss rising from 0.131386 to 0.134069. The retrieved-only alternating hard RF reaches 3.255%. | [Classification results](DIFFERENTIABLE_FOREST_ADAPTER_LOCAL_2026-11-28.md#classification-follow-up) |
+| `sf1` (November 28 pilot) | RF-initialized axis-aligned soft forest; frozen training, matched frozen continuation and joint continuation | Airfoil/Yacht/Diabetes × three seeds: mean RMSE 0.335226 joint versus hard RF 0.337968. Only 0.27% better than matched frozen continuation, with one of three task means improved. The new forest-input gradient reaches Airfoil's encoder, but its predictive benefit is not established. | [Differentiable forest results](DIFFERENTIABLE_FOREST_ADAPTER_LOCAL_2026-11-28.md) |
 | `am1` | Original NN-CDH versus separate correction magnitude and direction; shared adaptation representation, neighborhood statistics and residual supervision | New design did not improve overall performance and was shelved. Saved-prediction analysis found direction errors, overshoot and discarded useful corrections. | [Design comparison](ADAPTATION_IMPROVEMENT_LOCAL_2026-11-25.md), [behavior analysis](ADAPTATION_BEHAVIOR_2026-11-25.md) |
 | `ag1` | Global on/off, global shrinkage, disagreement threshold, extra adapter training, probability gate and utility gate | Simple disagreement gating gave modest gains. Learned gates did not establish reliable selection; see the denominator analysis below. | [Apply-or-skip gates](ADAPTATION_GATE_LOCAL_2026-11-25.md) |
 | `ag2` | One trainable disagreement cutoff, with the adapter frozen or trained alongside it | No consistent advantage over validation-selected disagreement gating. Frozen-adapter regression remained almost always-adapt. | [Trainable threshold](ADAPTATION_THRESHOLD_LOCAL_2026-11-25.md) |
@@ -67,6 +69,18 @@ The lowest observed forest classification mean is mixed-pair alternating RF. The
 Within the earlier NN-CDH studies, query + prediction remains a useful classification option, while original sequential NN-CDH with dropout gives the clearest fixed-retrieval regression improvement. The numerically best dropout classification setting was query without prediction + alternating + 20% dropout, but its advantage concentrated on Zebra. See the consolidated report before generalizing that choice.
 
 The initial `am1`/`aq1` comparisons used joint training on 13 tasks and frozen sequential training on Diabetes. Their “original” baseline is therefore different from the all-sequential reference above. A full model's own selected retrieval core is also different from the standalone pretrained retrieval baseline.
+
+## Differentiable forest results
+
+The adapter retains all 64 RF trees and their topology. It learns thresholds and leaf outputs through exact soft routing while preserving the individual-pair interface. The final loss can update both the forest and the learned retrieval embedding, with top-k neighbors chosen discretely.
+
+Study `sf1` completed 72 new units on Airfoil, Yacht and Diabetes, seeds 40/41/42. This is a smaller scope than `ar1`–`ar4`; its means must not be mixed with the seven-regression-dataset aggregates above. Joint soft RF improves the three-task mean by 0.81% against hard RF, but by only 0.27% against a matched frozen continuation. Only Yacht favors joint continuation at the dataset-mean level. Airfoil is the only task here with a learned embedding; its correction-path gradients are nonzero, but its mean test score favors frozen continuation. Wrong-direction corrections remain 32.52% for joint soft RF versus 33.04% for hard RF on this subset.
+
+The classification follow-up `sfc1` added 168 recorded units. Joint training reduces mean error by 0.041 percentage points but raises mean log loss by 0.002683 compared with frozen continuation. Wine and Balance both show gradients through the forest inputs into the learned embedding. Balance improves on both metrics and Wine worsens on both. [Classification results](DIFFERENTIABLE_FOREST_ADAPTER_LOCAL_2026-11-28.md#classification-follow-up).
+
+All 37 focused tests pass. Hard imports match their source predictions within 4.44e-16 across both studies. All 72 regression units and 168 classification units replay with training and inference disabled.
+
+Keep the soft forest available for experiments that need joint optimization. Use the hard RF and frozen continuation scores as comparison points. [Protocol](../docs/ADAPTER_SOFT_FOREST_EXPERIMENT.md), [adapter](../model/t1/soft_forest.py), [trainer](../model/t1/soft_forest_training.py), [driver](../tools/t1_soft_forest.py).
 
 ## Motivation: useful overall, but frequent harmful corrections
 
@@ -252,9 +266,9 @@ Evaluation should include:
 
 The main open question is whether the new pair-specific evidence can identify useful corrections more reliably than the earlier aggregate NN-CDH gates. Lowering the all-query mistake rate by adapting less is insufficient on its own; the intended improvement is **less harmful adaptation while retaining enough useful adaptation to improve final performance**.
 
-## Continuing the work
+## Deferred RF-gating next steps
 
-RF gating is the next experiment, not a completed result. The gate architecture, data fractions, training budget and new study ID remain to be specified. Continue in this order:
+If RF gating is resumed after the differentiable-forest work, its architecture, data fractions, training budget and new study ID remain to be specified. The earlier proposed order is:
 
 1. Write the matched protocol for ungated RF, a per-query gate and the preferred per-pair gate. Reserve gate-training examples before fitting either retrieval or the forest; keep validation and test separate. Start with sequential retrieved-only RF.
 2. Implement pair-proposal caching and the shared gate in the T1 adaptation worktree. Train on complete query neighborhoods using the conditional on/off loss above. Preserve the existing case store, normalization and retrieval weights.

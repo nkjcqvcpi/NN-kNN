@@ -4,6 +4,8 @@ November 27, 2026. Completed studies `ar1`–`ar4`, plus recorded NN-CDH referen
 
 ## Executive summary
 
+**November 28 follow-up.** Soft splits enable end-to-end joint training of the pair forest and retriever. Against matched frozen continuation, joint training lowers three-dataset regression RMSE by **0.27%** and seven-dataset classification error by **0.041 percentage points**, with higher mean classification log loss. The measured gains vary by dataset. [Differentiable forest studies `sf1` and `sfc1`](DIFFERENTIABLE_FOREST_ADAPTER_LOCAL_2026-11-28.md).
+
 **Alternating training works technically, but gives limited and inconsistent improvements.** Mixed-pair Random Forest improves classification error from **3.636% to 3.191%**, now the lowest individual-family mean. Retrieved-only Random Forest improves regression RMSE from **0.314232 to 0.313608**, only **0.20% lower**, with five dataset wins, one tie and one loss. The other three regression variants are slightly worse on average. This does not justify adopting alternating training as a general default.
 
 **The broader result is that retrieved-only pair adaptation helps regression substantially.** Random Forest's **0.314232** and ExtraTrees' **0.314960** are below frozen retrieval's **0.348690** and original sequential NN-CDH with 20% dropout's **0.338523**. Mixed-pair Random Forest gives **3.636% / 0.321912** versus mixed ExtraTrees' **4.149% / 0.320848**: it improves classification but slightly worsens regression. Changing the tree learner is not an across-the-board improvement.
@@ -51,7 +53,7 @@ classification: final = sum_i w_i(theta) * stop_gradient(adapted_class_distribut
 
 The final prediction loss updates retrieval parameters `theta` through its prediction and/or activation weights. The intended effect is to favor cases whose adapted predictions are useful. It does not differentiate through forest splits or discrete neighbor selection. Updating retrieval only by its original retrieval loss would not provide this adaptation-loss feedback.
 
-`ar4` now tests this alternating procedure: reuse the sequential forest, freeze its fitted trees while updating retrieval, then refresh representations/neighborhoods/pairs and refit. Forest outputs are recomputed for each minibatch; they are detached during backpropagation. Refreshing matters because changing the representation changes the forest's input distribution. All 840 retrieval blocks changed the core state, and the first-minibatch final-loss gradient probe was nonzero in 1,648 of 1,680 epochs. True end-to-end differentiation through the tree path remains unimplemented. [Measured alternating results](#alternating-forests-matched-continuations-ar4), [implementation](../model/t1/forest_alternating.py).
+`ar4` tests this alternating procedure: reuse the sequential forest, freeze its fitted trees while updating retrieval, then refresh representations/neighborhoods/pairs and refit. Forest outputs are recomputed for each minibatch and detached during backpropagation. Refreshing matters because changing the representation changes the forest's input distribution. All 840 retrieval blocks changed the core state, and the first-minibatch final-loss gradient probe was nonzero in 1,648 of 1,680 epochs. The later soft forest experiment adds a gradient through the forest's pair inputs. [Measured alternating results](#alternating-forests-matched-continuations-ar4), [alternating implementation](../model/t1/forest_alternating.py), [joint soft forest](DIFFERENTIABLE_FOREST_ADAPTER_LOCAL_2026-11-28.md#what-was-implemented).
 
 ### Individual-case difference learning
 
@@ -317,7 +319,7 @@ For classification, **mixed-pair Random Forest with alternating training has the
 
 Cross-fitted transport is the most useful of the new creative designs, but its five-forest cost and weaker performance make it a secondary candidate. Error memory and this bounded-attention implementation are useful negative/control results, not replacements to promote now.
 
-Before changing defaults, the next decision-changing test is a locked comparison on fresh splits/tasks, retaining sequential forests and adding the promising RF continuations. An equal-budget retrieval-only continuation would test whether forest feedback adds value beyond extra core training. A bootstrap-matched comparison would separate threshold choice from row sampling; `ar3` changes both. Full TabR, gradient-boosted pair learners, richer set models, cycle-consistency training and end-to-end differentiable tree training remain untested.
+Before changing defaults, the next decision-changing test is a locked comparison on fresh splits/tasks, retaining sequential forests and adding the promising RF continuations. An equal-budget retrieval-only continuation would test whether forest feedback adds value beyond extra core training. A bootstrap-matched comparison would separate threshold choice from row sampling; `ar3` changes both. Full TabR, gradient-boosted pair learners, richer set models and cycle-consistency training remain untested.
 
 ## Implementation, evidence and verification
 
