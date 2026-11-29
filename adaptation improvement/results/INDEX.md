@@ -1,6 +1,12 @@
 # Experiment results index
 
-**Overview:** [All adapter experiments and results](../code/neural-cbr/reports/ADAPTER_RESULTS_SUMMARY_2026-11-26.md) consolidates the findings through `ar4`, including behavior analysis and local conventional baselines. [Alternatives to NN-CDH](../code/neural-cbr/reports/NNCDH_ALTERNATIVES_REPORT_2026-11-27.md) merges all four redesign studies and the earlier NN-CDH references. Detailed evidence follows.
+The consolidated results cover the adapter experiments, correction behavior and local conventional baselines. [All adapter experiments](../code/neural-cbr/reports/ADAPTER_RESULTS_SUMMARY_2026-11-26.md), [alternatives to NN-CDH](../code/neural-cbr/reports/NNCDH_ALTERNATIVES_REPORT_2026-11-27.md).
+
+## Differentiable forests (`sf1`, `sfc1`)
+
+End-to-end joint training works. Against matched frozen continuation, joint training lowers mean regression RMSE by **0.27%** on three datasets and mean classification error by **0.041 percentage points** on seven datasets. Mean classification log loss rises by **0.002683**. The mixed gains support keeping the soft forest as an experimental joint-training option. [Report](../code/neural-cbr/reports/DIFFERENTIABLE_FOREST_ADAPTER_LOCAL_2026-11-28.md), [protocol](../code/neural-cbr/docs/ADAPTER_SOFT_FOREST_EXPERIMENT.md).
+
+The two studies recorded 72 regression and 168 classification units. [Regression metrics](../code/neural-cbr/results/adaptation_improvement/sf1/families.csv), [classification metrics](../code/neural-cbr/results/adaptation_improvement/sfc1/families.csv), [regression audit](../code/neural-cbr/results/adaptation_improvement/sf1/independent_audit.json), [classification audit](../code/neural-cbr/results/adaptation_improvement/sfc1/independent_audit.json).
 
 ## Alternating retrieval and forests: ar4 (November 27, 2026)
 
