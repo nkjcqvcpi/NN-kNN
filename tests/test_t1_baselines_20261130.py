@@ -640,10 +640,13 @@ def test_pack_configs_cover_the_29_f_group_tasks_with_the_source_splits():
                                           min_samples_leaf=[1, 2, 5, 10], min_samples_split=[2, 8])
         assert isinstance(cfg["grids"]["rf"]["max_features"][3], float)  # 1.0 = all features, not one feature
         if task == "classification":
-            assert cfg["grids"]["linear"] == dict(C=np.logspace(-3, 3, 16).tolist(), class_weight=[None, "balanced"],
-                                                  max_iter=[2000])
+            lin = dict(cfg["grids"]["linear"])  # the yaml holds literals; np.logspace differs by 1 ulp across hosts
+            np.testing.assert_allclose(lin.pop("C"), np.logspace(-3, 3, 16), rtol=1e-12, atol=0)
+            assert lin == dict(class_weight=[None, "balanced"], max_iter=[2000])
         else:
-            assert cfg["grids"]["linear"] == dict(alpha=np.logspace(-4, 4, 32).tolist())
+            lin = dict(cfg["grids"]["linear"])
+            np.testing.assert_allclose(lin.pop("alpha"), np.logspace(-4, 4, 32), rtol=1e-12, atol=0)
+            assert lin == {}
         grid = cfg["grids"]["modernnca"]
         assert {k: v for k, v in grid.items() if len(v) == 2} == dict(
             dim=[128, 512], n_blocks=[0, 1], dropout=[0.1, 0.3], lr=[0.01, 0.001], sample_rate=[0.3, 0.5])
