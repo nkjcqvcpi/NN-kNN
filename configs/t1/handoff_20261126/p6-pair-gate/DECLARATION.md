@@ -32,7 +32,8 @@ losses, oracles, metrics), `tests/test_t1_pair_gate.py`. It builds on pack p5 (`
 | direction (our definition) | regression: an applied change is wrong when `change * (y - base) <= 0`; a pair when `delta * (y - s_i) <= 0`. Classification: wrong when the true class's probability is not raised (pair: the case's own vector). In classification the per-case distribution never raises the case's own class, so pairs whose case has the true class are always "wrong": read the classification rates as a structural diagnostic only (the handoff notes that wrong direction does not describe classification). |
 | summary | `--mode summarize` reads only this study's gate units and writes `results/t1/<study>/pairgate_{summary.md,summary.json,rows.csv,blocks.csv,comparisons.csv}`: per arm, task type (with and without the two Zebra tasks) and variant the mean error/loss, rates and counts; per arm and scope (all, classification, regression, classification and all without Zebra) each variant vs `ungated` and vs `retrieval` (retrieval only; `closed` is reported as its own row, "mode base"): W/T/L over tasks on the 3-seed mean (classification ties exact on integer wrong counts, regression `|d| <= 1e-9`, as `tools/t1_paper_main_table.py`), GMR (0.5/n offset for classification), two-sided Wilcoxon with Holm within the family (arm, scope, reference; vs `ungated`: closed, query_gate, pair_gate, agree_gate; vs `retrieval`: those plus ungated). Holm is applied per (arm, scope) and the scopes overlap (all / classification / regression / without Zebra), so p values of different scopes are not jointly corrected. Helpful/harmful loss totals and the largest harm are measured against `closed` (the mode base), discarded/prevented counts against `ungated`; the summary header says so. Oracle rows are listed as loss-oracle headroom, untested. |
 | pair check | before leaf supports are computed, the ungated forest's training pairs (`retrieved_pairs(context)`) must match the recorded `pair_digest` of the chosen candidate unit, else the job fails. |
-| memory | peak about 10.4 n^2 bytes for the all-case weight matrix and its masked copies (n training rows; ~94 MB at n = 3000), plus the forests (~0.9 GB RSS measured for a synthetic 3000-row job). |
+| memory | the all-case weight matrix and its transient copies during the parity check and the fold restriction: about 30 n^2 bytes at peak (n training rows; ~0.27 GB at n = 3000), plus the forests (~0.9 GB RSS measured for a synthetic 3000-row job). |
+| recomputed retrieval parity (2026-12-01) | The training queries' all-case weights are recomputed from the source model and compared with the context's recorded top K. Accepted when every recorded weight is reproduced within `1e-7 + 1e-4 * |w|`, the recorded order is non-increasing in the recomputed weights within that tolerance and every recorded case weighs at least the heaviest unrecorded case minus the tolerance; otherwise the job fails. The recorded top-K weights are then written into the matrix, so the recorded retrieval (indices, weights, total, `p0_all`) is what every later step uses, and the recomputed matrix supplies only what the context does not hold (the weights outside the recorded top K, i.e. the cross-fit anchors). The measured parity is kept in the gate unit (record `retrieval_parity`). |
 | threads | one torch thread, sklearn `n_jobs = 1`, `OMP_NUM_THREADS=1`. |
 
 ## Deviations from the handoff design (and why)
@@ -78,6 +79,20 @@ losses, oracles, metrics), `tests/test_t1_pair_gate.py`. It builds on pack p5 (`
 - **Leaf-support offset between gate training and deployment**: the gate-training leaf supports come from fold forests
   fitted on about 0.8x the pairs, so their log-supports are offset by about log(0.8) = -0.22 relative to the deployed
   forest's; the input standardiser is fitted on the cross-fit (gate-training) features only.
+
+## Finding: cross-host float noise (2026-12-01)
+
+The first r760 run (commit ffa15d5) required the recomputed training weights to equal the recorded ones bit-exactly. It
+failed on the 10 tasks whose source units were trained, and whose p5 context units were built, on q-lab (digits,
+363614, 363626, student_performance, 363625, 363675) or xps8960 (balance, breast_cancer, airfoil, energy_efficiency):
+the context event files carry those host names, while the gate jobs recompute on r760. Measured on r760 (read only,
+one thread, same torch/MKL settings as the jobs; model state digest and splits equal to the context's):
+airfoil s50 core max abs diff 6.0e-7, max rel 4.6e-6, 401/901 rows bit-exact; digits s50 F 4.8e-7 / 2.7e-6, 169/1077
+bit-exact; 363675 s50 F 1.2e-7 / 6.5e-7, 173/669 bit-exact; in all three every row has the same top-K indices in the
+same order (validation and test too). yacht s50 core (context built on r760) is bit-exact. The difference is float32
+rounding across CPU families, not a different model, arm or preprocessing; hence the tolerance check above. Units that
+passed the exact check are unchanged (the check is not part of any unit config, and with a bit-exact matrix the
+recorded-top-K write and the recorded total are no-ops), so they are reused as complete units.
 
 ## Units
 

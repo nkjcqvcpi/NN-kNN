@@ -116,9 +116,13 @@ def ungated_inputs(task, seed, arm, pairrf_study, root):
     return context, forest, mode, cand.config["settings"], ids
 
 
+W_ATOL, W_RTOL = 1e-7, 1e-4  # tolerance of recomputed vs recorded float32 retrieval weights (other CPU family)
+
+
 def retrieval_matrix(task, seed, arm, root, context, *, batch_size=128):
     """All-case (leave-one-out) weights of every training query over every case, from the recorded frozen model
-    (read only; one verified pass per source unit), checked to reproduce the context's top K exactly."""
+    (read only; one verified pass per source unit), checked against the context's recorded top K (see weights_of).
+    Returns (W, parity)."""
     model_label, parity_label = pairrf.ARM_SOURCE[arm]
     model_unit = pairrf.source_unit(task, seed, model_label, root)
     parity_unit = model_unit if parity_label == model_label else pairrf.source_unit(task, seed, parity_label, root)
@@ -127,28 +131,59 @@ def retrieval_matrix(task, seed, arm, root, context, *, batch_size=128):
     return weights_of(model, data, context, batch_size=batch_size)
 
 
-def weights_of(model, data, context, *, batch_size=128):
+def weights_of(model, data, context, *, batch_size=128, atol=W_ATOL, rtol=W_RTOL):
+    """(W, parity). The context may have been built on another host (the source units of 10 tasks were trained, and
+    their p5 contexts built, on q-lab / xps8960): float32 softmax weights then differ in the last bits. Accepted when,
+    for every training query, (1) the recorded top-K weights are reproduced within ``atol + rtol * |w|``, (2) the
+    recorded order is non-increasing in the recomputed weights within that tolerance and (3) every recorded case
+    weighs at least the heaviest unrecorded case minus the tolerance (the recorded set is a valid top K). The
+    recorded top-K entries are then written into W, so the recorded retrieval is what every later step sees; W
+    supplies only what the context does not hold (weights outside the recorded top K, i.e. cross-fit anchors).
+    On the host that built the context W is reproduced bit-exactly and the write is a no-op."""
     if pairrf.split_sha256(data.meta["split_indices"]) != context["split_indices_sha256"]:
         raise AssertionError("splits differ from the context unit")
     if tracking.state_digest(model.state_dict()) != context["core_hash"]:
         raise AssertionError("retrieval model differs from the one of the context unit")
     X = data.X_train
-    n, K = len(X), context["K"]
+    n = len(X)
     out = np.empty((n, n), dtype=np.float32)
     with torch.no_grad():
         for start in range(0, n, batch_size):
             x = X[start:start + batch_size]
-            ids = torch.arange(start, start + len(x))
-            r = model.retrieve(x, exclude_identical=False, query_case_ids=ids)
+            r = model.retrieve(x, exclude_identical=False, query_case_ids=torch.arange(start, start + len(x)))
             if not torch.equal(r["case_indices"].cpu(), torch.arange(n)):
                 raise AssertionError("case order differs from training rows")
-            w = r["weights"].cpu()
-            wk, ik = w.topk(K, dim=1)
-            if not (np.array_equal(ik.numpy(), context["train"]["indices"][start:start + len(x)])
-                    and np.array_equal(wk.double().numpy(), context["train"]["w_raw"][start:start + len(x)])):
-                raise AssertionError("recomputed training retrieval differs from the context unit")
-            out[start:start + len(x)] = w.numpy()
-    return out
+            out[start:start + len(x)] = r["weights"].cpu().numpy()
+    parity = check_recorded_topk(out, context["train"]["indices"], context["train"]["w_raw"], atol=atol, rtol=rtol)
+    rows = np.arange(n)[:, None]
+    out[rows, context["train"]["indices"]] = np.asarray(context["train"]["w_raw"], dtype=np.float32)
+    return out, parity
+
+
+def check_recorded_topk(W, indices, w_raw, *, atol=W_ATOL, rtol=W_RTOL):
+    """Parity of a recomputed weight matrix with the recorded top K (AssertionError when it is not float noise)."""
+    n, K = indices.shape
+    rows = np.arange(n)[:, None]
+    rec = W[rows, indices].astype(np.float64)
+    cw = np.asarray(w_raw, dtype=np.float64)
+    diff = np.abs(rec - cw)
+    tol = atol + rtol * np.abs(cw)
+    others = W.copy()
+    others[rows, indices] = -np.inf
+    outside = others.max(1).astype(np.float64)
+    del others
+    order = np.argsort(-W, axis=1, kind="stable")[:, :K]
+    parity = dict(n=int(n), K=int(K), atol=atol, rtol=rtol, max_abs_diff=float(diff.max()),
+                  max_rel_diff=float((diff / np.maximum(cw, 1e-300))[cw > 0].max()) if (cw > 0).any() else 0.,
+                  rows_bit_exact=int((diff == 0).all(1).sum()),
+                  rows_same_topk_order=int((order == indices).all(1).sum()),
+                  rows_same_topk_set=int(sum(set(a) == set(b) for a, b in zip(order.tolist(), indices.tolist()))),
+                  weights_ok=bool((diff <= tol).all()),
+                  order_ok=bool((rec[:, 1:] <= rec[:, :-1] + tol[:, :-1]).all()),
+                  set_ok=bool((rec.min(1) >= outside - atol - rtol * np.abs(outside)).all()))
+    if not (parity["weights_ok"] and parity["order_ok"] and parity["set_ok"]):
+        raise AssertionError(f"recomputed training retrieval differs from the context unit beyond float noise: {parity}")
+    return parity
 
 
 # ----------------------------------------------------------------------------- units
@@ -304,7 +339,7 @@ def fit_and_score(context, forest, mode, fold_models, fold_parts, *, seed, run, 
 
 
 def run_gate(study, task, seed, arm, base_cfg, context, forest, mode, fold_models, fold_parts, cf_units, *,
-             root=None, epochs=None):
+             root=None, epochs=None, parity=None):
     key = ukey(study, task, f"{arm}_gate", seed)
     gate_cfg = dict(pg.GATE, epochs=epochs or pg.GATE["epochs"], agree_thresholds=list(pg.AGREE_THRESHOLDS),
                     pair_features=list(pg.PAIR_FEATURES[context["task_type"]]),
@@ -319,6 +354,8 @@ def run_gate(study, task, seed, arm, base_cfg, context, forest, mode, fold_model
     started = time.perf_counter()
     with tracking.open_run(key, config=config, root=root) as run:
         run.load_resume()  # deterministic: an interrupted session computes the unit again
+        if parity is not None:  # a record, not config: units made before this check keep their identity
+            run.log_record("retrieval_parity", parity)
         out = fit_and_score(withheld, forest, mode, fold_models, fold_parts, seed=seed, run=run,
                             reveal_test=lambda: context["test"]["target"], epochs=epochs,
                             pair_digest=base_cfg["ungated"]["pair_digest"])
@@ -355,7 +392,10 @@ def run_split(study, task, seed, arms=ARMS, *, pairrf_study=PAIRRF_STUDY, pairrf
         n = len(context["train"]["target"])
         folds = pg.assign_folds(n, pg.N_FOLDS, seed)
         base_cfg = base_config(task, seed, arm, context, settings, ids, folds)
-        W = retrieval_matrix(task, seed, arm, source_root, context)
+        W, parity = retrieval_matrix(task, seed, arm, source_root, context)
+        print(f"[parity] {task} s{seed} {arm}: recomputed training weights max abs diff "
+              f"{parity['max_abs_diff']:.2e}, rows bit-exact {parity['rows_bit_exact']}/{parity['n']}, same top-K "
+              f"order {parity['rows_same_topk_order']}/{parity['n']}", flush=True)
         parts = [pg.fold_parts(context, W, folds, k, context["K"]) for k in range(pg.N_FOLDS)]
         del W
         print(f"[inputs] {task} s{seed} {arm}: leaf {ids['selected_leaf']} mode {mode}, "
@@ -366,7 +406,7 @@ def run_split(study, task, seed, arms=ARMS, *, pairrf_study=PAIRRF_STUDY, pairrf
             unit = tracking.load_unit(ukey(study, task, f"{arm}_cf{k}", seed), config=None, arrays=False)
             cf_units.append(dict(unit=unit.info.run_id, identity=identity(unit)))
         run_gate(study, task, seed, arm, base_cfg, context, forest, mode, fold_models, [h for _, h in parts],
-                 cf_units, epochs=epochs)
+                 cf_units, epochs=epochs, parity=parity)
 
 
 # ----------------------------------------------------------------------------- summary

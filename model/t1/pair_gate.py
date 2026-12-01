@@ -64,7 +64,7 @@ def restricted_part(context, W, rows, allowed, K):
 
     ``W`` holds the recorded all-case (leave-one-out) weights of every training query over every case (float32, as
     ``build_context`` sees them). The K heaviest allowed cases are kept and renormalised as the tool does for its
-    top K; ``total`` stays the full all-case total and ``p0_all`` the full LOO retrieval prediction (the retrieval model
+    top K; ``total`` stays the context's recorded all-case total and ``p0_all`` the full LOO retrieval prediction (the retrieval model
     is never refit), ``p0`` is the renormalised base over the kept cases. Training query ids are kept in ``query_ids``.
     """
     rows = np.asarray(rows, dtype=np.int64)
@@ -85,7 +85,7 @@ def restricted_part(context, W, rows, allowed, K):
         raise ValueError("a query has no positive retrieval weight among its allowed anchors")
     train = context["train"]
     part = dict(query_ids=rows, query_z=np.asarray(train["query_z"])[rows], indices=ik.numpy().astype(np.int64),
-                w_raw=w_raw, total=w.double().sum(1).numpy(), p0_all=np.asarray(train["p0_all"])[rows],
+                w_raw=w_raw, total=np.asarray(train["total"], dtype=np.float64)[rows], p0_all=np.asarray(train["p0_all"])[rows],
                 target=np.asarray(train["target"])[rows])
     part["weights"] = w_raw / top[:, None]
     part["mass"] = top / part["total"]

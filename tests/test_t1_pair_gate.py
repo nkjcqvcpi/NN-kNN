@@ -403,6 +403,61 @@ def test_summary_tie_rules():
     assert r["wtl"] == "1/2/1"
 
 
+# ----------------------------------------------------------------------------- recomputed retrieval parity
+
+
+class NoisyRetrieval(FakeRetrieval):
+    """Weights with a relative perturbation, as a float32 recomputation on another CPU family gives."""
+
+    def __init__(self, base, rel, seed=0):
+        super().__init__(base.cases, base.labels, base.tau)
+        self.rel, self.gen = rel, torch.Generator().manual_seed(seed)
+
+    def retrieve(self, x, **kw):
+        out = super().retrieve(x, **kw)
+        noise = 1 + self.rel * (2 * torch.rand(out["weights"].shape, generator=self.gen) - 1)
+        return dict(out, weights=out["weights"] * noise)
+
+
+@pytest.mark.parametrize("kind", ["classification", "regression"])
+def test_recomputed_weights_bit_exact_on_the_same_host(kind):
+    from tools import t1_pair_gate as driver
+    model, data, context = setup(kind, K=10)
+    W, parity = driver.weights_of(model, data, context)
+    assert np.array_equal(W, full_W(model, data))  # the write of the recorded top K is a no-op
+    assert parity["rows_bit_exact"] == parity["n"] == parity["rows_same_topk_order"] and parity["max_abs_diff"] == 0
+
+
+@pytest.mark.parametrize("kind", ["classification", "regression"])
+def test_float_noise_is_accepted_and_the_recorded_topk_is_used(kind):
+    from tools import t1_pair_gate as driver
+    base, data, context = setup(kind, K=10)
+    W, parity = driver.weights_of(NoisyRetrieval(base, 5e-6), data, context)
+    assert parity["weights_ok"] and parity["rows_bit_exact"] < parity["n"] and 0 < parity["max_abs_diff"] < 1e-5
+    rows = np.arange(len(W))[:, None]
+    ci = context["train"]["indices"]
+    assert np.array_equal(W[rows, ci].astype(np.float64), context["train"]["w_raw"])  # recorded values written in
+    # outside the recorded top K W is the recomputed matrix
+    exact = full_W(base, data)
+    mask = np.ones_like(W, bool)
+    mask[rows, ci] = False
+    assert np.allclose(W[mask], exact[mask], rtol=1e-5, atol=0) and not np.array_equal(W[mask], exact[mask])
+    # with every case allowed the restricted retrieval is exactly the recorded top K (indices, weights, total)
+    part = pg.restricted_part(context, W, np.arange(len(W)), np.ones(len(W), bool), context["K"])
+    for key in ("indices", "w_raw", "total", "weights", "p0_all"):
+        assert np.array_equal(part[key], context["train"][key]), key
+
+
+def test_real_retrieval_differences_are_rejected():
+    from tools import t1_pair_gate as driver
+    base, data, context = setup("regression", K=10)
+    with pytest.raises(AssertionError, match="beyond float noise"):
+        driver.weights_of(NoisyRetrieval(base, 2e-2), data, context)
+    other = FakeRetrieval(base.cases, base.labels, tau=2.5)  # a different model with the same state digest
+    with pytest.raises(AssertionError, match="beyond float noise"):
+        driver.weights_of(other, data, context)
+
+
 # ----------------------------------------------------------------------------- driver end to end
 
 
