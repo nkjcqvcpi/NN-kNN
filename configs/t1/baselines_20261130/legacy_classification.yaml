@@ -1,0 +1,51 @@
+# Comparison baselines 2026-11-30, exploratory, our choice, not a PI decision: RandomForest (rf), linear (LogisticRegression)
+# and ModernNCA (vendored from TALENT, model/t1/modernnca_baseline.py) through the validation-selected grid protocol of tools/t1_grid_search.py
+# (32 candidates per family, screen on development seeds 20 and 21, 3 finalists refitted, winner frozen, evaluation seeds 50, 51, 52).
+# Datasets (classification tasks of grid_search_20261009.yaml minus bike_sharing, califonia_housing) and the splits block are copied verbatim from grid_search_20261009.yaml,
+# so each seed gives the split of the recorded F-group baselines. Study baselines_20261130_r760. See DECLARATION.md in this folder.
+status: exploratory_baselines_20261130
+experiment: baselines_20261130_legacy_classification
+development_seeds: [20, 21]
+evaluation_seeds: [50, 51, 52]
+screen_epochs: 60
+screen_patience: 15
+refit_epochs: 300
+refit_patience: 40
+finalists: 3
+torch_threads: 1
+splits: {test_frac: 0.2, val_frac: 0.2, maint_frac: 0.0, reg_cohort_bins: 5}
+families: [rf, linear, modernnca]
+datasets:
+- {name: iris, task_type: classification}
+- {name: wine, task_type: classification}
+- {name: breast_cancer, task_type: classification}
+- {name: balance, task_type: classification}
+- {name: digits, task_type: classification}
+- {name: zebra, task_type: classification}
+- {name: zebra_special, task_type: classification}
+- {name: tabarena_363614, task_type: classification, display: anneal}
+- {name: tabarena_363626, task_type: classification, display: credit-g}
+grids:
+  rf:
+    n_estimators: [300]
+    max_features: [sqrt, 0.33, 0.5, 1.0]
+    min_samples_leaf: [1, 2, 5, 10]
+    min_samples_split: [2, 8]
+  linear:
+    C: [0.001, 0.0025118864315095794, 0.00630957344480193, 0.01584893192461114, 0.039810717055349734, 0.1, 0.25118864315095824,
+      0.6309573444801936, 1.584893192461114, 3.981071705534973, 10.0, 25.11886431509582, 63.09573444801943, 158.48931924611142,
+      398.1071705534977, 1000.0]
+    class_weight: [null, balanced]
+    max_iter: [2000]
+  modernnca:
+    dim: [128, 512]
+    n_blocks: [0, 1]
+    dropout: [0.1, 0.3]
+    lr: [0.01, 0.001]
+    sample_rate: [0.3, 0.5]
+    d_block: [512]
+    weight_decay: [0.0002]
+    temperature: [1.0]
+    n_frequencies: [77]
+    frequency_scale: [0.04431360576139521]
+    d_embedding: [34]

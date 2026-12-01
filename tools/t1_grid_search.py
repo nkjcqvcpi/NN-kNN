@@ -21,6 +21,9 @@ provenance, and ``--out`` is refused only for another configuration, grid or stu
 ``NN-KNN/runs/t1/S/<task>/<family>/<stage>/<candidate>/s<seed>/``; no trial file is written. Record
 ``trial`` (the receipt row), ``final/*`` numbers, arrays ``validation_prediction``/``validation_target`` (and on
 the test stream ``test_prediction``/``test_target``), named states ``model`` (a joblib model as its bytes) and ``data``.
+Opt-in comparison families (configs/t1/baselines_20261130/DECLARATION.md, which also lists their ``model`` state
+formats): ``rf`` and ``linear`` (scikit-learn, joblib bytes) and ``modernnca`` (model/t1/modernnca_baseline.py,
+``{model_state, info}`` whose state holds the training rows as its candidate set).
 A unit complete with the same trial config (see ``trial_config``: data definition and runtime included; the source
 fingerprint is provenance, recorded in the trial row and the unit's session header, not part of the config) is
 read back and never fitted again, one complete with another config raises ConfigMismatchError; a failed trial is
@@ -127,6 +130,16 @@ def prediction(model, family, X, task, num_classes=None):
         return predict(model, X, task, num_classes)
     if family in {"knn", "catboost"}:
         return model.predict_proba(X.numpy()) if task == "classification" else model.predict(X.numpy()).reshape(-1)
+    if family in SKLEARN_COMPARATORS:  # opt-in comparators (configs/t1/baselines_20261130)
+        from threadpoolctl import threadpool_limits
+        from model.t1.tabpfn_baseline import expand_proba
+        with threadpool_limits(limits=1):
+            if task == "classification":
+                return expand_proba(model.predict_proba(X.numpy()), model.classes_, num_classes)
+            return np.asarray(model.predict(X.numpy()), dtype=np.float64).reshape(-1)
+    if family == "modernnca":  # opt-in comparator (configs/t1/baselines_20261130)
+        from model.t1.modernnca_baseline import predict
+        return predict(model, X)
     model.eval()
     parts = []
     with torch.no_grad():
@@ -138,6 +151,36 @@ def prediction(model, family, X, task, num_classes=None):
                 out = out.softmax(-1)
             parts.append(out.detach().cpu())
     return torch.cat(parts).numpy()
+
+
+SKLEARN_COMPARATORS = frozenset({"rf", "linear"})
+RF_PARAMETERS = frozenset({"n_estimators", "max_features", "min_samples_leaf", "min_samples_split"})
+
+
+def fit_sklearn_comparator(family, params, data, seed):
+    """``rf`` (RandomForest) or ``linear`` (LogisticRegression, lbfgs/L2, for classification; Ridge for regression),
+    fitted on the training rows only with one thread; the validation stream is only scored by the grid."""
+    from threadpoolctl import threadpool_limits
+    classification = data["task"] == "classification"
+    if family == "rf":
+        if set(params) != RF_PARAMETERS:
+            raise ValueError(f"rf parameters must be exactly {sorted(RF_PARAMETERS)}, got {sorted(params)}")
+        from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+        ctor = RandomForestClassifier if classification else RandomForestRegressor
+        model = ctor(**params, random_state=seed, n_jobs=1)
+    elif classification:
+        if set(params) != {"C", "class_weight", "max_iter"}:
+            raise ValueError(f"linear classification parameters must be C, class_weight, max_iter, got {sorted(params)}")
+        from sklearn.linear_model import LogisticRegression
+        model = LogisticRegression(**params, l1_ratio=0.0, solver="lbfgs", random_state=seed)
+    else:
+        if set(params) != {"alpha"}:
+            raise ValueError(f"linear regression parameters must be alpha, got {sorted(params)}")
+        from sklearn.linear_model import Ridge
+        model = Ridge(**params)
+    with threadpool_limits(limits=1):
+        model.fit(data["X_train"].numpy(), data["y_train"].numpy())
+    return model, {}
 
 
 def nnknn_core_settings(params):
@@ -169,6 +212,14 @@ def fit_candidate(family, params, data, seed, epochs, patience, *, run=None):
         model = ctor(**(params | {"n_neighbors": min(params["n_neighbors"], len(data["y_train"]))}), n_jobs=1)
         model.fit(data["X_train"].numpy(), data["y_train"].numpy())
         return model, {}
+    if family in SKLEARN_COMPARATORS:
+        return fit_sklearn_comparator(family, params, data, seed)
+    if family == "modernnca":
+        from model.t1.modernnca_baseline import fit
+        def validation_loss(model):  # the grid's early-stopping criterion, as in the torch loop below
+            return numeric_metrics(prediction(model, family, data["X_val"], data["task"]), data["y_val"].numpy(),
+                                   data["task"])["loss"]
+        return fit(params, data, seed, epochs, patience, validation_loss)
     if family == "catboost":
         from catboost import CatBoostClassifier, CatBoostRegressor
         ctor = CatBoostClassifier if data["task"] == "classification" else CatBoostRegressor
@@ -239,10 +290,38 @@ def fit_candidate(family, params, data, seed, epochs, patience, *, run=None):
     return model, dict(best_epoch=best[2], epochs_run=epoch, history=history)
 
 
+def numeric_column_count(full, seed):
+    """The number of leading numeric columns of ``full``'s feature tensors (ModernNCA's ``d_num``; opt-in family
+    ``modernnca`` only). model/t1/data.py's ColumnTransformer puts the columns of numeric dtype first and the one-hot
+    block of the other columns last; the count is read from the raw frame's dtypes with the same rule and checked
+    against the training rows (the trailing block holds only 0/1, one 1 per categorical source column in every
+    training row). Only column types are read, never a row."""
+    import pandas as pd
+    from model.t1 import data as data_module
+    n_features = int(full.X_train.shape[1])
+    if full.name.startswith("synthetic"):
+        if full.meta.get("nominal_coverage") or full.name == "synthetic_nominal":
+            raise ValueError(f"{full.name}: numeric column count unknown")
+        return n_features
+    raw, _, _ = data_module._load_raw(full.name, full.task_type, seed)
+    if isinstance(raw, pd.DataFrame):
+        d_num = len(raw.select_dtypes(include="number").columns)
+        n_categorical = raw.shape[1] - d_num
+    else:
+        d_num, n_categorical = n_features, 0
+    block = full.X_train[:, d_num:]
+    if (d_num > n_features or n_categorical != len(full.meta.get("nominal_coverage", {}))
+            or not bool(((block == 0) | (block == 1)).all())
+            or not bool((block.sum(1) == n_categorical).all())):
+        raise ValueError(f"{full.name}: {d_num} numeric and {n_categorical} categorical columns do not match the "
+                         f"preprocessed training rows ({n_features} columns)")
+    return d_num
+
+
 def extra_classes(family, full):
-    """The class count a TabPFN prediction is expanded to (labels absent from its context get probability 0); the
-    other families' calls are unchanged."""
-    return (full.num_classes,) if family == "tabpfn" and full.num_classes else ()
+    """The class count a TabPFN, RF or logistic-regression prediction is expanded to (labels absent from its training
+    rows get probability 0); the other families' calls are unchanged (ModernNCA predicts every class itself)."""
+    return (full.num_classes,) if family in {"tabpfn", *SKLEARN_COMPARATORS} and full.num_classes else ()
 
 
 def tensorize(value):
@@ -343,7 +422,7 @@ class TrialUnit:
             from model.t1.tabpfn_baseline import state
             self.run.save_state("model", records.storable(state(info)))
             return
-        if family in {"knn", "catboost"}:
+        if family in {"knn", "catboost", *SKLEARN_COMPARATORS}:
             import io
             buffer = io.BytesIO()
             joblib.dump(model, buffer)
@@ -415,6 +494,8 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
         full = data(seed)
         allowed = dict(X_train=full.X_train, y_train=full.y_train, X_val=full.X_val,
                        y_val=full.y_val, task=full.task_type, classes=full.num_classes)
+        if family == "modernnca":  # opt-in comparator: its PLR embeddings take the leading numeric columns only
+            allowed["numeric_columns"] = numeric_column_count(full, seed)
         model, info = fit_candidate(family, params, allowed, seed, epochs, patience)
         val_prediction = prediction(model, family, full.X_val, full.task_type, *extra_classes(family, full))
         metrics = numeric_metrics(val_prediction, full.y_val.numpy(), full.task_type, full.y_scale)
@@ -432,7 +513,8 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
             row["inference_seconds"] = time.perf_counter() - inference_started
             row["inference_queries"] = len(full.y_test)
             row["training_case_count"] = len(full.y_train)
-            row["active_case_count"] = model.case_count() if family == "nnknn" else len(full.y_train) if family == "knn" else None
+            row["active_case_count"] = (model.case_count() if family == "nnknn" else
+                                        len(full.y_train) if family in {"knn", "modernnca"} else None)
             row["test_metrics"] = numeric_metrics(pred, full.y_test.numpy(), full.task_type, full.y_scale)
             if full.meta.get("shift") and full.test_groups:  # opt-in covariate-shift split (p4): per-half metrics
                 row["test_group_metrics"] = group_metrics(pred, full.y_test.numpy(), full.task_type, full.y_scale,
@@ -568,7 +650,13 @@ def check_trial_paths(parser, run_study, tasks, seeds):
 
 def baseline_environment(families=()):
     packages = ("catboost", "openml", "tabm", "scikit-learn") + (("tabpfn",) if "tabpfn" in families else ())
-    return {**environment_info(), "baseline_packages": {p: importlib.metadata.version(p) for p in packages}}
+    env = {**environment_info(), "baseline_packages": {p: importlib.metadata.version(p) for p in packages}}
+    if "modernnca" in families:  # opt-in, recorded only when used: the vendored source (no package)
+        from model.t1.modernnca_baseline import SOURCE
+        env["vendored_code"] = {"modernnca": SOURCE}
+    if SKLEARN_COMPARATORS & set(families):
+        env["baseline_packages"]["threadpoolctl"] = importlib.metadata.version("threadpoolctl")
+    return env
 
 
 def write_source_zip(target):
