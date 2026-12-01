@@ -290,3 +290,11 @@ in hours on accel. `nnknn_emb`, `nnknn_samp` and `nnknn_ts` were not probed per 
   categorical columns, `nnknn_plus` has no target statistics.
 - The statistic columns and the PLE dimensions are not rescaled. In `raw` mode the learned feature weights must
   compensate.
+
+## Notes added after independent review (2026-12-01)
+
+- The frozen winners are masked cores (`pre_topk_mask` true, top-k softmax). They are not the all-case model used as the main model elsewhere, so these runs say whether each switch helps the masked retrieval.
+- The matrix-form distance is not exact near zero: float32 cancellation leaves a small positive squared distance where the true distance is 0 (measured self-distance 0.0247 on digits against a median distance of 8.8; 6.8e-3 on tabarena_363705 with the encoded inputs). Outputs differed by up to 8e-5 and the top-k sets were unchanged on the queries checked. Exact duplicate rows therefore get a small non-zero distance and a finite gradient.
+- `nnknn_ts` (and `nnknn_plus` on the 11 tasks with categoricals) has a train/test mismatch: stored cases carry full-train statistics while a training query carries its ordered statistic, so during training a query is never at distance 0 from same-category cases in the statistic columns, and that distance depends on its own label. Validation and test queries do not have this. No validation or test information leaks; the effect can only lower the test result of these two families. A gain is therefore real, and a null result for them is inconclusive.
+- The in-pack plain `nnknn` is a valid control: at the full budget on three tasks, `nnknn_samp` with sample rate 1.0 reproduced plain `nnknn` (same best epoch, largest prediction difference 2e-7).
+- `train()` has no resume: a killed fit restarts from scratch.
