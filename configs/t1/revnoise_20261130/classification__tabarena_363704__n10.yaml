@@ -1,0 +1,100 @@
+# revnoise_20261130 (exploratory, our choice, not a PI decision; see DECLARATION.md).
+# Core = the all-case F core of pack p1: base, core, core_by_dataset, core_selection_source, statistics,
+# splits and datasets copied verbatim from configs/t1/handoff_20261126/p1-allcase/allcaseF/classification__tabarena_363704.yaml
+# (base path rewritten to the same configs/t1/_base.yaml). Retention block from revision_stress synthetic_reference.
+# Label noise 10% (uniform to another class) in the TRAINING labels only, after the split, seeded by (seed, rate, salt);
+# validation and test stay clean (early stopping uses clean validation). Built by mkcfg.py in this folder.
+# Run: tools/t1_revise_noise.py <this file> --study <study> --seeds <s>
+base: ../_base.yaml
+experiment: revnoise_n10
+type: revise
+status: exploratory_revnoise_20261130
+torch_threads: 1
+seeds:
+- 50
+- 51
+- 52
+core:
+  representation: raw
+  glocal_fw_set_num: 1
+  tau: 1.0
+  top_k: 5
+  pre_topk_mask: false
+  case_normalizer: softmax
+  lr_case: 0.01
+  lr_glocal: 0.01
+  lr_feature: 0.001
+  epochs: 300
+  patience: 40
+  batch_size: 32
+  bias_init: knn_mean
+  bias_init_k: 5
+statistics:
+  source: train_loo
+  accumulation: per_checkpoint
+  counterfactual: false
+  smoothing: 1.0
+  min_retrieval_count: 2
+  min_activation_mass: 0.1
+  bias_normalization: within_cohort_percentile
+  bias_source: current
+  regression_success_tolerance: 0.5
+retention:
+  policy: provenance_only
+  min_per_cohort: 2
+  protect_rare_cohort_below: 0
+  boundary_protect_fraction: 0.0
+  activation_threshold: 0.05
+  zero_reachability: zero
+  cache_activation_threshold: 0.05
+  allowed_loss_increase: 0.05
+splits:
+  test_frac: 0.2
+  val_frac: 0.2
+  maint_frac: 0.0
+  reg_cohort_bins: 5
+datasets:
+- name: tabarena_363704
+  task_type: classification
+  display: students_dropout_and_academic_success
+  max_train: 3000
+  label_noise:
+    rate: 0.1
+    salt: 20261130
+    model: uniform_other_class
+core_by_dataset:
+  classification__tabarena_363704:
+    pre_topk_mask: false
+    representation: mlp
+    top_k: 10
+    lr_case: 0.01
+    glocal_fw_set_num: 4
+    tau: 0.5
+    batch_size: 64
+    lr_glocal: 0.01
+    lr_feature: 0.001
+core_selection_source:
+  classification__tabarena_363704: r760:/mnt/largedata/NN-KNN/neural-cbr/results/t1/review_gridallcase_r760/classification__tabarena_363704/classification__tabarena_363704/nnknn/selection.json
+revise:
+  budget_fracs:
+  - 0.05
+  - 0.1
+  methods:
+  - provenance_only
+  - bias_only
+  - random
+  - oracle
+  - knn_shapley
+  - knn_shapley_raw
+  - loo_value
+  - self_confidence
+  - knn_shapley_raw_valref
+  retrain_epochs: 5
+  retrain_lr_scale: 0.1
+  matched_training_control: true
+  detectors:
+    spec_version: 1
+    raw_k: 5
+    learned_k: core_top_k
+    distance: euclidean_exact_round12
+    ties: case_id
