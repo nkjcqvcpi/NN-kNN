@@ -235,11 +235,13 @@ def gate_decisions(inputs, models, threshold):
     return out
 
 
-def fit_and_score(context, forest, mode, fold_models, fold_parts, *, seed, run, reveal_test, epochs=None):
+def fit_and_score(context, forest, mode, fold_models, fold_parts, *, seed, run, reveal_test, epochs=None,
+                  pair_digest=None):
     """Everything after the forests: gate training and selection on train/val, the selection record, then test.
 
     ``context["test"]`` carries no target here; ``reveal_test()`` returns it and is called only after the
-    selection record is written.
+    selection record is written. ``pair_digest``: the recorded digest of the training pairs the ungated forest was
+    fitted on (checked before the leaf supports are computed from them).
     """
     if "target" in context["test"]:
         raise AssertionError("test targets must be withheld until the selection is recorded")
@@ -247,6 +249,8 @@ def fit_and_score(context, forest, mode, fold_models, fold_parts, *, seed, run, 
     epochs = epochs or pg.GATE["epochs"]
     train = crossfit_train_inputs(context, fold_models, fold_parts, mode)
     pairs = retrieved_pairs(context)
+    if pair_digest is not None and pairrf.heuzi()["pair_digest"](pairs) != pair_digest:
+        raise AssertionError("training pairs differ from the recorded pairs of the ungated forest")
     val = split_inputs(context, forest, context["val"], pairs, mode)
     train_sets = gate_sets(train, context["train"]["target"])
     val_sets = gate_sets(val, context["val"]["target"])
@@ -288,6 +292,11 @@ def fit_and_score(context, forest, mode, fold_models, fold_parts, *, seed, run, 
         row = dict(variant=name, oracle=name in pg.ORACLES,
                    **pg.variant_metrics(pred, decisions[name], test["dec"], test["ungated"], target, kind))
         rows.append(row)
+    # not a gate variant: the all-case retrieval-only prediction, the reference "vs retrieval only" (in ren mode
+    # ``closed`` is the renormalised top-K base, not retrieval)
+    predictions[pg.RETRIEVAL] = np.asarray(context["test"]["p0_all"], dtype=np.float64)
+    rows.append(dict(variant=pg.RETRIEVAL, oracle=False,
+                     **pg.prediction_metrics(predictions[pg.RETRIEVAL], target, kind)))
     if not np.allclose(predictions["ungated"], test["ungated"], atol=pg.IDENTITY_ATOL, rtol=0):
         raise AssertionError("ungated variant differs from the recorded forest rule")
     return dict(rows=rows, predictions=predictions, decisions=decisions, target=target, val_rows=val_rows,
@@ -311,7 +320,8 @@ def run_gate(study, task, seed, arm, base_cfg, context, forest, mode, fold_model
     with tracking.open_run(key, config=config, root=root) as run:
         run.load_resume()  # deterministic: an interrupted session computes the unit again
         out = fit_and_score(withheld, forest, mode, fold_models, fold_parts, seed=seed, run=run,
-                            reveal_test=lambda: context["test"]["target"], epochs=epochs)
+                            reveal_test=lambda: context["test"]["target"], epochs=epochs,
+                            pair_digest=base_cfg["ungated"]["pair_digest"])
         meta = dict(task=task, task_type=kind, seed=seed, arm=arm, K=context["K"], mode=mode,
                     leaf=base_cfg["ungated"]["selected_leaf"], unit=key.run_id,
                     test_p0_all_error=pg.error_of(context["test"]["p0_all"], out["target"], kind),
@@ -323,11 +333,12 @@ def run_gate(study, task, seed, arm, base_cfg, context, forest, mode, fold_model
         final = {}
         for r in rows:
             for k_ in ("test_error", "test_task_loss", "open_rate", "applied_rate", "wrong_direction_all"):
-                final[f"{r['variant']}/{k_}"] = r[k_]
+                if r.get(k_) is not None:
+                    final[f"{r['variant']}/{k_}"] = r[k_]
         run.log_final(final)
         records.save_rng(run)
     by = {r["variant"]: r for r in rows}
-    print(f"[gate] {key.run_id} ({mode}): " + ", ".join(f"{v}={by[v]['test_error']:.4f}" for v in pg.VARIANTS)
+    print(f"[gate] {key.run_id} ({mode}): " + ", ".join(f"{v}={by[v]['test_error']:.4f}" for v in (pg.RETRIEVAL, *pg.VARIANTS))
           + f"  open pair={by['pair_gate']['open_rate']:.2f} query={by['query_gate']['open_rate']:.2f}"
           f"  {time.perf_counter() - started:.1f}s", flush=True)
     return tracking.load_unit(key, config=config, root=root, arrays=False)
@@ -398,6 +409,30 @@ def compare(cells, kind_of, a, b, tasks, seeds):
                 n_nonzero=nz, p=p, per_task=per)
 
 
+LABEL = {pg.RETRIEVAL: "retrieval (retrieval only, p0_all)",
+         "closed": "closed (mode base; = retrieval only in res mode)",
+         "oracle_query": "oracle_query (loss-oracle headroom)",
+         "oracle_pair": "oracle_pair (loss-oracle headroom, greedy)"}
+
+
+def _i(x):
+    return "" if x is None else str(x)
+
+
+def _diagnostics(vs):
+    """Block means and sums of the per-unit diagnostics (None for the retrieval row, which has none)."""
+    def total(key):
+        values = [r[key] for r in vs if r.get(key) is not None]
+        return sum(values) if values else None
+    return dict(open_rate=_mean(r.get("open_rate") for r in vs), applied_rate=_mean(r.get("applied_rate") for r in vs),
+                wrong_direction_all=_mean(r.get("wrong_direction_all") for r in vs),
+                wrong_direction_applied=_mean(r.get("wrong_direction_applied") for r in vs),
+                pair_wrong_direction=_mean(r.get("pair_wrong_direction") for r in vs),
+                helpful_loss_total=total("helpful_loss_total"), harmful_loss_total=total("harmful_loss_total"),
+                largest_harm=max((r["largest_harm"] for r in vs if r.get("largest_harm") is not None), default=None),
+                discarded_helpful=total("discarded_helpful"), prevented_harmful=total("prevented_harmful"))
+
+
 def summarize(study, tasks, seeds, arms, out_dir=None, root=None):
     """Reads only this study's gate units; writes markdown, json and csv under results/t1/<study>/."""
     from tools.t1_paper_main_table import holm
@@ -418,7 +453,7 @@ def summarize(study, tasks, seeds, arms, out_dir=None, root=None):
               "classification_no_zebra": [t for t in tasks if kind_of(t) == "classification" and t not in ZEBRA],
               "all_no_zebra": [t for t in tasks if t not in ZEBRA]}
     families = {"ungated": ("closed", "query_gate", "pair_gate", "agree_gate"),
-                "closed": ("ungated", "query_gate", "pair_gate", "agree_gate")}
+                pg.RETRIEVAL: ("ungated", "closed", "query_gate", "pair_gate", "agree_gate")}
     comparisons, blocks = [], []
     for arm in arms:
         cells = {}
@@ -434,27 +469,19 @@ def summarize(study, tasks, seeds, arms, out_dir=None, root=None):
                     r.update(p_holm=adj.get(i, float("nan")), holm_family_size=len(adj))
                 comparisons += fam
                 comparisons += [dict(compare(cells, kind_of, v, ref, scope_tasks, seeds), arm=arm, scope=scope,
-                                     family="headroom (oracle, uses test targets; not tested)", p_holm=float("nan"),
+                                     family="loss-oracle headroom (uses test targets; not tested)", p_holm=float("nan"),
                                      holm_family_size=0) for v in pg.ORACLES]
         for kind in ("classification", "regression"):
             for zebra in (True, False):
                 sub = [r for r in rows if r["arm"] == arm and r["task_type"] == kind and (zebra or r["task"] not in ZEBRA)]
                 if not sub:
                     continue
-                for v in pg.VARIANTS:
+                for v in (pg.RETRIEVAL, *pg.VARIANTS):
                     vs = [r for r in sub if r["variant"] == v]
                     blocks.append(dict(arm=arm, task_type=kind, zebra_included=zebra, variant=v, n_rows=len(vs),
                         n_tasks=len({r["task"] for r in vs}), mean_test_error=_mean(r["test_error"] for r in vs),
                         mean_test_task_loss=_mean(r["test_task_loss"] for r in vs),
-                        open_rate=_mean(r["open_rate"] for r in vs), applied_rate=_mean(r["applied_rate"] for r in vs),
-                        wrong_direction_all=_mean(r["wrong_direction_all"] for r in vs),
-                        wrong_direction_applied=_mean(r["wrong_direction_applied"] for r in vs),
-                        pair_wrong_direction=_mean(r["pair_wrong_direction"] for r in vs),
-                        helpful_loss_total=sum(r["helpful_loss_total"] for r in vs),
-                        harmful_loss_total=sum(r["harmful_loss_total"] for r in vs),
-                        largest_harm=max((r["largest_harm"] for r in vs), default=None),
-                        discarded_helpful=sum(r["discarded_helpful"] for r in vs),
-                        prevented_harmful=sum(r["prevented_harmful"] for r in vs)))
+                        **_diagnostics(vs)))
     out_dir = Path(out_dir) if out_dir else records.RESULTS / "t1" / study
     out_dir.mkdir(parents=True, exist_ok=True)
     write_csv(out_dir / "pairgate_rows.csv", rows)
@@ -470,8 +497,17 @@ def summarize(study, tasks, seeds, arms, out_dir=None, root=None):
              "error, regression RMSE in train-standardised units; test scored once per (task, seed, arm, variant). "
              "W/T/L over tasks on the 3-seed mean (classification ties exact on integer wrong counts, regression "
              "|d| <= 1e-9); GMR = geometric mean over tasks of the error ratio (0.5/n offset for classification); "
-             "Wilcoxon two-sided with Holm within each family (arm/scope/reference). `closed` = the selected mode's "
-             "retrieval base. Oracle rows use the test targets: headroom only, never a method.", "",
+             "Wilcoxon two-sided with Holm within each family (arm/scope/reference); Holm is applied per (arm, scope) "
+             "and the scopes overlap.", "",
+             "References: `retrieval` = retrieval only, the all-case retrieval prediction `p0_all` (not a gate "
+             "variant; the reference of the `vs_retrieval` families). `closed` = all gates closed = the selected "
+             "mode's base: retrieval only in `res` mode, the renormalised top-K base in `ren` mode (not retrieval).", "",
+             "Measured against: helpful/harmful loss totals and the largest harm are relative to `closed` (the mode "
+             "base); discarded helpful / prevented harmful counts are relative to `ungated`. Rates (open, applied, "
+             "wrong direction) are empty for `retrieval`.", "",
+             "Loss-oracle headroom: `oracle_query` and `oracle_pair` use the test targets and minimise each query's "
+             "task loss (squared error / log loss); they bound that loss, not classification error, and `oracle_pair` "
+             "is greedy (single-pair flips), not the exact optimum. Never a method.", "",
              f"Rows: {len(rows)}; missing units: {len(missing)}", ""]
     for arm in arms:
         lines += [f"## arm {arm}", "", "| task type | Zebra | variant | tasks | mean error | mean loss | open | "
@@ -479,15 +515,15 @@ def summarize(study, tasks, seeds, arms, out_dir=None, root=None):
                   "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for b in blocks:
             if b["arm"] == arm:
-                lines.append(f"| {b['task_type']} | {'yes' if b['zebra_included'] else 'no'} | {b['variant']} | "
+                lines.append(f"| {b['task_type']} | {'yes' if b['zebra_included'] else 'no'} | {LABEL.get(b['variant'], b['variant'])} | "
                              f"{b['n_tasks']} | {f(b['mean_test_error'])} | {f(b['mean_test_task_loss'])} | "
                              f"{f(b['open_rate'], 3)} | {f(b['applied_rate'], 3)} | {f(b['wrong_direction_all'], 3)} | "
                              f"{f(b['wrong_direction_applied'], 3)} | {f(b['pair_wrong_direction'], 3)} | "
-                             f"{b['discarded_helpful']} | {b['prevented_harmful']} | {f(b['largest_harm'], 4)} |")
+                             f"{_i(b['discarded_helpful'])} | {_i(b['prevented_harmful'])} | {f(b['largest_harm'], 4)} |")
         lines += ["", "| scope | A | vs | tasks | W/T/L | GMR | p | p Holm | family |", "|---|---|---|---:|---|---:|---:|---:|---|"]
         for c in comparisons:
             if c["arm"] == arm:
-                lines.append(f"| {c['scope']} | {c['A']} | {c['B']} | {c['tasks']} | {c['wtl']} | {f(c['gmr'], 4)} | "
+                lines.append(f"| {c['scope']} | {LABEL.get(c['A'], c['A'])} | {c['B']} | {c['tasks']} | {c['wtl']} | {f(c['gmr'], 4)} | "
                              f"{f(c['p'], 4)} | {f(c['p_holm'], 4)} | {c['family']} |")
         lines.append("")
     (out_dir / "pairgate_summary.md").write_text("\n".join(lines) + "\n")

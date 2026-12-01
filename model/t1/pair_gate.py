@@ -12,7 +12,8 @@ which is ``sum_i w_i [(1 - g_i) s_i + g_i a_i]`` written around the retrieval pr
 model/t1/allcase_pair_adapter.py: ``res`` has ``base = p0_all`` (all-case retrieval) and ``coef`` the raw all-case
 weights (classification: divided by the query's total weight); ``ren`` has ``base = p0`` (renormalised top-K
 retrieval) and ``coef`` the renormalised weights. A closed gate keeps the case's original solution and its weight; all
-closed is the mode's retrieval base, all open the ungated forest prediction (``decompose`` asserts both).
+closed is the mode's base (retrieval only in ``res`` mode, the truncated top-K base in ``ren`` mode; the driver
+records retrieval only as a separate ``retrieval`` row), all open the ungated forest prediction (asserted).
 
 Classification: ``a_i`` is Heuzi's per-case distribution, ``s_i`` the one-hot label; the combined vector is clamped at
 zero and renormalised exactly as ``predict_modes`` does (a no-op up to rounding: base + any subset of corrections is a
@@ -34,6 +35,7 @@ N_FOLDS = 5
 VARIANTS = ("ungated", "closed", "query_gate", "pair_gate", "agree_gate", "oracle_query", "oracle_pair")
 LEARNED = ("query_gate", "pair_gate")
 ORACLES = ("oracle_query", "oracle_pair")
+RETRIEVAL = "retrieval"  # non-gated reference row: the all-case retrieval-only prediction p0_all
 AGREE_THRESHOLDS = (0., .5, .6, .7, .8, .9, 1.)
 GATE = dict(hidden=(32, 16), lr=1e-3, epochs=300, batch_queries=256, hard_threshold=.5)
 EPS = 1e-8          # a correction / prediction change larger than this is "non-negligible" (as metrics' 1e-8)
@@ -492,6 +494,18 @@ def error_of(pred, target, kind):
     if kind == "classification":
         return float((pred.argmax(1) != np.asarray(target).astype(int)).mean())
     return float(np.sqrt(query_loss(pred, target, kind).mean()))
+
+
+def prediction_metrics(pred, target, kind):
+    """Error, task loss, n and (classification) wrong count / log loss of a plain prediction."""
+    t = np.asarray(target)
+    out = dict(test_error=error_of(pred, t, kind), test_task_loss=float(query_loss(pred, t, kind).mean()), n=len(t))
+    if kind == "classification":
+        out["wrong"] = int((np.asarray(pred).argmax(1) != t.astype(int)).sum())
+        out["test_log_loss"] = out["test_task_loss"]
+    else:
+        out["test_rmse"] = out["test_error"]
+    return out
 
 
 def variant_metrics(pred, gate, dec, ungated, target, kind):

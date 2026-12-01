@@ -225,7 +225,7 @@ class StubRun:
         self.events.append(("state", name))
 
 
-def pipeline(kind, *, epochs=6, test_target=None, seed=50):
+def pipeline(kind, *, epochs=6, test_target=None, seed=50, mode="res", pair_digest=None):
     model, data, context = setup(kind)
     W = full_W(model, data)
     folds = pg.assign_folds(len(W), pg.N_FOLDS, seed)
@@ -239,8 +239,8 @@ def pipeline(kind, *, epochs=6, test_target=None, seed=50):
         events.append(("reveal", "test"))
         return target
     from tools import t1_pair_gate as driver
-    out = driver.fit_and_score(withheld, forest, "res", fold_models, held, seed=seed, run=StubRun(events),
-                               reveal_test=reveal, epochs=epochs)
+    out = driver.fit_and_score(withheld, forest, mode, fold_models, held, seed=seed, run=StubRun(events),
+                               reveal_test=reveal, epochs=epochs, pair_digest=pair_digest)
     return out, events, context, (forest, fold_models, held)
 
 
@@ -264,9 +264,39 @@ def test_selection_is_recorded_before_test_targets_are_revealed(kind):
         assert np.array_equal(out["decisions"][name], out2["decisions"][name])
         assert np.array_equal(out["predictions"][name], out2["predictions"][name])
     rows = {r["variant"]: r for r in out["rows"]}
-    assert set(rows) == set(pg.VARIANTS)
+    assert set(rows) == {pg.RETRIEVAL, *pg.VARIANTS}
     assert rows["ungated"]["open_rate"] == 1. and rows["closed"]["open_rate"] == 0.
     assert rows["closed"]["applied_rate"] == 0. and rows["closed"]["wrong_direction_all"] == 0.
+
+
+@pytest.mark.parametrize("kind", ["classification", "regression"])
+@pytest.mark.parametrize("mode", adapter.MODES)
+def test_retrieval_row_is_retrieval_only_and_closed_is_the_mode_base(kind, mode):
+    from model.t1.pairwise_adaptation import metrics
+    out, _, context, _ = pipeline(kind, epochs=2, mode=mode)
+    rows = {r["variant"]: r for r in out["rows"]}
+    part = context["test"]
+    # the pair-RF tool's test_retrieval_error is metrics(p0_all)["error"]
+    assert rows[pg.RETRIEVAL]["test_error"] == metrics(part["p0_all"], part["target"], kind)["error"]
+    assert rows[pg.RETRIEVAL]["n"] == len(part["target"])
+    assert np.array_equal(out["predictions"][pg.RETRIEVAL], part["p0_all"])
+    if kind == "classification":
+        assert rows[pg.RETRIEVAL]["wrong"] == int((part["p0_all"].argmax(1) != part["target"]).sum())
+        assert "test_log_loss" in rows[pg.RETRIEVAL]
+    if mode == "res":
+        np.testing.assert_allclose(out["predictions"]["closed"], out["predictions"][pg.RETRIEVAL], atol=1e-12)
+        assert rows["closed"]["test_error"] == rows[pg.RETRIEVAL]["test_error"]
+        # classification p0_all is float32 arithmetic summing to 1 +- 1e-7; the rule renormalises it again
+        assert rows["closed"]["test_task_loss"] == pytest.approx(rows[pg.RETRIEVAL]["test_task_loss"], abs=1e-6)
+    else:
+        np.testing.assert_allclose(out["predictions"]["closed"], part["p0"], atol=1e-12)
+        assert not np.allclose(out["predictions"]["closed"], out["predictions"][pg.RETRIEVAL])
+        assert rows["closed"]["test_task_loss"] != pytest.approx(rows[pg.RETRIEVAL]["test_task_loss"])
+
+
+def test_recorded_pair_digest_is_checked():
+    with pytest.raises(AssertionError, match="recorded pairs"):
+        pipeline("regression", epochs=1, pair_digest="0" * 64)
 
 
 def test_checkpoint_is_the_lowest_validation_hard_loss():
@@ -376,7 +406,8 @@ def test_summary_tie_rules():
 # ----------------------------------------------------------------------------- driver end to end
 
 
-def test_driver_records_units_and_summarizes(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", adapter.MODES)
+def test_driver_records_units_and_summarizes(tmp_path, monkeypatch, mode):
     from tools import t1_allcase_pair_rf as pairrf
     from tools import t1_pair_gate as driver
     from model.t1.pairwise_adaptation import metrics
@@ -395,6 +426,8 @@ def test_driver_records_units_and_summarizes(tmp_path, monkeypatch):
     grids = dict(pairrf.heuzi())
     grids["pair"] = {"l0": dict(small, min_samples_leaf=2), "l1": dict(small, min_samples_leaf=5)}
     monkeypatch.setattr(pairrf, "heuzi", lambda: grids)
+    other = adapter.MODES[1 - adapter.MODES.index(mode)]  # force the ungated tool to choose ``mode``
+    monkeypatch.setattr(adapter, "selection_key", lambda row: (row["mode"] == other, row["val_error"], row["candidate"]))
     pairrf.run_split("pg_src", "regression__fake", 50, arms=("core",), K=10, families=("pair",))
     W_calls = []
     monkeypatch.setattr(driver, "retrieval_matrix", lambda task, seed, arm, root, context: W_calls.append(1)
@@ -403,12 +436,16 @@ def test_driver_records_units_and_summarizes(tmp_path, monkeypatch):
     gate = tracking.load_unit(driver.ukey("pg_t", "regression__fake", "core_gate", 50), config=None, arrays=False)
     from model.t1 import records
     rows = records.record(gate, "rows")
-    assert {r["variant"] for r in rows} == set(pg.VARIANTS)
+    assert {r["variant"] for r in rows} == {pg.RETRIEVAL, *pg.VARIANTS}
     eval_row = records.record(tracking.load_unit(pairrf.ukey("pg_src", "regression__fake", "core_eval", 50),
                                                  config=None, arrays=False), "row")
     ungated = next(r for r in rows if r["variant"] == "ungated")
     assert ungated["test_error"] == pytest.approx(eval_row["test_error"], abs=1e-12)  # the recorded ungated forest
-    assert ungated["mode"] == eval_row["selected_mode"]
+    assert ungated["mode"] == eval_row["selected_mode"] == mode
+    by = {r["variant"]: r for r in rows}
+    assert by[pg.RETRIEVAL]["test_error"] == pytest.approx(eval_row["test_retrieval_error"], abs=1e-12)
+    closed_ref = eval_row["test_retrieval_error"] if mode == "res" else eval_row["test_ren_base_error"]
+    assert by["closed"]["test_error"] == pytest.approx(closed_ref, abs=1e-9)
     for k in range(pg.N_FOLDS):
         cf = tracking.load_unit(driver.ukey("pg_t", "regression__fake", f"core_cf{k}", 50), config=None, arrays=False)
         assert "model" in cf.states()
@@ -419,6 +456,7 @@ def test_driver_records_units_and_summarizes(tmp_path, monkeypatch):
     out = tmp_path / "summary"
     driver.summarize("pg_t", ["regression__fake"], [50], ("core",), out_dir=out)
     got = list(csv.DictReader(open(out / "pairgate_rows.csv")))
-    assert len(got) == len(pg.VARIANTS)
+    assert len(got) == len(pg.VARIANTS) + 1
     text = (out / "pairgate_summary.md").read_text()
-    assert "exploratory, our choice, not a PI decision" in text and "oracle_pair" in text
+    assert "exploratory, our choice, not a PI decision" in text and "loss-oracle headroom" in text
+    assert "vs_retrieval" in text and "vs_closed" not in text and "mode base" in text
