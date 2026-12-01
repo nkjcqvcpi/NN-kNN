@@ -3,16 +3,20 @@
 Exploratory, our choice, not a PI decision. Two read-only steps:
 
   dump    python tools/t1_paper_main_table.py dump [--runs <NN-KNN/runs>] [--out DIR] [--workers N]
-                 [--include-masked] [--include-ro] [--tasks T ...] [--methods M ...]
+                 [--include-masked] [--include-ro] [--include-pairrf] [--tasks T ...] [--methods M ...]
           walks ``<runs>/t1`` (TensorBoard event files, through ``model.common.tracking``) and writes one JSON line per
           unit to ``<out>/units.jsonl``, plus one ``selection`` line per (study, task, family) of the grid baselines.
           A line whose cache key (unit path, event-file names, sizes and mtimes) is unchanged in an earlier
           ``units.jsonl`` (or ``units.jsonl.partial`` of an interrupted dump) is reused without reading the unit again.
           The NN-kNN F units hold about 33 GB of events: run the full dump where the units are and RAM is plenty (r760),
           biggest units first. ``--tasks`` / ``--methods`` restrict the dump to a subset (smoke runs).
-  report  python tools/t1_paper_main_table.py report [--out DIR] [--seeds 50 51 52]
+  report  python tools/t1_paper_main_table.py report [--out DIR] [--seeds 50 51 52] [--include-pairrf]
+                 [--exclude-tasks T ...] [--exclude-tag TAG]
           reads ``<out>/units.jsonl`` and writes cells.csv, main_table.md, pairwise.csv, ranks.csv, coverage.csv,
           units_not_complete.csv and summary.json to ``<out>`` (default ``results/t1/paper_main_table``).
+          ``--exclude-tasks`` recomputes every cell table, rank set and pairwise family without those tasks and writes
+          to ``<out>/excl_<tag>/`` (tag: ``--exclude-tag``, else the bare task names joined by '+').
+          Without ``--include-pairrf`` the report ignores pair-RF lines, so its outputs equal those of a dump without them.
 
 Error (prereg docs/T1_PREREG_20261013.md): classification 1 - test accuracy, regression the RMSE of the
 train-standardised target. NN-kNN F and the diabetes reuse arm (its declared F) use the adapted output (``*_post``), the
@@ -43,6 +47,16 @@ Our choices (exploratory, our choice, not a PI decision):
   match / MISMATCH / refit_incomplete / not_in_runs / fixed. Refit units at other seeds are left out and counted.
 - Every method's split (sha256 of split_indices) and n_test must agree per (task, seed), else ValueError; a row's
   test_n must equal its manifest n_test. Test units without a split digest are counted (summary.json, main_table.md).
+- Pair-RF columns (``--include-pairrf``; study handoff_pairrf_r760, experiment pairrf_v1, tools/t1_allcase_pair_rf.py):
+  the ``row`` record of ``<arm>_eval`` (pair RF, leaf x mode chosen on validation only) and ``<arm>_deval`` (direct
+  ExtraTrees on the arm's frozen representation, leaf chosen on validation only), field ``test_error`` (1 - accuracy as
+  a float64 mean of wrong predictions, or RMSE of the train-standardised target), ``test_n`` its n_test. Columns:
+  pair-RF F retrieval = ``F_eval`` (diabets: ``core_eval``, its F is the frozen-core reuse arm), pair-RF core retrieval
+  = ``core_eval``, direct control = ``F_deval`` (diabets ``core_deval``). Their split digest uses another encoding
+  (train/validation/test only), so it is checked only between the pair-RF units of a (task, seed) and the units count as
+  without a split digest; n_test is checked against every other method. Rank sets R29_pairrf / R24_pairrf are R29 / R24
+  with F replaced by pair-RF (F retrieval); family ``pairrf`` (pair-RF F vs every main method, TabPFN in tabpfn24) and
+  ``pairrf_ablation`` (pair-RF F vs pair-RF core, the direct control and retrieval-only) are Holm-adjusted on their own.
 - A dump with --tasks / --methods into the default --out is refused unless --force-subset: the dump writes only the
   current job set, so a subset would replace the full units.jsonl.
 """
@@ -86,6 +100,12 @@ LABEL = {"F": "NN-kNN (F)", "knn": "kNN", "mlp": "MLP", "catboost": "CatBoost", 
          "linear": "Linear", "modernnca": "ModernNCA", "tabpfn": "TabPFN", "maskedF": "NN-kNN (masked F)",
          "retrieval_only": "NN-kNN retrieval-only"}
 ROW_METHODS = {"F", "maskedF", "retrieval_only"}
+PAIRRF = ("pairrf_F", "pairrf_core", "pairrf_direct")
+LABEL.update({"pairrf_F": "NN-kNN + pair-RF (F retrieval)", "pairrf_core": "NN-kNN + pair-RF (core retrieval)",
+              "pairrf_direct": "Direct ExtraTrees control (F repr.)"})
+PAIRRF_ARM = {"pairrf_F": ("F", "pair"), "pairrf_core": ("core", "pair"), "pairrf_direct": ("F", "direct")}
+PAIRRF_ROOT = "handoff_pairrf_r760/pairrf_v1"
+DIR_METHODS = ROW_METHODS | set(PAIRRF)  # unit path <study>/<experiment>/<dataset dir>/<unit>/s<seed>
 SEED_GLOB = "s*"  # the leaf s<seed>; the dump keeps only its --seeds (default 50-52)
 
 # method -> list of (glob below runs/t1, task filter: None | "small7" | "not_small7")
@@ -99,6 +119,11 @@ SOURCES = {
              (f"baselines_r760/*__*/{fam}/evaluation/*/" + SEED_GLOB, "small7")] for fam in ("knn", "mlp", "catboost", "tabm")},
     "tabpfn": [("handoff_tabpfn_r760/*__*/tabpfn/evaluation/*/" + SEED_GLOB, None)],
     **{fam: [(f"baselines_20261130_r760/*__*/{fam}/evaluation/*/" + SEED_GLOB, None)] for fam in ("rf", "linear", "modernnca")},
+    # pairrf_F on diabets is its core_eval, aliased in build() (pairrf_core reads that unit)
+    "pairrf_F": [(f"{PAIRRF_ROOT}/*/F_eval/" + SEED_GLOB, None)],
+    "pairrf_core": [(f"{PAIRRF_ROOT}/*/core_eval/" + SEED_GLOB, None)],
+    "pairrf_direct": [(f"{PAIRRF_ROOT}/*/F_deval/" + SEED_GLOB, None),
+                      (f"{PAIRRF_ROOT}/diabets/core_deval/" + SEED_GLOB, None)],
 }
 REFIT_FALLBACK = {"handoff_allcaseF_r760": "baselines_r760"}  # evaluate run -> the grid study whose winners it froze
 
@@ -167,7 +192,7 @@ def enumerate_units(t1: Path, methods, tasks: set[str] | None, seeds=SEEDS) -> l
                 if _embargoed(rel) or rel in seen or _leaf_seed(rel) not in seeds:
                     continue
                 parts = rel.split("/")
-                if method in ROW_METHODS:
+                if method in DIR_METHODS:
                     if not _dir_matches(parts[2], tasks):
                         continue
                 else:
@@ -187,7 +212,7 @@ def selection_groups(t1: Path, jobs: list[dict]) -> list[dict]:
     """One group per (study, task, family) of the grid evaluation jobs; raises if an evaluation dir holds 2+ cids."""
     groups = {}
     for j in jobs:
-        if j["method"] in ROW_METHODS:
+        if j["method"] in DIR_METHODS:
             continue
         study, task, fam = j["rel"].split("/")[:3]
         if (study, task, fam) in groups:
@@ -244,6 +269,18 @@ def read_unit(job: dict) -> dict:
     if info.status != "complete" or data is None:
         return line
     single = data._single
+    if job["method"] in PAIRRF:
+        if "row" in single:
+            r = unordered(single["row"])
+            line.update(kind="pairrf", task=r.get("task"), task_type=r.get("task_type"), seed=int(r["seed"]),
+                        arm=r.get("arm"), family=r.get("family"), K=r.get("K"),
+                        n_test=None if r.get("test_n") is None else int(r["test_n"]),
+                        split_sha256=None, split_sha256_pairrf=r.get("split_indices_sha256"),
+                        candidate_id=f"{r.get('selected_candidate')}/{r.get('selected_mode')}",
+                        fields={k: v for k, v in _scalars(r).items()
+                                if k.startswith("test_") or k in ("val_error", "val_task_loss", "selected_leaf",
+                                                                  "method", "core_hash", "unit", "candidate_unit")})
+        return line
     if "row" in single:
         r = unordered(single["row"])
         task_info = {}
@@ -311,7 +348,7 @@ def _selection(g: dict, refit_lines: list[dict]) -> dict:
 
 def dump(runs: Path, out: Path, workers: int = 4, include_masked: bool = False, include_ro: bool = False,
          tasks: list[str] | None = None, methods: list[str] | None = None, seeds=SEEDS,
-         force_subset: bool = False) -> dict:
+         force_subset: bool = False, include_pairrf: bool = False) -> dict:
     t1 = Path(runs) / "t1"
     if not t1.is_dir():
         raise FileNotFoundError(f"{t1} does not exist")
@@ -321,6 +358,8 @@ def dump(runs: Path, out: Path, workers: int = 4, include_masked: bool = False, 
                          "with a subset; pass another --out (or --force-subset)")
     out.mkdir(parents=True, exist_ok=True)
     want = list(methods) if methods else list(MAIN) + (["maskedF"] if include_masked else []) + (["retrieval_only"] if include_ro else [])
+    if include_pairrf and not methods:
+        want += list(PAIRRF)
     for m in want:
         if m not in SOURCES:
             raise ValueError(f"unknown method {m!r}; known: {sorted(SOURCES)}")
@@ -400,6 +439,16 @@ def unit_error(x: dict) -> tuple[float, float, int | None] | None:
     """(error, raw float error, wrong count or None) of a complete test unit line, None if it has no test value."""
     cls = x["task_type"] == "classification"
     n = x.get("n_test")
+    if x["kind"] == "pairrf":  # test_error: float64 mean of wrong predictions, or standardised RMSE
+        v = x["fields"].get("test_error")
+        if v is None:
+            return None
+        if not cls:
+            return float(v), float(v), None
+        if not n:
+            raise ValueError(f"{x['rel']}: classification unit without n_test")
+        w = wrong_count(1.0 - float(v), int(n))
+        return w / int(n), float(v), w
     if x["kind"] == "row":
         name = "accuracy" if cls else "rmse"
         out = "pre" if x["condition"].endswith("retrieval_only") else "post"
@@ -440,6 +489,7 @@ def build(lines: list[dict], tasks: dict[str, dict], seeds=SEEDS):
     cells = defaultdict(dict)
     not_complete, outside, no_split = [], [], []
     split = defaultdict(dict)  # (task, seed) -> {method: (sha, n)}
+    split_pairrf = defaultdict(dict)  # (task, seed) -> {method: pair-RF split digest (its own encoding)}
     for x in lines:
         if x["kind"] in ("selection", "meta") or x.get("role", "test") != "test":
             continue
@@ -461,6 +511,16 @@ def build(lines: list[dict], tasks: dict[str, dict], seeds=SEEDS):
             continue
         if x["method"] == "F" and x["kind"] == "row" and not x["condition"].endswith("__F") and task not in REUSE_IS_F:
             continue  # a reuse arm only stands for F on diabetes
+        targets = [x["method"]]
+        if x["kind"] == "pairrf":
+            got = (x.get("arm"), x.get("family"))
+            want = PAIRRF_ARM[x["method"]]
+            if task in REUSE_IS_F and x["method"] == "pairrf_direct":
+                want = ("core", "direct")  # no F arm: the direct control of the core arm (DECLARATION)
+            if got != want:
+                raise ValueError(f"{x['rel']}: pair-RF unit of arm/family {got} read as {x['method']} (expects {want})")
+            if task in REUSE_IS_F and x["method"] == "pairrf_core":
+                targets.append("pairrf_F")  # diabetes: its F is the frozen-core reuse arm, so the core arm stands for F
         s = int(x["seed"])
         if s not in seeds:
             continue
@@ -477,17 +537,23 @@ def build(lines: list[dict], tasks: dict[str, dict], seeds=SEEDS):
             no_split.append(x["rel"])
         rec = {"err": err, "raw": raw, "wrong": wrong, "n": None if x.get("n_test") is None else int(x["n_test"]),
                "split": x.get("split_sha256"), "rel": x["rel"], "cid": x.get("candidate_id"), "study": x["rel"].split("/")[0]}
-        old = cells[x["method"], task].get(s)
-        if old is not None and old["raw"] != raw:
-            raise ValueError(f"two units disagree for {x['method']} {task} s{s}: {old['rel']} vs {x['rel']}")
-        cells[x["method"], task][s] = rec
-        split[task, s][x["method"]] = (rec["split"], rec["n"])
+        for method in targets:
+            old = cells[method, task].get(s)
+            if old is not None and old["raw"] != raw:
+                raise ValueError(f"two units disagree for {method} {task} s{s}: {old['rel']} vs {x['rel']}")
+            cells[method, task][s] = rec
+            split[task, s][method] = (rec["split"], rec["n"])
+            if x["kind"] == "pairrf":
+                split_pairrf[task, s][method] = x.get("split_sha256_pairrf")
     bad = []
     for (task, s), per in sorted(split.items()):
         shas = {v[0] for v in per.values() if v[0] is not None}
         ns = {v[1] for v in per.values() if v[1] is not None}
         if len(shas) > 1 or len(ns) > 1:
             bad.append(f"{task} s{s}: " + ", ".join(f"{m}={v[0] and v[0][:12]}/n={v[1]}" for m, v in sorted(per.items())))
+    for (task, s), per in sorted(split_pairrf.items()):
+        if len({v for v in per.values() if v is not None}) > 1:
+            bad.append(f"{task} s{s} (pair-RF digests): " + ", ".join(f"{m}={v and v[:12]}" for m, v in sorted(per.items())))
     if bad:
         raise ValueError("splits disagree between methods (split_indices sha256 or n_test):\n" + "\n".join(bad))
     return cells, not_complete, outside, no_split
@@ -572,7 +638,8 @@ def scopes(tasks: dict) -> dict[str, list[str]]:
 
 def pairwise(cells, tasks, methods, seeds) -> list[dict]:
     """Rows per (scope, reference family). Families kNN and F: main methods only; F_ablation: F vs masked F and
-    retrieval-only, adjusted on its own."""
+    retrieval-only, adjusted on its own; pairrf (pair-RF F vs each main method) and pairrf_ablation (pair-RF F vs
+    pair-RF core, the direct control and retrieval-only), each adjusted on its own, when pairrf_F is in methods."""
     rows = []
     for scope, tl in scopes(tasks).items():
         allowed = [m for m in methods if m in MAIN and (scope == "tabpfn24" or m != "tabpfn")]
@@ -584,6 +651,11 @@ def pairwise(cells, tasks, methods, seeds) -> list[dict]:
                 families.append((ref, [(m, ref) if ref == "knn" else (ref, m) for m in allowed if m != ref]))
         if "F" in methods and extra:
             families.append(("F_ablation", [("F", m) for m in extra]))
+        if "pairrf_F" in methods:
+            families.append(("pairrf", [("pairrf_F", m) for m in allowed]))
+            abl = [m for m in ("pairrf_core", "pairrf_direct", "retrieval_only") if m in methods]
+            if abl:
+                families.append(("pairrf_ablation", [("pairrf_F", m) for m in abl]))
         for ref, pairs in families:
             fam = [compare(cells, tasks, a, b, tl, seeds) for a, b in pairs]
             adj = holm({i: r["p"] for i, r in enumerate(fam) if math.isfinite(r["p"])})
@@ -640,15 +712,32 @@ def _fmt(x: float) -> str:
     return "nan" if x is None or not math.isfinite(x) else f"{x:.4g}"
 
 
-def report(out: Path, seeds=SEEDS, prereg: Path = PREREG, units: Path | None = None) -> dict:
+def exclude_tag(excluded) -> str:
+    tag = "+".join(sorted(t.split("__", 1)[1] for t in excluded))
+    return tag if len(tag) <= 40 else hashlib.sha256("\n".join(sorted(excluded)).encode()).hexdigest()[:12]
+
+
+def report(out: Path, seeds=SEEDS, prereg: Path = PREREG, units: Path | None = None, include_pairrf: bool = False,
+           exclude_tasks=None, exclude_tag_: str | None = None) -> dict:
     import statistics
     out = Path(out)
     seeds = tuple(int(s) for s in seeds)
     tasks = load_tasks(prereg)
-    lines = load_lines(units or out / "units.jsonl")
-    cells, not_complete, outside, no_split = build(lines, tasks, seeds)
+    units = Path(units) if units else out / "units.jsonl"
+    lines = load_lines(units)
+    if not include_pairrf:
+        lines = [x for x in lines if x.get("method") not in PAIRRF]
+    cells, not_complete, outside, no_split = build(lines, tasks, seeds)  # split checks over all 29 tasks
+    excluded = sorted(set(exclude_tasks or ()))
+    if excluded:
+        unknown = [t for t in excluded if t not in tasks]
+        if unknown:
+            raise ValueError(f"--exclude-tasks: unknown task keys {unknown}")
+        out = out / f"excl_{exclude_tag_ or exclude_tag(excluded)}"
+        out.mkdir(parents=True, exist_ok=True)
+        tasks = {k: v for k, v in tasks.items() if k not in excluded}
     present = {m for (m, _t) in cells} | {x["method"] for x in lines if x.get("method")}
-    methods = [m for m in MAIN + EXTRA if m in present or m in MAIN]
+    methods = [m for m in MAIN + EXTRA if m in present or m in MAIN] + (list(PAIRRF) if include_pairrf else [])
     sel = {(x["study"], x["task"], x["family"]): x for x in lines if x["kind"] == "selection"}
     mism = [x for x in sel.values() if x["selection_check"] == "MISMATCH"]
 
@@ -660,7 +749,7 @@ def report(out: Path, seeds=SEEDS, prereg: Path = PREREG, units: Path | None = N
             errs = [c[s]["err"] for s in seeds if s in c]
             raws = [c[s]["raw"] for s in seeds if s in c]
             study_cids = sorted({(c[s]["study"], c[s]["cid"]) for s in c if c[s]["cid"]})
-            if m in ROW_METHODS:
+            if m in DIR_METHODS:
                 check = "n/a"
             elif study_cids:
                 check = ";".join(sel.get((st, t, m), {}).get("selection_check", "unknown") for st, _ in study_cids)
@@ -691,6 +780,10 @@ def report(out: Path, seeds=SEEDS, prereg: Path = PREREG, units: Path | None = N
     rank_sets = {"R29": (r29, sc["all"]), "R29_core": ([m for m in r29 if m != "modernnca"], sc["all"]),
                  "R24": (main_present, sc["tabpfn24"]), "R29_handoff5": (handoff, sc["all"]),
                  "R24_handoff6": (handoff + ["tabpfn"], sc["tabpfn24"])}
+    if include_pairrf:
+        swap = lambda ms: ["pairrf_F" if m == "F" else m for m in ms]  # noqa: E731
+        rank_sets.update({"R29_pairrf": (swap(r29), sc["all"]), "R24_pairrf": (swap(main_present), sc["tabpfn24"])})
+    rank_cols = main_present + (["pairrf_F"] if include_pairrf else [])
     rk = ranks(cells, tasks, rank_sets, seeds)
     _write_csv(out / "ranks.csv", rk)
     cov = []
@@ -709,6 +802,9 @@ def report(out: Path, seeds=SEEDS, prereg: Path = PREREG, units: Path | None = N
     md = [f"# T1 main table (test seeds {', '.join(map(str, seeds))})", "",
           f"Exploratory, our choice, not a PI decision. Generated by tools/t1_paper_main_table.py at git {_git_head()[:12]} "
           "from run units only (units.jsonl).", ""]
+    if excluded:
+        md += [f"**Tasks excluded: {', '.join(excluded)}** ({len(tasks)} tasks; every table, rank set and pairwise family "
+               "below is computed without them; scope sizes and rank-set names keep their full-table meaning).", ""]
     if mism:
         md += ["**SELECTION MISMATCH: the refit ranking does not pick the evaluated candidate for "
                + ", ".join(f"{x['study']}/{x['task']}/{x['family']}" for x in mism) + "**", ""]
@@ -734,16 +830,18 @@ def report(out: Path, seeds=SEEDS, prereg: Path = PREREG, units: Path | None = N
                 txt = f"**{txt}**"
             cells_md.append(txt)
         md.append(f"| {t} ({tasks[t]['group']}) | " + " | ".join(cells_md) + " |")
-    md += ["", "## Mean rank", "", "| rank set | tasks used | " + " | ".join(LABEL[m] for m in main_present) + " | Friedman p |",
-           "|---|---|" + "---|" * len(main_present) + "---|"]
+    md += ["", "## Mean rank", "", "| rank set | tasks used | " + " | ".join(LABEL[m] for m in rank_cols) + " | Friedman p |",
+           "|---|---|" + "---|" * len(rank_cols) + "---|"]
     for name in rank_sets:
         rr = {r["method"]: r for r in rk if r["rank_set"] == name}
         any_r = next(iter(rr.values()))
         md.append(f"| {name} | {any_r['tasks_used']}/{any_r['tasks_in_scope']} | "
-                  + " | ".join(_fmt(rr[m]["mean_rank"]) if m in rr else "" for m in main_present)
+                  + " | ".join(_fmt(rr[m]["mean_rank"]) if m in rr else "" for m in rank_cols)
                   + f" | {_fmt(any_r['friedman_p'])} |")
     md += ["", "## W/T/L, GMR, Wilcoxon (Holm per scope and reference family; F_ablation: F vs masked F / "
-           "retrieval-only, adjusted on its own)", "",
+           "retrieval-only, adjusted on its own" + ("; pairrf: pair-RF (F retrieval) vs each main method, and "
+           "pairrf_ablation: pair-RF (F retrieval) vs pair-RF (core retrieval) / direct control / retrieval-only, each "
+           "adjusted on its own" if include_pairrf else "") + ")", "",
            "| scope | family | A | B | tasks | W/T/L | W/T/L p1 rule | GMR | p | p Holm |",
            "|---|---|---|---|---|---|---|---|---|---|"]
     for r in pw:
@@ -768,6 +866,15 @@ def report(out: Path, seeds=SEEDS, prereg: Path = PREREG, units: Path | None = N
            "not checked here.",
            "- Classification ties are exact (equal summed wrong counts); the p1 rule (float errors, |d| < 1e-9) is "
            "reported as 'W/T/L p1 rule'."]
+    if include_pairrf:
+        md += ["- Pair-RF columns (study handoff_pairrf_r760, pairrf_v1; exploratory): test error of the eval unit "
+               "(leaf x mode chosen on validation only, test scored once). Diabetes has no F arm (its F is the "
+               "frozen-core reuse arm): NN-kNN + pair-RF (F retrieval) and the direct control use its core arm there, "
+               "so pair-RF F and pair-RF core are the same unit on diabetes. The direct control is Heuzi's ar2 "
+               "direct_trees (ExtraTrees on the arm's frozen representation, no cases, leaf chosen on validation).",
+               "- Pair-RF units record their split digest in another encoding: it is checked only between pair-RF "
+               "units, and they count as units without a split digest; their n_test is checked against every method. "
+               "Pair-RF columns are never bold (bold marks main methods only)."]
     (out / "main_table.md").write_text("\n".join(md) + "\n")
     (out / "DECLARATION.md").write_text(
         "# T1 paper main table: declaration\n\nExploratory, our choice, not a PI decision. Read-only summary of recorded "
@@ -782,6 +889,8 @@ def report(out: Path, seeds=SEEDS, prereg: Path = PREREG, units: Path | None = N
                "selection": list(sel.values()), "selection_counts": dict(checks), "selection_mismatch": len(mism),
                "units_not_complete": not_complete, "units_outside_tasks": outside,
                "units_without_split_digest": no_split}
+    if include_pairrf or excluded:
+        summary.update(include_pairrf=include_pairrf, excluded_tasks=excluded)
     (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str, allow_nan=True))
     if mism:
         print("SELECTION MISMATCH in " + ", ".join(f"{x['study']}/{x['task']}/{x['family']}" for x in mism),
@@ -803,6 +912,7 @@ def main(argv=None) -> None:
     d.add_argument("--workers", type=int, default=4)
     d.add_argument("--include-masked", action="store_true")
     d.add_argument("--include-ro", action="store_true")
+    d.add_argument("--include-pairrf", action="store_true", help="also dump the pair-RF eval units (handoff_pairrf_r760)")
     d.add_argument("--tasks", nargs="*", default=None, help="restrict to these task keys (smoke runs)")
     d.add_argument("--methods", nargs="*", default=None, choices=sorted(SOURCES), help="restrict to these methods")
     d.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
@@ -812,15 +922,20 @@ def main(argv=None) -> None:
     r.add_argument("--out", default=str(DEFAULT_OUT))
     r.add_argument("--units", default=None, help="units.jsonl to read (default <out>/units.jsonl)")
     r.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
+    r.add_argument("--include-pairrf", action="store_true", help="pair-RF columns, rank sets and families")
+    r.add_argument("--exclude-tasks", nargs="+", default=None, help="task keys left out; outputs go to <out>/excl_<tag>/")
+    r.add_argument("--exclude-tag", default=None, help="tag of the excl_ subdirectory (default: bare task names)")
     a = ap.parse_args(argv)
     if a.cmd == "dump":
         from model.common.tracking import runs_root
         runs = runs_root(a.runs)
-        dump(runs, Path(a.out), a.workers, a.include_masked, a.include_ro, a.tasks, a.methods, a.seeds, a.force_subset)
+        dump(runs, Path(a.out), a.workers, a.include_masked, a.include_ro, a.tasks, a.methods, a.seeds, a.force_subset,
+             a.include_pairrf)
     else:
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
-        report(out, a.seeds, units=Path(a.units) if a.units else None)
+        report(out, a.seeds, units=Path(a.units) if a.units else None, include_pairrf=a.include_pairrf,
+               exclude_tasks=a.exclude_tasks, exclude_tag_=a.exclude_tag)
 
 
 if __name__ == "__main__":
