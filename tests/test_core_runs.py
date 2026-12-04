@@ -1,7 +1,7 @@
 """Run tracking at the shared-core call sites (train_retrieval, train_model, workflows, benchmark tools; CPU).
 
-A real run must not change what is computed, and an interrupted and resumed training must equal the
-uninterrupted one bit for bit (result_digest and the state digests of the named states). Recording is
+With matching training masks, recording produces the same numbers. An interrupted and resumed run
+must equal the uninterrupted one bit for bit (result_digest and named state digests). Recording is
 mandatory for the workflows and tools (owner's rules O1-O4): they require a run, never write checkpoint files,
 skip complete units without training, and a partly rerun study equals an uninterrupted one. Only train_model
 without a run (the Table 1 path, which has no run tracking) still writes its checkpoint files.
@@ -21,7 +21,7 @@ import torch
 
 from model.common import tracking as tr
 from model.common.core import CoreConfig, build_model, train_retrieval
-from model.nnknn_model import default_args, train_model
+from model.nnknn_model import NN_KNN_Model, default_args, train_model
 
 
 class Crash(Exception):
@@ -208,9 +208,38 @@ def _train(task, run=None, cfg_updates=None, setup_seed=None, nan_val=False, ran
     return metric, model
 
 
+def test_training_combines_case_id_and_distance_masks(root, monkeypatch):
+    original_retrieve = NN_KNN_Model.retrieve
+    observed_stages = set()
+
+    def check_retrieve(model, query, *, query_case_ids=None, **kwargs):
+        result = original_retrieve(model, query, query_case_ids=query_case_ids, **kwargs)
+        if model.training:
+            assert query_case_ids is not None
+            assert kwargs.get("exclude_identical") is not False
+            assert torch.equal(query, model.cases[query_case_ids])
+            case_ids = model.case_ids[result["case_indices"]]
+            expected_mask = (query_case_ids[:, None] == case_ids) | (result["distances"] < 1e-8)
+            assert torch.equal(result["excluded"], expected_mask)
+            observed_stages.add(model.adapt_enabled)
+        return result
+
+    monkeypatch.setattr(NN_KNN_Model, "retrieve", check_retrieve)
+    with open_unit("retrieval-combined-mask") as run:
+        _retrieval("classification", run=run, epochs=1)
+    assert observed_stages
+
+    observed_stages.clear()
+    with open_unit("supervised-combined-mask") as run:
+        _train("regression", run=run, cfg_updates={"training_epochs": 1})
+    assert observed_stages == {False, True}
+
+
 @pytest.mark.parametrize("task", ["classification", "regression"])
-def test_train_model_with_a_run_computes_the_same_and_keeps_named_states(root, task, tmp_path):
-    m0, plain = _train(task)  # no run: the checkpoint files of cfg["checkpoint_path"] (default nnknn_tmp.pth)
+def test_train_model_with_a_run_matches_raw_path_and_keeps_named_states(root, task, tmp_path):
+    # Raw inputs give the same self mask as Table 1's distance-only path.
+    cfg_updates = {"post_mlp_enabled": False}
+    m0, plain = _train(task, cfg_updates=cfg_updates)
     files = {"nnknn_tmp.pth", "nnknn_tmp_retr.pth"} | ({"nnknn_tmp_cdh.pth"} if task == "regression" else set())
     assert {p.name for p in tmp_path.glob("*.pth")} == files
     saved = torch.load(tmp_path / "nnknn_tmp.pth")
@@ -218,7 +247,7 @@ def test_train_model_with_a_run_computes_the_same_and_keeps_named_states(root, t
     outside = lambda: {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*") if root not in (p, *p.parents)}  # noqa: E731
     before = outside()
     with open_unit(f"{task}-tm") as run:
-        m1, tracked = _train(task, run=run)
+        m1, tracked = _train(task, run=run, cfg_updates=cfg_updates)
     assert outside() == before  # nothing written outside the run
     assert m0 == m1 and sd_digest(plain) == sd_digest(tracked)
     data = tr.load_run(root / "core" / "s2" / f"{task}-tm")
@@ -262,8 +291,6 @@ def test_train_model_early_stop_resumes_too(root, crash_at):
     upd = {"patience": 0, "training_epochs": 8}
     with open_unit("regression-es", every=1) as run:
         m_ref, ref = _train("regression", run=run, cfg_updates=upd)
-    plain_metric, plain = _train("regression", cfg_updates=upd)
-    assert m_ref == plain_metric and sd_digest(ref) == sd_digest(plain)
     n = len(tr.load_run(root / "core" / "s2" / "regression-es").series("train/stage"))
     crash_at(n - 1)
     with pytest.raises(Crash), open_unit("regression-es2", every=1) as run:
@@ -271,7 +298,8 @@ def test_train_model_early_stop_resumes_too(root, crash_at):
     with open_unit("regression-es2", every=1) as run:
         m_cut, cut = _train("regression", run=run, cfg_updates=upd)
     a, b = (tr.load_run(root / "core" / "s2" / u) for u in ("regression-es", "regression-es2"))
-    assert a.info.result_digest == b.info.result_digest and sd_digest(cut) == sd_digest(ref)
+    assert m_cut == m_ref and sd_digest(cut) == sd_digest(ref)
+    assert a.info.result_digest == b.info.result_digest
 
 
 def test_train_model_resume_keeps_the_patience_counter_and_the_case_bias(root, crash_at):
@@ -280,8 +308,6 @@ def test_train_model_resume_keeps_the_patience_counter_and_the_case_bias(root, c
     upd = {"patience": 2, "training_epochs": 12, "bias_manual_set": False}
     with open_unit("regression-pat", every=1) as run:
         m_ref, ref = _train("regression", run=run, cfg_updates=upd, setup_seed=1, random_val=True)
-    m_plain, plain = _train("regression", cfg_updates=upd, setup_seed=1, random_val=True)
-    assert m_ref == m_plain and sd_digest(ref) == sd_digest(plain)
     _, other = _train("regression", cfg_updates=dict(upd, training_epochs=0), setup_seed=2, random_val=True)
     assert other.case_default_bias != ref.case_default_bias  # the setup really differs
     data = tr.load_run(root / "core" / "s2" / "regression-pat")

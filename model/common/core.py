@@ -7,7 +7,7 @@ behavior as the selectable reference). What this module adds:
   (plan section 7, k=5), instead of the core default manual bias 0; opt-in
   ablation ``bias_init="learned_distance_percentile"``: a percentile of all
   non-self learned case-case distances;
-* leave-one-out retrieval during training (``ignore_identical_in_training``);
+* leave-one-out retrieval by stable case ID, with near-zero distance exclusion during training;
 * early stopping / checkpoint selection on the validation stream only;
 * declared maintenance checkpoints (epoch boundaries) with optimizer realignment;
 * optional MCB: a no-gradient EMA copy of the online encoder represents stored
@@ -305,8 +305,8 @@ def train_retrieval(
         tot, nb = 0.0, 0
         for s in range(0, Xtr.size(0), cfg.batch_size):
             b = perm[s : s + cfg.batch_size].to(device)
-            # queries are training cases: the model's LOO mask drops their own case
-            out = model(Xtr[b], exclude_identical=False, query_case_ids=b)
+            # Original training row IDs also exclude self when the embeddings differ.
+            out = model(Xtr[b], query_case_ids=b)
             loss = task_loss(model, out[0], ytr[b])
             if cfg.lambda_case_bias:
                 loss = loss + cfg.lambda_case_bias * (model.biases[: model.case_count()] ** 2).mean()

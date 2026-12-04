@@ -1549,7 +1549,8 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
             ``<stem>_cdh.pth`` the best stage-2 state (Table 1 and older callers rely on them).
         run: ``tracking.Run`` that records the training (default ``NullRun``: nothing is
             recorded and the checkpoint files above are written). With a real run no file is
-            written outside it, best states stay in memory, and the numbers are the same.
+            written outside it, best states stay in memory, and training also excludes
+            each query's stable case ID. Table 1 keeps the original distance-only check.
             Per epoch it logs ``val/loss``,
             ``val/acc`` (classification) or ``val/r2``, and ``train/stage`` at step = global
             epoch (stage-1 epochs, then stage-2 epochs continuing that count); it saves the
@@ -1585,8 +1586,13 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
     val_dataset = TensorDataset(X_val, y_val)
     val_loader = DataLoader(val_dataset, batch_size=cfg["batch_size"], shuffle=False)
     # DataLoader for batching
+    record = not isinstance(run, NullRun)
+    train_tensors = (X_train, y_train)
+    if record:
+        # Fresh case IDs match the original row indices and travel with shuffled queries.
+        train_tensors += (torch.arange(X_train.size(0), device=X_train.device),)
     train_loader = torch.utils.data.DataLoader(
-        torch.utils.data.TensorDataset(X_train, y_train),
+        torch.utils.data.TensorDataset(*train_tensors),
         batch_size=cfg["batch_size"],
         shuffle=True,
         drop_last=X_train.size(0) >= int(cfg["batch_size"])
@@ -1941,7 +1947,6 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
     # -------------------------
     # Setup + checkpoints (checkpoint files only without a run; a run keeps best states in memory)
     # -------------------------
-    record = not isinstance(run, NullRun)
     if not record:
         checkpoint_path = cfg.get("checkpoint_path", default_args["checkpoint_path"]) or "nnknn_tmp.pth"
         if checkpoint_path.endswith(".pth"):
@@ -2046,9 +2051,11 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
 
         model.train()
 
-        for X_batch, y_batch in train_loader:
+        for X_batch, y_batch, *batch_ids in train_loader:
             optimizer.zero_grad()
-            final_predictions, predicted_solution, pre_adapted_solution, topk_cases, topk_labels, topk_acts = model(X_batch)
+            final_predictions, predicted_solution, pre_adapted_solution, topk_cases, topk_labels, topk_acts = model(
+                X_batch, query_case_ids=batch_ids[0] if batch_ids else None,
+            )
 
             # ---- reuse your existing loss calculation ----
             if task == "classification":
@@ -2155,9 +2162,11 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
         for epoch in range(start_epoch, training_epochs):
             model.train()
 
-            for X_batch, y_batch in train_loader:
+            for X_batch, y_batch, *batch_ids in train_loader:
                 optimizer.zero_grad()
-                final_predictions, predicted_solution, pre_adapted_solution, topk_cases, topk_labels, topk_acts = model(X_batch)
+                final_predictions, predicted_solution, pre_adapted_solution, topk_cases, topk_labels, topk_acts = model(
+                    X_batch, query_case_ids=batch_ids[0] if batch_ids else None,
+                )
 
                 # ---- reuse your existing loss calculation (unchanged) ----
                 if task == "classification":
