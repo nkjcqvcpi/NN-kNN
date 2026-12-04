@@ -7,7 +7,8 @@ Discussion notes from December 3, 2026. See the [NN-kNN mathematics and gradient
 ### Decisions
 
 - Retire Entmax15 from the training workflow and use Softmax (`case_normalizer="softmax"`).
-- Retire hard top-k masking before Softmax during training (`pre_topk_mask=False`). Softmax will use every case eligible for the training query. The evaluation setting is still open. This decision concerns which cases enter Softmax. The `top_k` setting also controls explanation length and the regression locality neighborhood.
+- Use every eligible case to compute attention and predictions in training, validation, and evaluation (`pre_topk_mask=False`).
+- Use post-attention `top_k` selection for evaluation explanations and for the regression locality loss. For an explanation, select the `K` highest-attention eligible cases from the full attention vector that produced the prediction.
 
 ### Rationale
 
@@ -31,7 +32,11 @@ Discussion notes from December 3, 2026. See the [NN-kNN mathematics and gradient
 
 ## Regression locality loss
 
-**Decision.** Compute the squared excess-distance penalty in target units for tracked regression experiments. Use the MAD-based `sigma_y` to set the tolerance `eps_sigma_multiplier * sigma_y`. For each selected neighbor, square `max(0, abs(y_case - y_true) - tolerance)` and average those costs using the renormalized attention weights. [Current locality loss](../model/nnknn_model.py#L2285)
+**Decision.** Compute the squared excess-distance penalty in target units for tracked regression experiments. Use the MAD-based `sigma_y` to set the tolerance `eps_sigma_multiplier * sigma_y`. In training and validation, select the `K` highest-attention cases from the full attention vector and renormalize their weights within that subset for the locality term. Square `max(0, abs(y_case - y_true) - tolerance)` for each selected case and take the weighted sum using those subset weights. [Current top-k selection](../model/nnknn_model.py#L1455), [current locality loss](../model/nnknn_model.py#L2285).
+
+**Future directions.** Use squared excess distance as the sole locality term in the current core experiments. Defer KL (`lambda_kl`), coverage (`lambda_cover`), pairwise ranking (`lambda_pair`), entropy (`lambda_ent`), and signed balance (`lambda_balance`) to future research. Set their coefficients to `0` in the current core experiments.
+
+**Locality schedule.** Set `locality_warmup_epochs=0` and `locality_ramp_epochs=0` for current core experiments. When locality is enabled, use a fixed `lambda_expdist` from the first epoch. Defer warm-up and ramp design to future work. When revisiting the ramp, resolve the `lambda_expdist` default consistently between the schedule and the loss to avoid a jump at full strength. [Current schedule](../model/nnknn_model.py#L1810).
 
 **Rationale.** Dividing by `sigma_y` before squaring amplifies the penalty by `1 / sigma_y²`. When MAD is zero, the `1e-6` floor can make ordinary target gaps dominate MSE. In target units, equally weighted gaps of `1` and `2` give a penalty of about `2.5` at negligible tolerance, contributing about `0.25` at `lambda_expdist=0.1`. The squared locality penalty and MSE now scale together when targets are rescaled. [Locality scale audit](nnknn_math_gradient_audit_2026-12-03.md#training-feature-extraction-and-adaptation)
 
@@ -40,3 +45,25 @@ Discussion notes from December 3, 2026. See the [NN-kNN mathematics and gradient
 **Decision.** Replace the probability-floored class-mass loss with negative log-likelihood computed in log space. For each query with an eligible correct-class case, compute `log_attention = log_softmax(eligible_scores / tau)` over every eligible case. The loss is `-logsumexp(log_attention[same_class])`. [Current class-mass loss](../model/nnknn_model.py#L1510)
 
 **Rationale.** The loss still rewards the total vote for the correct class. Computing it from the scores preserves the gradient when that vote is tiny. In the audit's two-case example at temperature `1`, the correct case scored `40` points below the wrong case. The floored loss gave a correct-case score gradient of about `-4.25e-10`. The log-space loss gives about `-1`. [Loss and attention derivatives](nnknn_math_gradient_audit_2026-12-03.md#loss-and-attention-derivatives)
+
+## Case-bias penalty
+
+**Decision.** For tracked NN-kNN training, replace the explicit case-bias L2 penalty with centered L2 across the active stored cases. With `biases` denoting the active bias vector, the loss term is `lambda_case_bias * ((biases - biases.mean()) ** 2).mean()`. Use the existing Adam weight-decay settings, which default to `1e-5` and apply to the case biases as well.
+
+**Rationale.** Centered L2 shrinks differences between case biases. With `bias_minus_distance` and Softmax, both attention and the centered penalty are invariant to a common shift in all case biases. Adam's coupled weight decay still acts on the absolute bias values, so a common starting bias can affect the optimizer updates. [Current optimizer](../model/common/core.py#L180)
+
+## Regression target shape
+
+**Priority and confidence.** High priority and high confidence.
+
+**Decision.** In the regression path of `train_model`, validate that the training and validation targets each supply one scalar per query. Convert column targets `[N, 1]` to flat targets `[N]` before constructing the data loaders and case labels. Use the flat targets in both training stages, validation loss, and validation metrics so each prediction is paired with its own target. [Training loss](../model/nnknn_model.py#L2065), [validation loss and metrics](../model/nnknn_model.py#L1866).
+
+**Evidence and verification.** Predictions shaped `[B]` and targets shaped `[B, 1]` currently broadcast to `[B, B]`, so each prediction is trained against the whole batch. The CPU probe reproduced a loss of `8` and gradients of `[2, -2]` for predictions `[2, -2]` against matching column targets. The flat targets gave loss `0` and gradients `[0, 0]`. Verify that the two supported target shapes give the same one-to-one loss, gradients, and validation metrics. The standard regression workflow already supplies flat targets. [Workflow preprocessing](../model/regression_workflow.py#L518).
+
+## Adapter-only training mode
+
+**Decision.** In every adapter-only phase of tracked sequential or alternating training, freeze the retrieval parameters and set the retrieval model, including its feature extractor, to evaluation mode. Train the adapter in training mode. For an attached adapter, put the retrieval model in eval mode first and then put the adapter itself in training mode. [Current supervised stage 2](../model/nnknn_model.py#L2134).
+
+**Rationale.** Evaluation mode disables standard dropout and stops updates to BatchNorm running statistics in the feature extractor during adapter-only training. Freezing parameter gradients alone leaves those behaviors active in training mode.
+
+**Training eligibility.** For training queries drawn from the case base, pass their stable IDs and the configured near-zero distance exclusion explicitly. The default distance exclusion depends on the retrieval model's training flag, so it must be passed explicitly when retrieval is in eval mode. [Current retrieval mask](../model/nnknn_model.py#L1129).
