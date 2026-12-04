@@ -68,6 +68,8 @@ For Softmax at temperature $T>0$, $p_i=\exp(s_i/T)/\sum_j\exp(s_j/T)$ over the e
 
 [Regression aggregation](../model/nnknn_model.py#L1435), [classification aggregation](../model/nnknn_model.py#L1311), [class-mass NLL](../model/nnknn_model.py#L1510).
 
+> **Review paused December 4, 2026.** The last item discussed was the classification loss floor. We decided to replace it with log-space class-mass NLL using `logsumexp`. [Classification loss decision](nnknn_math_technical_audit_2026-12-03.md#classification-loss)
+
 ## Score modes, support and numerical boundaries
 
 | Setting | Gradient behavior and edge cases |
