@@ -17,9 +17,11 @@ Discussion notes from December 3, 2026. See the [NN-kNN mathematics and gradient
 
 ## Glocal feature weighting
 
-**Decision.** Replace the two LeakyReLU transforms in `GlocalFeatureWeight` with Softplus. Apply Softplus to the shared feature patterns (`feature_weights`) and the per-case mixing coefficients (`glocal_weights`) before multiplying them. Use the unnormalized Softplus outputs. [Glocal weighting implementation](../model/nnknn_model.py#L129)
+**Decision (updated December 4, 2026).** Apply `torch.softmax(raw_mixing, dim=-1)` to the per-case mixing parameters (`glocal_weights`) across the shared patterns on each forward pass. Apply Softplus to the shared feature weights (`feature_weights`) and divide each pattern by its own mean across features. Combine these mean-one patterns using the case's mixing proportions. Positivity and mean one are the constraints on the shared patterns. [Current glocal weighting implementation](../model/nnknn_model.py#L129)
 
-**Rationale.** A negative effective feature weight can drive the weighted sum of squared differences below zero. The distance calculation clips that sum to zero, leaving the affected query–case pair with zero gradient through distance. Softplus gives positive weights and a positive slope at finite negative inputs. Keeping the weights unnormalized preserves the case's ability to learn its overall distance scale. With one shared pattern, row normalization would make every case's mixing coefficient effectively `1`. [Distance and its derivatives](nnknn_math_gradient_audit_2026-12-03.md#distance-and-its-derivatives)
+**Rationale.** Softmax makes the mixing coefficients positive proportions that sum to `1` for each case. Equal starting logits assign `1/S` to each of `S` shared patterns. With one pattern, its proportion is fixed at `1` and the mixing gradient is zero. Softplus keeps the contributions to squared distance nonnegative. Combining mean-one patterns with coefficients that sum to `1` gives each case's effective feature weights a mean of `1`. The training objective determines how that fixed total weight is distributed across features. [Distance and its derivatives](nnknn_math_gradient_audit_2026-12-03.md#distance-and-its-derivatives)
+
+**Initialization.** When using multiple patterns and features, initialize the shared feature patterns independently so each starts with its own relative feature profile after mean-one normalization. Identical initial patterns with uniform case mixtures give zero gradients to the mixing parameters and identical gradients to the shared patterns.
 
 ## Leave-one-out during training
 
