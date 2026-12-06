@@ -65,8 +65,17 @@ eligible pairs only). One job (two arms) of a 3000-row task: ~25 min.
 ## Units
 
 `runs/t1/<study>/cbcdh_v1/<dataset>/{<arm>_cb, <arm>_cball}/s<seed>`. A complete unit is reused (a rerun neither loads
-the source model nor builds a bank); an interrupted `<arm>_cb` resumes after its last finished bank; an interrupted
-`<arm>_cball` is computed again (deterministic).
+the source model nor builds a bank); an interrupted `<arm>_cb` resumes after its last finished bank (checkpoint after
+every bank); an interrupted `<arm>_cball` is computed again (deterministic; it has no checkpoint).
+
+Resume of `<arm>_cb` (fixed 2026-12-06 after review; test `test_interrupted_k_anchor_unit_resumes`): a resumed session
+re-reads the source unit, recomputes the first tier and rebuilds all 12 banks (the selected bank is needed for the test
+predictions; only the validation grids of finished banks are skipped). The records `retrieval_parity` and `bank_parity`
+are written once, by the first session, before its first checkpoint; a resumed session does not log them again (the
+first version did and every rerun of an interrupted unit failed with `TrackingError: ... already logged`). Records
+logged after the last checkpoint are discarded by tracking on resume, so `validation_candidates` and `selection` are
+written once, by the session that completes the unit. A session interrupted during bank 0 (before any checkpoint)
+starts again from scratch. The resumed unit's selection and test rows equal those of an uninterrupted run (tested).
 
 ## Run and summary
 
@@ -84,3 +93,33 @@ The job needs the task's `handoff_pairrf_r760` units (`--pairrf-runs` if not und
   validation numbers are optimistic. Test is used once.
 - Seeds 50-52 alias the development-seed test folds on the 13 TabArena tasks, and wine/car have duplicate rows (as p5).
 - His cb3/cb4 numbers (seeds 40-42, his first tier) cannot be recomputed here and are not comparable row by row.
+
+## Reading the summary (review notes, 2026-12-06)
+
+- **Missing units.** The summary's `missing` list counts only missing cbcdh units. A missing p5 `<arm>_eval` /
+  `<arm>_deval` unit or a missing F control (`F_post`) is dropped silently: `compare` skips that task for that
+  comparison, so the four comparisons of one Holm family can cover different task sets. Read the `tasks` column of
+  each comparison; before reporting, require 29 tasks in every comparison of arm
+  core and 28 in every comparison of arm F (arm F is skipped on `regression__diabets`, p5's `NO_F`).
+- **Means.** The mean rows average over whichever rows exist per method. If a control is missing for some task, the
+  means of different methods are not over the same tasks; compare means only when the task counts agree.
+- **GMR / Wilcoxon.** A regression task with test error 0 on either side has an undefined log ratio and drops out of
+  GMR and Wilcoxon but still counts in W/T/L (the p6 `compare` behaviour). Classification uses the 0.5/n offset, so no
+  classification task drops out.
+- **`cbcdh_all_anchors_at_cal` rows** carry the K-anchor unit's `val_error` / `val_task_loss` in their selection
+  columns (from the K-anchor selected point), not a validation score of the all-anchor point. All-anchor rows record
+  `K = n_train`.
+- **All-anchor base.** The all-anchor `res` base uses the recomputed weights outside the recorded top K and a
+  recomputed total; it is retrieval (`p0_all`) exactly only at alpha 0. It is a
+  diagnostic only and never enters a comparison of the Holm family.
+- **Fairness on validation.** `cbcdh_cal` cannot do worse than retrieval on validation, because the `res` / alpha 0
+  point (retrieval exactly) is in its grid. Pair RF also selects on validation, so both are equally favoured on
+  validation; the test comparison is fair.
+- **`pre_topk_mask`.** `CaseBasedCDH` sets `pre_topk_mask=False` in the shared retrieval model's config (his code,
+  unchanged). Harmless here: the first tier is computed and checked before any bank is built, and the source is
+  all-case.
+- **Cost on wide tasks.** The time and memory figures above are for low-dimensional features (32 in the synthetic
+  timing). TabArena tasks with many features enlarge the doubled-dimension keys (context weight > 0) about linearly;
+  measure the first 3000-row TabArena job before planning the queue.
+- **Path budget.** Longest event path: 156 characters under `/srv/cyclone/workspace/NN-KNN/runs` and 148 under
+  `/mnt/largedata/NN-KNN/runs` (`regression__student_performance/core_cball`), limit 240.

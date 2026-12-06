@@ -303,3 +303,47 @@ def test_summary_tie_rule_on_wrong_counts():
     r = compare(cells, lambda t: t.split("__")[0], "cbcdh_cal", "retrieval", ["classification__x", "regression__y"],
                 seeds)
     assert r["wtl"] == "0/2/0"
+
+
+def test_interrupted_k_anchor_unit_resumes(tmp_path, monkeypatch):
+    """Interrupted after bank 1 (checkpointed), the unit resumes after its last finished bank, keeps the
+    pre-checkpoint records of the first session once, and completes with all 360 validation candidates."""
+    from tools import t1_allcase_cbcdh as driver
+    root = tmp_path / "runs"
+    root.mkdir()
+    monkeypatch.setenv("NNKNN_RUNS", str(root))
+    model, data, context, tier = setup("regression")
+    context.update(K=10, task_type="regression")
+    get_tier = lambda: (model, tier)
+    ids = dict(unit="x", identity="y")
+    original = driver.grid_on
+    seen = []
+
+    def interrupted(bank, settings, index, *a):
+        seen.append(index)
+        if index == 2:
+            raise KeyboardInterrupt
+        return original(bank, settings, index, *a)
+    monkeypatch.setattr(driver, "grid_on", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        driver.run_unit("rs", "regression__yacht", 50, "core", context, ids, get_tier)
+    assert seen == [0, 1, 2]
+    seen.clear()
+
+    def counted(bank, settings, index, *a):
+        seen.append(index)
+        return original(bank, settings, index, *a)
+    monkeypatch.setattr(driver, "grid_on", counted)
+    unit = driver.run_unit("rs", "regression__yacht", 50, "core", context, ids, get_tier)
+    assert seen == list(range(2, 12))
+    assert len(records.rows(unit, "validation_candidates")) == 360
+    assert records.record(unit, "retrieval_parity") is not None
+    assert records.record(unit, "bank_parity") is not None
+    sel = records.record(unit, "selection")
+    assert sel["cal"]["index"] == cb.select(records.rows(unit, "validation_candidates"))
+    # the resumed unit equals an uninterrupted one
+    fresh = driver.run_unit("rf", "regression__yacht", 50, "core", context, ids, get_tier)
+    a = {r["method"]: r["test_error"] for r in records.record(unit, "rows")}
+    b = {r["method"]: r["test_error"] for r in records.record(fresh, "rows")}
+    assert a == pytest.approx(b, abs=1e-12)
+    assert records.record(unit, "selection")["cal"]["index"] == records.record(fresh, "selection")["cal"]["index"]

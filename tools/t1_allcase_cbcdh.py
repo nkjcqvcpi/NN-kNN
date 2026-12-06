@@ -258,11 +258,13 @@ def run_unit(study, task, seed, arm, context, ctx_ids, get_tier, *, root=None):
         rows = [] if resumed is None else list(resumed.state["rows"])
         done = 0 if resumed is None else resumed.step + 1
         model, tier = get_tier()
-        run.log_record("retrieval_parity", tier["parity"])
+        # records logged before the first checkpoint are kept by tracking on resume: log them on a fresh session only
+        if resumed is None:
+            run.log_record("retrieval_parity", tier["parity"])
         banks = {}
         for index, (settings, bank) in enumerate(make_banks(model, seed)):
             banks[index] = bank
-            if index == 0:
+            if index == 0 and resumed is None:
                 run.log_record("bank_parity", bank_parity(bank, context))
             if index < done:
                 continue
