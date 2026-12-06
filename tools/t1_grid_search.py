@@ -27,6 +27,9 @@ formats): ``rf`` and ``linear`` (scikit-learn, joblib bytes) and ``modernnca`` (
 Opt-in NN-kNN variant families (configs/t1/nnknn_variants_20261201/DECLARATION.md): ``nnknn_emb``, ``nnknn_ens``,
 ``nnknn_samp``, ``nnknn_ts`` and ``nnknn_plus`` (model/t1/nnknn_variants.py, ``{model_state, info}``; reload with
 ``nnknn_variants.from_state``).
+Opt-in all-case audit-fix families (configs/t1/allcase_fix_20261206/DECLARATION.md): ``nnknn_ac``, ``nnknn_acg``,
+``nnknn_acl``, ``nnknn_acr``, ``nnknn_acf`` and ``nnknn_acft`` (model/t1/allcase_fix.py, ``{model_state, info}``; reload
+with ``allcase_fix.from_state``); their evaluation trial rows also hold ``allcase_fix_diagnostics``.
 A unit complete with the same trial config (see ``trial_config``: data definition and runtime included; the source
 fingerprint is provenance, recorded in the trial row and the unit's session header, not part of the config) is
 read back and never fitted again, one complete with another config raises ConfigMismatchError; a failed trial is
@@ -146,6 +149,9 @@ def prediction(model, family, X, task, num_classes=None):
     if family in NNKNN_VARIANTS:  # opt-in NN-kNN variants (configs/t1/nnknn_variants_20261201)
         from model.t1.nnknn_variants import predict
         return predict(model, X)
+    if family in ALLCASE_FIX:  # opt-in all-case audit fixes (configs/t1/allcase_fix_20261206)
+        from model.t1.allcase_fix import predict
+        return predict(model, X)
     model.eval()
     parts = []
     with torch.no_grad():
@@ -161,6 +167,7 @@ def prediction(model, family, X, task, num_classes=None):
 
 SKLEARN_COMPARATORS = frozenset({"rf", "linear"})
 NNKNN_VARIANTS = frozenset({"nnknn_emb", "nnknn_ens", "nnknn_samp", "nnknn_ts", "nnknn_plus"})
+ALLCASE_FIX = frozenset({"nnknn_ac", "nnknn_acg", "nnknn_acl", "nnknn_acr", "nnknn_acf", "nnknn_acft"})
 RF_PARAMETERS = frozenset({"n_estimators", "max_features", "min_samples_leaf", "min_samples_split"})
 
 
@@ -229,6 +236,9 @@ def fit_candidate(family, params, data, seed, epochs, patience, *, run=None):
         return fit(params, data, seed, epochs, patience, validation_loss)
     if family in NNKNN_VARIANTS:  # opt-in: the nnknn candidate with one trick switched on
         from model.t1.nnknn_variants import fit
+        return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
+    if family in ALLCASE_FIX:  # opt-in: the all-case nnknn candidate with or without the audit's fixes
+        from model.t1.allcase_fix import fit
         return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family == "catboost":
         from catboost import CatBoostClassifier, CatBoostRegressor
@@ -539,12 +549,15 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
             row["inference_seconds"] = time.perf_counter() - inference_started
             row["inference_queries"] = len(full.y_test)
             row["training_case_count"] = len(full.y_train)
-            row["active_case_count"] = (model.case_count() if family in {"nnknn", *NNKNN_VARIANTS} else
+            row["active_case_count"] = (model.case_count() if family in {"nnknn", *NNKNN_VARIANTS, *ALLCASE_FIX} else
                                         len(full.y_train) if family in {"knn", "modernnca"} else None)
             row["test_metrics"] = numeric_metrics(pred, full.y_test.numpy(), full.task_type, full.y_scale)
             if full.meta.get("shift") and full.test_groups:  # opt-in covariate-shift split (p4): per-half metrics
                 row["test_group_metrics"] = group_metrics(pred, full.y_test.numpy(), full.task_type, full.y_scale,
                                                           full.test_groups)
+            if family in ALLCASE_FIX:  # opt-in: weight signs, collapsed top-1 cases, test NLL (configs/t1/allcase_fix_20261206)
+                from model.t1.allcase_fix import diagnostics
+                row["allcase_fix_diagnostics"] = diagnostics(model, full.X_test, full.y_test)
             out.predictions("test", pred, full.y_test)
             out.data(tensorize(dataclasses.asdict(full)))
             out.model(model, family, info)
