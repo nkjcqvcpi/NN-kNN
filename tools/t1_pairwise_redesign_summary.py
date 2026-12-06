@@ -36,7 +36,7 @@ def choose_nncdh(rows):
         list(s.DESIGNS).index(r["adapter"]), s.SCHEMES.index(r["scheme"])))
 
 
-def nncdh_references(task, seed, refs, sources, context):
+def nncdh_references(task, seed, refs, sources, context, *, load_candidate=must_load):
     """Retain previous selection criteria, including original mixed-scheme results."""
     base = records.unpack(refs[2].load_state("objects"))
     if s.state_hash(base["model"].state_dict()) != context["core_hash"]:
@@ -59,7 +59,7 @@ def nncdh_references(task, seed, refs, sources, context):
                     else:
                         row, = records.rows(unit, "rows")
                 else:
-                    unit = must_load(drop.key_for("ad1", task, seed, adapter, scheme, rate),
+                    unit = load_candidate(drop.key_for("ad1", task, seed, adapter, scheme, rate),
                         drop.config_for(task, seed, adapter, scheme, rate, refs, zero))
                     row, = records.rows(unit, "rows")
                 row = dict(row, dropout=rate, adapter=adapter, scheme=scheme, unit=unit.info.run_id)
