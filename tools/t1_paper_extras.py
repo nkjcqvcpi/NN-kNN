@@ -26,7 +26,9 @@ Task names: the bare unit folder (``iris``, ``regression__wine``, ``tabarena_363
 (``classification__iris``, ``regression__yacht``); a bare name shared by both task types (``wine``) is the
 classification task, as the unit folders name it. A name that matches no p1 task stops the run with an error.
 Output: ``results/t1/paper_extras_20261206/<part>/units/<task folder>__s<seed>.jsonl`` (one line per unit or row);
-a job whose file holds this ``TOOL_VERSION`` with no error/missing line is skipped (``--force`` reruns it).
+a job whose file holds this ``TOOL_VERSION`` with no error/missing line and every requested (arm, model) pair is
+skipped (``--force`` reruns it; lines of other pairs already in the file are kept). ``timing --redo-pairrf`` reruns done
+jobs whose pair-RF row is not ok (once pair-RF units have arrived).
 """
 from __future__ import annotations
 
@@ -49,7 +51,7 @@ import t1_audit_probe as ap  # noqa: E402  (sets NNKNN_DEVICE=cpu and one BLAS t
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-TOOL_VERSION = 1
+TOOL_VERSION = 2  # 2: nearest rule averages over the tied-at-minimum set; tie diagnostics; job identity by (arm, model)
 STATUS = "exploratory, our choice, not a PI decision"
 OUT = REPO / "results" / "t1" / "paper_extras_20261206"
 STUDY = ap.P1_STUDY
@@ -63,6 +65,7 @@ REMOVE_REPEATS = 5
 RULES = ("mean", "nearest")
 IDENTITY_TOL = 1e-5  # enlarged model with the new cases masked out vs the recorded model (probabilities / predictions)
 REG_TIE = 1e-9
+TIE_TOL = 1e-12  # nearest rule: stored cases with distance <= the row minimum + this are tied
 TIMING_TASKS = ("iris", "yacht", "digits", "abalone", "tabarena_363681", "tabarena_363705", "tabarena_363631")
 FRACTIONS = (0.10, 0.25, 0.50, 1.00)
 TIMING_SALT = 20261207
@@ -164,24 +167,30 @@ def score(model, X, y, mem: int, case_mask=None) -> dict:
 
 
 @torch.no_grad()
-def nearest_stored(model, X, mem: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """(index, distance) of the nearest stored case of each row of X under the model's learned distance (the
-    ``retrieve`` distances, eval mode, no exclusion); first index on ties."""
+def nearest_stored(model, X, mem: int) -> tuple[list[torch.Tensor], torch.Tensor]:
+    """(tied set, minimum distance) per row of X under the model's learned distance (the ``retrieve`` distances,
+    eval mode, no exclusion): the tied set holds every stored-case index whose distance is <= the row minimum +
+    ``TIE_TOL``. Ties are common: the distance is sqrt(relu(sum W (x - c)^2)), so negative effective weights clamp
+    many distances to exactly 0, and a first-index rule would then depend on the order of the training rows."""
     model.eval()
-    idx, dist = [], []
+    sets, dist = [], []
     for s in range(0, len(X), _batch(model, mem)):
         r = model.retrieve(X[s:s + _batch(model, mem)], exclude_identical=False)
-        d, i = r["distances"].min(1)
-        idx.append(r["case_indices"][i])
-        dist.append(d)
-    return torch.cat(idx), torch.cat(dist)
+        d = r["distances"]
+        dmin = d.min(1).values
+        tied = d <= dmin[:, None] + TIE_TOL
+        ci = r["case_indices"]
+        sets += [ci[row.nonzero().view(-1)] for row in tied]
+        dist.append(dmin)
+    return sets, (torch.cat(dist) if dist else torch.empty(0))
 
 
 @torch.no_grad()
 def new_case_params(model, X_new, y_new, rule: str, mem: int) -> tuple[torch.Tensor, torch.Tensor, dict]:
     """(bias [k], glocal row [k, S], info) of new cases. ``mean``: mean bias and mean glocal row of the stored cases
     of the same class (classification; all cases when the class has none, counted) or of all cases (regression).
-    ``nearest``: copied from the nearest stored case under the learned distance."""
+    ``nearest``: the mean bias and mean glocal row of the stored cases tied at the minimum learned distance (equal to
+    copying the nearest case when it is unique; order-independent otherwise), with tie diagnostics."""
     n = model.case_count()
     b = model.biases[:n].detach()
     G = model.glocal_weights[:n].detach()
@@ -200,16 +209,27 @@ def new_case_params(model, X_new, y_new, rule: str, mem: int) -> tuple[torch.Ten
                 else:
                     bias[tgt], g[tgt] = b.mean(), G.mean(0)
                     fb += int(tgt.sum())
-            info["mean_fallback_cases"] = fb
+            info["fallback_cases"] = fb
         else:
             bias, g = b.mean().expand(k).clone(), G.mean(0).expand(k, -1).clone()
     elif rule == "nearest":
-        idx, dist = nearest_stored(model, X_new, mem)
-        bias, g = b[idx].clone(), G[idx].clone()
-        info["nearest_dist_median"] = float(dist.double().median()) if k else float("nan")
+        sets, dist = nearest_stored(model, X_new, mem)
+        bias = torch.stack([b[t].mean() for t in sets]) if k else torch.empty(0, dtype=b.dtype)
+        g = torch.stack([G[t].mean(0) for t in sets]) if k else torch.empty(0, G.shape[1], dtype=G.dtype)
+        sizes = np.array([len(t) for t in sets])
+        nan = float("nan")
+        info["dist_median"] = float(dist.double().median()) if k else nan
+        info["tied_row_share"] = float((sizes > 1).mean()) if k else nan
+        info["zero_dist_row_share"] = float((dist == 0).double().mean()) if k else nan
+        info["max_ties"] = int(sizes.max()) if k else 0
+        info["mean_ties"] = float(sizes.mean()) if k else nan
+        info["distinct_sources"] = int(torch.cat(sets).unique().numel()) if k else 0
+        info["distinct_source_sets"] = len({tuple(sorted(t.tolist())) for t in sets})
         if cls:
-            info["nearest_same_label_share"] = float((model.labels[idx].argmax(1) == y_new.long().view(-1))
-                                                     .double().mean()) if k else float("nan")
+            stored = model.labels[:n].argmax(1)
+            yk = y_new.long().view(-1)
+            info["same_label_share"] = float(np.mean([float((stored[t] == yk[j]).double().mean())
+                                                              for j, t in enumerate(sets)])) if k else nan
     else:
         raise ValueError(rule)
     return bias, g, info
@@ -299,12 +319,33 @@ def job_path(out: Path, part: str, task: dict, seed: int) -> Path:
     return out / part / "units" / f"{task['folder']}__s{seed}.jsonl"
 
 
-def job_done(path: Path) -> bool:
-    if not path.is_file():
+def read_lines(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text().splitlines() if x.strip()] if path.is_file() else []
+
+
+def job_done(path: Path, pairs=None, redo_pairrf: bool = False) -> bool:
+    """Every line carries this TOOL_VERSION with status ok/skipped, and the file holds every requested (arm, model)
+    pair (``pairs``; None = no pair requirement). ``redo_pairrf``: a timing line whose pair-RF row is not ``ok``
+    counts as not done (rerun once pair-RF units have arrived)."""
+    lines = read_lines(path)
+    if not lines or not all(x.get("tool_version") == TOOL_VERSION and x.get("status") in ("ok", "skipped")
+                            for x in lines):
         return False
-    lines = [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
-    return bool(lines) and all(x.get("tool_version") == TOOL_VERSION and x.get("status") in ("ok", "skipped")
-                               for x in lines)
+    if pairs is not None and not set(pairs) <= {(x.get("arm"), x.get("model")) for x in lines}:
+        return False
+    if redo_pairrf and any(r.get("kind") == "pair_rf" and r.get("pairrf_status") != "ok"
+                           for x in lines if x.get("status") == "ok" for r in x.get("rows", [])):
+        return False
+    return True
+
+
+def merge_lines(path: Path, new: list[dict]) -> list[dict]:
+    """``new`` plus the current-version lines already in ``path`` for (arm, model) pairs that ``new`` does not
+    hold, so a run with fewer arms or models never drops the other pairs' lines."""
+    got = {(x["arm"], x["model"]) for x in new}
+    old = [x for x in read_lines(path) if x.get("tool_version") == TOOL_VERSION and (x.get("arm"), x.get("model"))
+           not in got]
+    return old + new
 
 
 def write_lines(path: Path, lines: list[dict]) -> None:
@@ -554,7 +595,10 @@ def timing_job(root, task, seed, out, mem, repeats, warmup, models, pairrf_study
         if src is None:
             pr_row["pairrf_status"] = "missing" if "pairrf_error" not in pr_row else "error"
         else:
-            pr_row.update(pairrf_status="ok", **pairrf_row(model, data, src, seed, repeats, warmup, mem))
+            try:
+                pr_row.update(pairrf_status="ok", **pairrf_row(model, data, src, seed, repeats, warmup, mem))
+            except Exception as exc:  # noqa: BLE001  (keeps the retrieval rows of this line)
+                pr_row.update(pairrf_status="error", pairrf_error=repr(exc)[:300])
         rows.append(pr_row)
         return {"rows": rows, "repeats": repeats, "warmup": warmup, "torch_threads": torch.get_num_threads(),
                 "cbcdh": "not measured (declared)"}
@@ -590,8 +634,10 @@ def history_summary(core_hist: list[dict], sync_hist: list[dict] | None, row: di
          "core_curve": [[int(r["epoch"]), float(r["train_loss"]), float(r["val_loss"]), float(r["val_metric"])]
                         for r in core_hist]}
     o["core_best_early"] = bool(be >= 0 and be <= max(1, 0.1 * len(core_hist)))
-    o["core_best_no_val_gain"] = bool(o["core_val_metric_best"] is not None and
-                                      o["core_val_metric_best"] <= o["core_val_metric_epoch1"])
+    # defined only for a best epoch above 1 (at epoch 1 it would compare epoch 1 with itself)
+    o["core_best_no_val_gain"] = (bool(o["core_val_metric_best"] <= o["core_val_metric_epoch1"])
+                                  if be > 1 and o["core_val_metric_best"] is not None else None)
+    o["core_run_val_gain"] = (o["core_val_metric_max"] - o["core_val_metric_epoch1"]) if core_hist else None
     if sync_hist is not None:
         sb = int(row["sync_best_epoch"]) if row and row.get("sync_best_epoch") is not None else None
         sy = {int(r["epoch"]): r for r in sync_hist}
@@ -673,10 +719,12 @@ def zebra_job(root, task, seed, arms, out, mem):
                 h = records.unordered(rec["history"]) if "history" in rec else {}
                 sync = h.get("sync")
             o = history_summary(hist["core"], sync, row, None if tr is None else int(tr.best_epoch))
-            o["recorded_test_err"] = 1.0 - float(recorded["metric"])
+            o["recorded_test_err"] = 1.0 - float(recorded["metric"])  # pre-adaptation (test_accuracy_pre) for F
             o["failing"] = bool(o["recorded_test_err"] > FAIL_ERR)
             if row is not None:
                 o["tau_task"] = row.get("tau_task")
+                post = row.get("test_accuracy_post")
+                o["recorded_test_err_post"] = None if post is None else 1.0 - float(post)
             o.update(zebra_measure(model, data, bias_init, mem))
             return o
         return measure
@@ -704,7 +752,9 @@ def cmd_job(a):
             raise SystemExit(f"zebra takes classification tasks, not {task['stem']}")
         for seed in a.seeds:
             dest = job_path(out, a.cmd, task, int(seed))
-            if not a.force and job_done(dest):
+            pairs = ([("allcaseF", m) for m in a.models] if a.cmd == "timing" else
+                     [(arm, m) for arm in a.arms for m in MODELS])
+            if not a.force and job_done(dest, pairs, redo_pairrf=a.cmd == "timing" and a.redo_pairrf):
                 print(f"[done] {dest}", flush=True)
                 continue
             if a.cmd == "insert":
@@ -714,7 +764,7 @@ def cmd_job(a):
                                    a.pairrf_study)
             else:
                 lines = zebra_job(root, task, int(seed), a.arms, out, mem)
-            write_lines(dest, lines)
+            write_lines(dest, merge_lines(dest, lines))
             print(f"wrote {dest}", flush=True)
 
 
@@ -834,7 +884,22 @@ def report_insert(out: Path, min_seeds: int = len(SEEDS)):
                     rows.append(r)
     pool = pd.DataFrame(rows)
     pool.to_csv(d / "pooled.csv", index=False)
-    num = [c for c in ok.columns if c.endswith(("_err", "_nll", "_wrong")) and pd.api.types.is_numeric_dtype(ok[c])]
+    tie_cols = ["b_nearest_tied_row_share", "b_nearest_zero_dist_row_share", "b_nearest_mean_ties",
+                "b_nearest_max_ties", "b_nearest_distinct_sources", "b_nearest_distinct_source_sets", "n_inserted"]
+    if len(ok) and all(c in ok for c in tie_cols):
+        g = ok.groupby(["arm", "model", "task_type"])
+        ties = g[tie_cols[:3]].mean().join(g["b_nearest_max_ties"].max())
+        ties["units_with_ties"] = g["b_nearest_tied_row_share"].apply(lambda x: int((x > 0).sum()))
+        ties["units"] = g.size()
+        ties = ties.reset_index()
+        md += ["## Nearest rule: ties at the minimum distance", "",
+               "The learned distance is sqrt(relu(sum W (x - c)^2)); with negative effective weights many distances are "
+               "exactly 0, so a new row is often tied with several stored cases. The `nearest` rule takes the mean bias "
+               "and mean glocal row over the tied set (distance <= minimum + 1e-12), not the lowest-index case. Means "
+               "over ok units (shares per unit, then averaged); max ties = maximum over units. Per unit: `units.csv`.",
+               ""] + _md(ties, list(ties.columns), 3) + [""]
+    num = [c for c in ok.columns if c.endswith(("_err", "_nll", "_wrong", "_tied_row_share", "_zero_dist_row_share"))
+           and pd.api.types.is_numeric_dtype(ok[c])]
     per = ok.groupby(["arm", "model", "task_type", "task"])[num].mean()
     per["n_seeds"] = ok.groupby(["arm", "model", "task_type", "task"]).size()
     per = per.reset_index()
@@ -854,7 +919,8 @@ def report_insert(out: Path, min_seeds: int = len(SEEDS)):
             md += ["", "Per task (3-seed means):", ""]
             md += _md(pt.sort_values(["model", "task_type", "task"]),
                       [c for c in ["model", "task", "a_err", "b_mean_err", "b_nearest_err", "c_err", "a_nll",
-                                   "b_mean_nll", "b_nearest_nll", "c_nll", "n_seeds"] if c in pt])
+                                   "b_mean_nll", "b_nearest_nll", "c_nll", "b_nearest_tied_row_share",
+                                   "b_nearest_zero_dist_row_share", "n_seeds"] if c in pt])
         md.append("")
     (d / "report.md").write_text("\n".join(md) + "\n")
     print(f"wrote {d / 'report.md'}")
@@ -875,14 +941,16 @@ def report_timing(out: Path):
           f"Status: {STATUS}. Generated by `tools/t1_paper_extras.py report --part timing`. Single thread; warm-up "
           "then the median of repeated passes; `loadavg_1m` is the host's 1-minute load average when the row was "
           "measured. Peak memory = resident peak above the resident size before the call (Linux VmHWM reset). "
-          "Case-based CDH was not timed (declaration).", ""]
+          "Case-based CDH was not timed (declaration). Model F rows time the retrieval only (retrieve + weights @ "
+          "labels, the pre-adaptation prediction); F's own post-adaptation stage is not timed. Single queries: the "
+          "first min(32, n_test) rows of a seeded permutation of the test split (`n_single_queries`).", ""]
     bad = df[df.status != "ok"]
     for _, r in bad.iterrows():
         md.append(f"- {r.task} s{r.seed} {r.model}: {r.status} {str(r.get('reason') or r.get('error'))[:200]}")
     if len(flat):
         ret = flat[flat.kind == "retrieval"]
         g = ret.groupby(["task", "model", "fraction"])
-        tab = g[["n_cases", "feat_dim", "single_ms_median", "batch256_per_query_us", "batch256_peak_mb",
+        tab = g[["n_cases", "feat_dim", "n_single_queries", "single_ms_median", "batch256_per_query_us", "batch256_peak_mb",
                  "batch_tensor_mb_estimate",
                  "mass50_median", "mass90_median", "loadavg_1m"]].mean()
         tab["n_seeds"] = g.size()
@@ -934,14 +1002,17 @@ def report_zebra(out: Path):
                                                                      for _, r in mis.iterrows())) + ".", ""]
     reading = []
     for (task, seed), s in ok.groupby(["task", "seed"]):
-        md += [f"## {task} seed {seed}", "", "| arm | model | test err | val err (best) | core best / run | "
+        md += [f"## {task} seed {seed}", "", "test err = recorded pre-adaptation test error (F: 1 - test_accuracy_pre, "
+               "the basis of `failing`); post = F's recorded post-adaptation test error (1 - test_accuracy_post).", "",
+               "| arm | model | test err | post | val err (best) | core best / run | "
                "sync best / run | pred dist train / val / test | true test | top1 collapsed (test) | W neg share | "
-               "bias mean (sd) / init | tau / top_k |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+               "bias mean (sd) / init | tau / top_k |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for _, r in s.sort_values(["arm", "model"]).iterrows():
             sync = f"{_i(r.get('sync_best_epoch'))} / {_i(r.get('sync_epochs_run'))}" if r.model == "F" else "-"
             vb = r.get("sync_val_err_pre_best") if r.model == "F" else (
                 1 - r.core_val_metric_best if r.core_val_metric_best is not None else None)
-            md.append(f"| {r.arm} | {r.model} | {_f(r.recorded_test_err, 3)} | {_f(vb, 3)} | "
+            post = r.get("recorded_test_err_post") if r.model == "F" else None
+            md.append(f"| {r.arm} | {r.model} | {_f(r.recorded_test_err, 3)} | {_f(post, 3)} | {_f(vb, 3)} | "
                       f"{r.core_best_epoch} / {r.core_epochs_run} | {sync} | {r.train_pred_dist} / {r.val_pred_dist} / "
                       f"{r.test_pred_dist} | {r.test_true_dist} | {_f(r.test_m3_top1_collapsed_share, 3)} | "
                       f"{_f(r.m3_w_neg_entry_share, 3)} | {_f(r.bias_mean, 3)} ({_f(r.bias_std, 3)}) / "
@@ -950,14 +1021,18 @@ def report_zebra(out: Path):
                 flags = [f"test predictions {r.test_pred_dist} vs true {r.test_true_dist}"]
                 flags.append("degenerate on " + (", ".join(x for x in ("train", "val", "test") if r[f"{x}_degenerate"])
                                                  or "no stream"))
+                gain = r.get("core_run_val_gain")
                 flags.append(f"core best epoch {r.core_best_epoch} of {r.core_epochs_run}"
                              + (" (early)" if r.core_best_early else "")
-                             + (" with no validation gain over epoch 1" if r.core_best_no_val_gain else ""))
+                             + (" with no validation gain over epoch 1" if r.core_best_no_val_gain == True else "")  # noqa: E712
+                             + ("" if gain is None or (isinstance(gain, float) and math.isnan(gain)) else
+                                f"; max validation accuracy over the run minus epoch 1: {_f(gain, 3)}"))
                 if r.model == "F":
                     flags.append(f"sync best epoch {_i(r.get('sync_best_epoch'))} of {_i(r.get('sync_epochs_run'))}"
                                  + (" (early)" if r.get("sync_best_early") else ""))
                 flags.append(f"top-1 collapsed on {_f(r.test_m3_top1_collapsed_share, 3)} of test queries")
-                reading.append(f"- {task} s{seed} {r.arm} {r.model} fails (test error {_f(r.recorded_test_err, 3)}): "
+                reading.append(f"- {task} s{seed} {r.arm} {r.model} fails (pre-adaptation test error "
+                               f"{_f(r.recorded_test_err, 3)}): "
                                + "; ".join(flags) + ".")
         md.append("")
     md += ["## Reading (numbers only)", ""] + (reading or ["- No unit has a recorded test error above 0.10."])
@@ -966,10 +1041,15 @@ def report_zebra(out: Path):
         fail, good = ff[ff.failing], ff[~ff.failing]
         for name, part in (("failing", fail), ("non-failing", good)):
             if len(part):
+                nvg = part.core_best_no_val_gain
+                defined = int(nvg.notna().sum())
+                never = (int((pd.to_numeric(part.core_run_val_gain, errors="coerce") <= 0).sum())
+                         if "core_run_val_gain" in part else 0)
                 md.append(f"- all-case {name} units ({len(part)}): core best epoch early in "
-                          f"{int(part.core_best_early.sum())}, no validation gain at the core best epoch in "
-                          f"{int(part.core_best_no_val_gain.sum())}, a degenerate test stream in "
-                          f"{int(part.test_degenerate.sum())}.")
+                          f"{int(part.core_best_early.sum())}; among the {defined} with a core best epoch above 1, no "
+                          f"validation gain at the best epoch over epoch 1 in {int((nvg == True).sum())}; "  # noqa: E712
+                          f"validation accuracy never above epoch 1 during the run in {never}; a degenerate test "
+                          f"stream in {int(part.test_degenerate.sum())}.")
     (d / "report.md").write_text("\n".join(md) + "\n")
     print(f"wrote {d / 'report.md'}")
 
@@ -1001,6 +1081,8 @@ def main(argv=None) -> None:
             p.add_argument("--warmup", type=int, default=2)
             p.add_argument("--models", nargs="+", default=["F"], choices=MODELS)
             p.add_argument("--pairrf-study", default=PAIRRF_STUDY)
+            p.add_argument("--redo-pairrf", action="store_true",
+                           help="rerun done jobs whose pair-RF row is missing/error (after pair-RF units arrived)")
     r = sub.add_parser("report")
     r.add_argument("--part", default="all", choices=("all",) + PARTS)
     r.add_argument("--out", type=Path, default=OUT)

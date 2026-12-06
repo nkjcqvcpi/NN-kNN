@@ -73,7 +73,7 @@ def test_recorded_prediction_is_hand_computed():
 def test_insert_mean_rule_changes_the_vote():
     m = toy()
     bias, g, info = pe.new_case_params(m, T([[1.4]]), T([0], torch.long), "mean", MEM)
-    assert float(bias[0]) == pytest.approx(0.25) and info["mean_fallback_cases"] == 0  # mean of the A biases
+    assert float(bias[0]) == pytest.approx(0.25) and info["fallback_cases"] == 0  # mean of the A biases
     assert torch.allclose(g, torch.ones(1, 1))
     mb = pe.with_inserted_cases(m, T([[1.4]]), T([0], torch.long), bias, g)
     assert mb.case_count() == 4 and mb.active_case_ids().tolist() == [0, 1, 2, 3] and int(mb.next_case_id) == 4
@@ -95,8 +95,8 @@ def test_insert_nearest_rule_copies_bias_and_glocal_row():
     # W_i = G_i @ F = 0.5 (G rows sum to 1, F = 0.5): d = sqrt(0.5) |x - c|; the nearest of 1.4 is case 1 (2.0)
     bias, g, info = pe.new_case_params(m, T([[1.4]]), T([0], torch.long), "nearest", MEM)
     assert float(bias[0]) == pytest.approx(0.5) and torch.allclose(g, T([[0.7, 0.3]]))
-    assert info["nearest_dist_median"] == pytest.approx(math.sqrt(0.5) * 0.6, rel=1e-5)
-    assert info["nearest_same_label_share"] == 0.0
+    assert info["dist_median"] == pytest.approx(math.sqrt(0.5) * 0.6, rel=1e-5)
+    assert info["same_label_share"] == 0.0
     mb = pe.with_inserted_cases(m, T([[1.4]]), T([0], torch.long), bias, g)
     s = pe.score(mb, T([[1.5]]), T([0], torch.long), MEM)
     r = math.sqrt(0.5)
@@ -107,7 +107,7 @@ def test_insert_nearest_rule_copies_bias_and_glocal_row():
 def test_mean_rule_class_without_cases_falls_back_to_all():
     m = make([[0.0], [2.0]], [0, 0], C=3, biases=[0.2, 0.4])
     bias, _, info = pe.new_case_params(m, T([[1.0]]), T([2], torch.long), "mean", MEM)
-    assert float(bias[0]) == pytest.approx(0.3) and info["mean_fallback_cases"] == 1
+    assert float(bias[0]) == pytest.approx(0.3) and info["fallback_cases"] == 1
 
 
 def test_regression_insert_mean_rule():
@@ -240,7 +240,7 @@ def test_zebra_report_on_fake_histories(tmp_path):
                 ln.update(pe.history_summary(fake_core_history(40, best), sync, row, best))
                 ln.update(pe.zebra_measure(m, data, 0.0, MEM))
                 lines.append(ln)
-    assert lines[0]["core_best_early"] and lines[0]["core_best_no_val_gain"]
+    assert lines[0]["core_best_early"] and lines[0]["core_best_no_val_gain"] is None  # best epoch 1
     assert not lines[-1]["core_best_early"] and lines[-1]["core_val_metric_best"] == 0.8
     assert lines[0]["test_pred_dist"] and sum(lines[0]["test_pred_dist"]) == 3
     assert sum(lines[0]["train_pred_dist"]) == 4 and lines[0]["n_classes"] == 2
@@ -248,7 +248,7 @@ def test_zebra_report_on_fake_histories(tmp_path):
     pe.report_zebra(tmp_path)
     rep = (tmp_path / "zebra" / "report.md").read_text()
     assert "## zebra seed 50" in rep and "## zebra seed 51" in rep
-    assert "zebra s50 allcaseF core fails (test error 0.600)" in rep and "core best epoch 1 of 40 (early)" in rep
+    assert "zebra s50 allcaseF core fails (pre-adaptation test error 0.600)" in rep and "core best epoch 1 of 40 (early)" in rep
     assert "zebra s51" not in rep.split("## Reading")[1]
     assert "equals the recorded TrainResult.best_epoch in 8 of 8" in rep
     assert (tmp_path / "zebra" / "curves.csv").is_file()
@@ -280,3 +280,116 @@ def test_job_done_and_insert_report(tmp_path):
     c = pool[(pool.arm == "allcaseF") & (pool.b == "c_err")].iloc[0]
     assert (c.task_W, c.task_T, c.task_L) == (0, 0, 3)
     assert "Secondary: masked arm" in (tmp_path / "insert" / "report.md").read_text()
+
+
+# ---------------------------------------------------------------- fixes after review (TOOL_VERSION 2)
+
+
+def test_nearest_rule_averages_over_tied_cases_and_is_order_free():
+    # cases 0.0 (A, b 0.1), 2.0 (B, b 0.5), 2.0 (A, b 0.9): the row 1.9 is tied between the two cases at 2.0
+    m = make([[0.0], [2.0], [2.0]], [0, 1, 0], S=2, biases=[0.1, 0.5, 0.9])
+    with torch.no_grad():
+        m.glocal_weights[:] = T([[0.2, 0.8], [0.7, 0.3], [0.3, 0.7]])
+    sets, dist = pe.nearest_stored(m, T([[1.9], [0.1]]), MEM)
+    assert sorted(sets[0].tolist()) == [1, 2] and sets[1].tolist() == [0]
+    bias, g, info = pe.new_case_params(m, T([[1.9], [0.1]]), T([0, 0], torch.long), "nearest", MEM)
+    assert float(bias[0]) == pytest.approx(0.7) and torch.allclose(g[0], T([0.5, 0.5]))
+    assert float(bias[1]) == pytest.approx(0.1) and torch.allclose(g[1], T([0.2, 0.8]))
+    assert info["tied_row_share"] == 0.5 and info["max_ties"] == 2
+    assert info["zero_dist_row_share"] == 0.0 and info["distinct_sources"] == 3
+    assert info["distinct_source_sets"] == 2
+    assert info["same_label_share"] == pytest.approx((0.5 + 1.0) / 2)
+    # the same case base in another order gives the same new-case parameters
+    p = make([[2.0], [2.0], [0.0]], [0, 1, 0], S=2, biases=[0.9, 0.5, 0.1])
+    with torch.no_grad():
+        p.glocal_weights[:] = T([[0.3, 0.7], [0.7, 0.3], [0.2, 0.8]])
+    bias2, g2, _ = pe.new_case_params(p, T([[1.9], [0.1]]), T([0, 0], torch.long), "nearest", MEM)
+    assert torch.allclose(bias, bias2) and torch.allclose(g, g2)
+
+
+def test_nearest_rule_with_distances_clamped_to_zero():
+    # negative feature weights: sum W (x - c)^2 < 0 for every pair, relu clamps it, every distance is exactly 0
+    m = make([[0.0], [1.0], [3.0]], [0, 1, 1], biases=[0.0, 0.3, 0.6])
+    with torch.no_grad():
+        m.glocal_weightor.feature_weights.fill_(-1.0)
+    bias, g, info = pe.new_case_params(m, T([[0.4], [2.0]]), T([0, 1], torch.long), "nearest", MEM)
+    assert info["zero_dist_row_share"] == 1.0 and info["tied_row_share"] == 1.0
+    assert info["max_ties"] == 3 and info["distinct_source_sets"] == 1
+    assert torch.allclose(bias, T([0.3, 0.3]))  # mean over all three tied cases, not the first index (bias 0.0)
+    line = pe.insert_measure(m, SimpleNamespace(X_val=T([[0.4], [2.0]]), y_val=T([0, 1], torch.long),
+                                                X_test=T([[0.5]]), y_test=T([0], torch.long)), 50, MEM)
+    assert line["b_nearest_zero_dist_row_share"] == 1.0 and line["b_nearest_max_ties"] == 3
+
+
+def test_job_identity_by_arm_and_model(tmp_path):
+    dest = tmp_path / "insert" / "units" / "x__s50.jsonl"
+    ln = {"tool_version": pe.TOOL_VERSION, "status": "ok", "arm": "allcaseF"}
+    pe.write_lines(dest, [{**ln, "model": "core"}, {**ln, "model": "F"}])
+    both = [(arm, m) for arm in pe.ARMS for m in pe.MODELS]
+    assert pe.job_done(dest, [("allcaseF", "core"), ("allcaseF", "F")]) and not pe.job_done(dest, both)
+    merged = pe.merge_lines(dest, [{**ln, "arm": "maskedF", "model": "core"}, {**ln, "arm": "maskedF", "model": "F"}])
+    pe.write_lines(dest, merged)
+    assert pe.job_done(dest, both) and len(merged) == 4
+    # a rerun of one pair replaces only that pair's line
+    merged = pe.merge_lines(dest, [{**ln, "model": "F", "x": 1}])
+    assert len(merged) == 4 and sum(x.get("x") == 1 for x in merged) == 1
+    # old-version lines are not carried over
+    pe.write_lines(dest, [{**ln, "model": "core", "tool_version": 1}])
+    assert pe.merge_lines(dest, [{**ln, "model": "F"}]) == [{**ln, "model": "F"}]
+
+
+def test_timing_job_keeps_retrieval_rows_when_pair_rf_fails(tmp_path, monkeypatch):
+    rng = np.random.default_rng(0)
+    m = make(rng.normal(size=(20, 2)).tolist(), rng.integers(0, 2, 20).tolist())
+    data = SimpleNamespace(X_test=T(rng.normal(size=(6, 2)).tolist()))
+
+    def fake_unit_lines(root, task, seed, arms, mem, measure, part, models=pe.MODELS):
+        return [{"arm": arms[0], "model": mo, "status": "ok", "tool_version": pe.TOOL_VERSION,
+                 **measure(m, data, {"model": mo}, 0.0, {})} for mo in models]
+
+    monkeypatch.setattr(pe, "unit_lines", fake_unit_lines)
+    monkeypatch.setattr(pe, "pairrf_sources", lambda *a: ("bad", None, None, None, {}))
+    task = pe.resolve_task("iris")
+    lines = pe.timing_job(tmp_path, task, 50, tmp_path, MEM, 1, 0, ("F",), "x")
+    rows = lines[0]["rows"]
+    assert [r["kind"] for r in rows] == ["retrieval"] * 4 + ["pair_rf"]
+    assert rows[-1]["pairrf_status"] == "error" and "pairrf_error" in rows[-1]
+    assert rows[0]["n_single_queries"] == 6  # min(32, n_test)
+    dest = tmp_path / "timing" / "units" / "iris__s50.jsonl"
+    pe.write_lines(dest, lines)
+    assert pe.job_done(dest, [("allcaseF", "F")]) and not pe.job_done(dest, [("allcaseF", "F")], redo_pairrf=True)
+
+
+def test_no_val_gain_undefined_at_best_epoch_one():
+    o = pe.history_summary(fake_core_history(40, 1), None, None, 1)
+    assert o["core_best_epoch"] == 1 and o["core_best_no_val_gain"] is None
+    assert o["core_run_val_gain"] == pytest.approx(0.3)  # max 0.8 over the run vs 0.5 at epoch 1
+    h = fake_core_history(40, 20)
+    for r in h:
+        r["val_metric"] = 0.5
+    o = pe.history_summary(h, None, None, 20)
+    assert o["core_best_no_val_gain"] is True and o["core_run_val_gain"] == 0.0
+
+
+def test_zebra_report_carries_post_adaptation_error(tmp_path):
+    m = make([[0.0], [1.0], [2.0], [3.0]], [0, 1, 0, 1])
+    data = SimpleNamespace(y_train=T([0, 1, 0, 1], torch.long), X_val=T([[0.2], [2.9]]), y_val=T([0, 1], torch.long),
+                           X_test=T([[0.1], [1.1], [2.2]]), y_test=T([0, 1, 0], torch.long))
+    lines = []
+    for model in pe.MODELS:
+        ln = {"part": "zebra", "arm": "allcaseF", "model": model, "task": "zebra", "task_type": "classification",
+              "seed": 50, "tool_version": pe.TOOL_VERSION, "status": "ok", "recorded_test_err": 0.455,
+              "failing": True}
+        if model == "F":
+            ln["recorded_test_err_post"] = 0.5
+        ln.update(pe.history_summary(fake_core_history(42, 1), None, None, 1))
+        ln.update(pe.zebra_measure(m, data, 0.0, MEM))
+        lines.append(ln)
+    pe.write_lines(tmp_path / "zebra" / "units" / "zebra__s50.jsonl", lines)
+    pe.report_zebra(tmp_path)
+    rep = (tmp_path / "zebra" / "report.md").read_text()
+    assert "| allcaseF | F | 0.455 | 0.500 |" in rep and "| allcaseF | core | 0.455 | - |" in rep
+    assert "pre-adaptation test error 0.455" in rep
+    assert "with no validation gain over epoch 1" not in rep
+    assert "max validation accuracy over the run minus epoch 1: 0.300" in rep
+    assert "among the 0 with a core best epoch above 1" in rep
