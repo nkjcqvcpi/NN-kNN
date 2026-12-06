@@ -725,7 +725,9 @@ def cmd_report(a):
     md += ["## M1 zero support (pre-top-k, classification, masked units)", "",
            "Per task: 3-seed means. zero = share of queries with P_true = 0 under the unit's own top K; nll share = "
            "(sum of the floored NLL of those queries / n) / the stream NLL (recorded where the row has it, else rebuilt); "
-           "acc0 = accuracy on those queries; dense = the same scores, softmax over every eligible case.", ""]
+           "acc0 = accuracy on those queries; dense = the same scores, softmax over every eligible case. "
+           "dense = the masked unit's parameters scored without the top-k mask; a model that was never trained or "
+           "selected; not comparable to the allcaseF arm.", ""]
     cols = ["model", "task", "train_zero_share", "train_zero_nll_share", "val_zero_share", "test_zero_share",
             "test_zero_nll_share",
             "test_zero_acc", "test_acc", "test_dense_acc", "test_nll", "test_dense_nll", "test_dense_zero_acc", "n_seeds"]
@@ -824,8 +826,8 @@ def reading(pool) -> list[str]:
                            f"{_pct(r.get('train_n_zero/train_nq'))} of training (LOO) queries have zero support; on test "
                            f"they account for {_pct(r.get('mean_test_zero_nll_share'))} of the NLL (mean over units); "
                            f"{_pct(r.get('test_dense_zero_correct/test_n_zero'))} of them are correct when the same "
-                           f"scores are re-scored dense (accuracy {_f(r.get('mean_test_acc'))} masked vs "
-                           f"{_f(r.get('mean_test_dense_acc'))} dense).")
+                           f"scores are re-scored dense (accuracy {_f(r.get('mean_test_acc'))} masked (as trained) vs "
+                           f"{_f(r.get('mean_test_dense_acc'))} dense counterfactual).")
             out.append(f"- {tag}: P_true < 1e-8 on {_pct(r.get('train_n_lt_1e-8/train_nq'))} of training queries "
                        f"(they hold {_pct(r.get('train_floor_nll_sum/train_nll_sum'))} of the training NLL) and "
                        f"{_pct(r.get('test_n_lt_1e-8/test_nq'))} of test queries.")

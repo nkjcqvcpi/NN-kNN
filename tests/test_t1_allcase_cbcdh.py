@@ -98,7 +98,7 @@ def test_alpha_zero_and_mode_reductions(kind):
     for t in range(len(cb.TEMPERATURES)):
         base, full = cb.full_correction(part, got["deltas"][t], labels, kind, "res")
         assert np.array_equal(cb.mix(base, full, 0.), part["p0_all"])  # alpha 0 = retrieval exactly
-        assert np.array_equal(cb.mix(base, full, 1.), full)
+        np.testing.assert_allclose(cb.mix(base, full, 1.), full, rtol=1e-12, atol=1e-12)  # base + (full - base)
         rbase, rfull = cb.full_correction(part, got["deltas"][t], labels, kind, "ren")
         assert np.array_equal(cb.mix(rbase, rfull, 0.), part["p0"])  # ren alpha 0 = renormalised top-K base
         # ren = sum_topK w~ (y_a + Delta_a); res = p0_all + sum_topK share_a Delta_a
