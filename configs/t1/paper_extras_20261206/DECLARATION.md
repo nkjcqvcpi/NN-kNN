@@ -5,7 +5,8 @@ reads recorded units under `runs/` and re-scores the recorded weights. Code: `to
 `tests/test_t1_paper_extras.py`. Output: `results/t1/paper_extras_20261206/<part>/` with `units/<task>__s<seed>.jsonl`
 per job and the report files.
 
-    python tools/t1_paper_extras.py insert --tasks <task> --seeds <seed>     # one job
+    python tools/t1_paper_extras.py insert --tasks <task> --seeds <seed>     # one job (recorded removal rule)
+    python tools/t1_paper_extras.py insert2 --tasks <task> --seeds <seed>    # one job (fixed-fraction removal, 2026-12-07)
     python tools/t1_paper_extras.py timing --tasks <task> --seeds <seed>     # one job (quiet host)
     python tools/t1_paper_extras.py zebra  --tasks <task> --seeds <seed>     # one job
     python tools/t1_paper_extras.py report --part all                        # after the jobs
@@ -31,10 +32,27 @@ per job and the report files.
 | check of (b) | the enlarged model with its new cases masked out (`case_mask`) must reproduce the recorded model's test probabilities / predictions to 1e-5 (`b_<rule>_identity_diff`), else an error line. |
 | (c) control | the recorded case base with m = min(n_val, n - 1) training cases removed (`case_mask`, the model's own masking before normalisation), chosen by `numpy.random.default_rng([seed, 20261206, repeat])`, 5 repeats (the generator does not depend on the task, so tasks with equal n and n_val drop the same slot indices; harmless and deterministic); reported per repeat and as the mean over repeats. It measures what the same number of cases is worth to this model. |
 | (d) | none: a reference with retraining would need training and is not part of this tool. |
+| sizes (added 2026-12-07) | every line also records `n_cases`, `n_inserted`, `n_removed`, `insert_ratio` = n_inserted / n_cases, `remove_ratio` = n_removed / n_cases and `val_not_smaller` (n_inserted >= n_cases); recorded `insert` lines already hold the three counts and the report derives the ratios from them. The inserted count is the validation size, NOT a fixed share: on the uncapped legacy tasks it is about a third of the case base (validation 20% vs training 60% of the rows), on the capped transfer tasks (max_train 3000) it is 0.70x (363681), 0.77x (363686), 1.18x (363705), 2.54x (363693) and 3.00x (363631) the case base. Any earlier wording "about a third" holds for the uncapped tasks only. |
 | metrics | test error = wrong / n_test (classification) or standardized RMSE (regression); NLL = `core.evaluate` `loss_pre` (class-mass NLL with its 1e-8 floor), classification only; NLL appears only in the per-task table, the pooled statistics use the error only. `b_<rule>_changed_queries` = test queries whose argmax (classification) or prediction (regression, > 1e-9) changes. |
 | per task | mean over the ok seeds. |
 | pooled | per arm x model x task type x comparison (b_mean vs a, b_nearest vs a, c vs a), over tasks with all 3 seeds ok (`report --min-seeds` changes this): means of a and b, d = b - a; W/T/L over tasks (W = lower error) with ties exact on the wrong counts summed over seeds (classification; for c the mean wrong count over repeats) and |d| <= 1e-9 (regression); the same over units (task x seed); GMR = exp(mean log(err_b / err_a)) over tasks with both errors > 0 (dropped tasks counted); Wilcoxon signed rank, two-sided, `zero_method="wilcox"`, on the task means (NaN with fewer than 2 nonzero differences). The masked arm is a separate, secondary block. |
 | caveat | the validation rows steered early stopping and checkpoint selection of the recorded models (and the F sync stage), so (b) is optimistic for the model's fit to those rows; their labels were never cases before this tool. A clean version (train on 70%, insert the other 30%) needs training and is not part of this tool. |
+
+## insert2: fixed-fraction removal control and size flags (added 2026-12-07; exploratory, our choice, not a PI decision)
+
+Defect of the recorded `insert` control (c): m = min(n_val, n - 1) removes as many cases as there are validation rows;
+on the capped transfer tasks 363631, 363693 and 363705 (validation larger than the 3000-case base) it leaves ONE case,
+so (c) there measures a one-case model, not "what the same number of cases is worth". The recorded `insert/` lines keep
+their meaning (that rule, unchanged code path when `remove_fraction` is not given) and are never rewritten.
+
+| item | definition |
+|---|---|
+| output | `insert2/units/<task>__s<seed>.jsonl` (new files; `part: insert2`), report `insert2/report.md`, `units.csv`, `sizes.csv`, `per_task.csv`, `pooled.csv`. |
+| (a), (b) | exactly as `insert` (same functions; tested to give the same (b) numbers). |
+| (c) | m = min(floor(f n), n // 3) random training cases removed, f = `--remove-fraction` (default 1/3), so at least two thirds of the case base stay on every task; same generator and 5 repeats as `insert`. Lines carry `removal_rule: fraction` and `remove_fraction`; a job is done only when its ok lines carry the requested fraction. A non-default fraction needs its own `--out`. |
+| flags | a task whose validation set is not smaller than its case base (n_inserted >= n_cases in a unit; with the 3000 cap: 363631, 363693, 363705) is flagged `large_val`. |
+| report (both parts) | a size table per task (counts and both ratios, `large_val`); pooled rows in two scopes: `val<cases` (main; flagged tasks left out) and `all` (flagged tasks included); Holm over the three comparisons (b_mean, b_nearest, c vs a) of each scope x arm x model x task type, next to the unadjusted Wilcoxon p. Per-task rows show the ratios and the flag. |
+| caveat | unchanged: (b) inserts validation rows that steered early stopping. The clean experiment is study `insert_clean_20261207_r760` (`configs/t1/insert_clean_20261207_r760/DECLARATION.md`). |
 
 ## timing: efficiency of the all-case model
 
@@ -64,6 +82,19 @@ per job and the report files.
 ## Known limits
 
 - Everything uses the recorded seeds 50-52 splits, already used by p1; nothing here selects anything.
-- (b) inserts validation rows that influenced model selection (caveat above).
+- (b) inserts validation rows that influenced model selection (caveat above); clean version: insert_clean_20261207_r760.
+- `insert` (c) on 363631, 363693, 363705 removes all but one case (recorded rule); use `insert2` (c) instead.
+- The `large_val` flag (n_inserted >= n_cases) keeps 363681 (0.70x) and 363686 (0.77x) in the main scope of the old
+  `insert` report although their recorded (c) removed 70-77% of the case base: there too the old (c) is far from a
+  same-scale control (the size table prints `remove_ratio`). `insert2` (c) removes at most n // 3 on every task.
+- The tool exits 0 even when a job writes only `missing` / `error` lines (existing behaviour, kept). A supervisor
+  counts such jobs as successes: check the line statuses or the report's completeness table after the run; a rerun
+  redoes those jobs (a job is done only when its lines are ok).
+- The per-job jsonl lines live under `results/` (this tool's design), not as TensorBoard units under `runs/`; `insert2`
+  inherits this. It reads only `runs/`; its lines are derived evaluations of recorded units, not run records.
+- insert2 job estimates (job list, 2026-12-07): est_seconds = max(60, 2 x the largest recorded per-job `insert` time
+  (sum of the 4 line `seconds`, worst of the three seeds) + 30 s). The factor 2 covers the new (c), which on the
+  flagged tasks now evaluates about 2000 cases instead of 1. mem_gb = max(2, ceil(1.75 x recorded peak RSS)), i.e.
+  5-6 GB on 363631 / 363693 / 363705 / 363681 / 363702 / 363686 / 363623 (recorded peak 3383 MB on 363631).
 - Timing numbers depend on the host; rows carry the load average, and comparisons should stay within one run.
 - The pair-RF timing path is covered by a test on a built context with a stub forest only.

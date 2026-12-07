@@ -1,9 +1,10 @@
 """Three read-only analyses on RECORDED all-case T1 units (nothing is trained): ``insert``, ``timing``, ``zebra``.
 
     python tools/t1_paper_extras.py insert --tasks iris --seeds 50          # one job = one (task, seed)
+    python tools/t1_paper_extras.py insert2 --tasks iris --seeds 50         # insert with the fixed-fraction removal
     python tools/t1_paper_extras.py timing --tasks iris --seeds 50 [--repeats 7]
     python tools/t1_paper_extras.py zebra  --tasks zebra --seeds 50
-    python tools/t1_paper_extras.py report --part insert|timing|zebra|all   # after the jobs
+    python tools/t1_paper_extras.py report --part insert|insert2|timing|zebra|all   # after the jobs
 
 Exploratory, our choice, not a PI decision (configs/t1/paper_extras_20261206/DECLARATION.md). Units: study
 ``handoff_allcaseF_r760``, arms ``allcaseF`` (primary) and ``maskedF`` (secondary), models ``core`` and ``F``, loaded,
@@ -14,7 +15,11 @@ cases must equal the rebuilt training rows and ``core.evaluate`` must reproduce 
 
 * ``insert``: test error (and NLL, classification) with (a) the recorded case base, (b) the case base plus the
   validation rows inserted as new cases, no retraining (rules ``mean`` and ``nearest`` for the new cases' bias and
-  glocal mixing row), (c) the case base with the same number of random training cases removed (5 seeded repeats).
+  glocal mixing row), (c) the case base with m = min(n_val, n - 1) random training cases removed (5 seeded
+  repeats; the recorded rule, kept so that the recorded lines keep their meaning).
+* ``insert2``: the same measurements with the fixed-fraction removal control (c) m = min(floor(f n), n // 3),
+  f = ``--remove-fraction`` (default 1/3); lines record n_cases, n_inserted, n_removed and both ratios; output
+  ``insert2/`` (new files: the recorded ``insert/`` lines are never touched).
 * ``timing``: per-query latency (single query, batch of 256) and peak memory of retrieval against the number of
   stored cases (10/25/50/100% seeded subsamples), explanation size (cases holding 50%/90% of the retrieval mass),
   and the added per-query cost of the recorded pair random-forest adapter (study ``handoff_pairrf_r760``) where its
@@ -62,6 +67,7 @@ CONFIG_DIR = REPO / "configs" / "t1" / "handoff_20261126" / "p1-allcase"
 EMBARGO = ap.EMBARGO
 INSERT_SALT = 20261206
 REMOVE_REPEATS = 5
+REMOVE_FRACTION = 1 / 3  # insert2: removal control share of the case base (capped at n // 3)
 RULES = ("mean", "nearest")
 IDENTITY_TOL = 1e-5  # enlarged model with the new cases masked out vs the recorded model (probabilities / predictions)
 REG_TIE = 1e-9
@@ -75,7 +81,9 @@ PAIRRF_STUDY = "handoff_pairrf_r760"
 ZEBRA_TASKS = ("zebra", "zebra_special")
 FAIL_ERR = 0.10  # zebra: a unit whose recorded test error is above this is called failing (our choice)
 DEGENERATE_SHARE = 0.95  # zebra: a stream whose most predicted class holds at least this share is called degenerate
-PARTS = ("insert", "timing", "zebra")
+PARTS = ("insert", "insert2", "timing", "zebra")
+# insert: recorded lines (removal m = min(n_val, n - 1)); insert2: fixed-fraction removal control
+INSERT_PARTS = ("insert", "insert2")
 
 
 class Skip(Exception):
@@ -276,12 +284,28 @@ def removal_masks(n: int, m: int, seed: int, repeats: int = REMOVE_REPEATS) -> l
     return out
 
 
+def removal_count(n: int, fraction: float = REMOVE_FRACTION) -> int:
+    """insert2's removal control: floor(fraction * n) cases, never more than n // 3 (so at least two thirds stay)."""
+    if not 0.0 <= float(fraction) <= 1.0:
+        raise ValueError(f"remove fraction must lie in [0, 1], got {fraction!r}")
+    return int(min(math.floor(float(fraction) * n + 1e-9), n // 3))
+
+
+def size_fields(n: int, k: int, m: int) -> dict:
+    """Case base size, inserted and removed counts, the two ratios and the flag of a validation set that is not
+    smaller than the case base (such units are kept out of the main pooled rows of the report)."""
+    return {"n_cases": n, "n_inserted": k, "n_removed": m, "insert_ratio": k / n if n else float("nan"),
+            "remove_ratio": m / n if n else float("nan"), "val_not_smaller": bool(k >= n)}
+
+
 def _metrics(prefix: str, s: dict) -> dict:
     return {f"{prefix}_{k}": v for k, v in s.items() if k != "out"}
 
 
-def insert_measure(model, data, seed: int, mem: int) -> dict:
-    """(a) recorded case base, (b) + validation rows per rule, (c) random removal of as many cases, on test."""
+def insert_measure(model, data, seed: int, mem: int, remove_fraction: float | None = None) -> dict:
+    """(a) recorded case base, (b) + validation rows per rule, (c) random removal, on test. ``remove_fraction``
+    None is the recorded ``insert`` rule (m = min(n_val, n - 1), the meaning of the recorded lines); a number is
+    ``insert2``'s rule (``removal_count``)."""
     cls = model.task_type == "classification"
     n, k = model.case_count(), len(data.y_val)
     Xt, yt = data.X_test, data.y_test
@@ -300,9 +324,14 @@ def insert_measure(model, data, seed: int, mem: int) -> dict:
                      f"b_{rule}_changed_queries": int((sb["out"].argmax(1) != a["out"].argmax(1)).sum()) if cls else
                      int(((sb["out"] - a["out"]).abs() > 1e-9).sum())})
         del mb
-    m = min(k, n - 1)
+    if remove_fraction is None:
+        m = min(k, n - 1)
+        line["removal_rule"] = "min(n_val, n - 1)"
+    else:
+        m = removal_count(n, remove_fraction)
+        line.update(removal_rule="fraction", remove_fraction=float(remove_fraction))
     reps = [score(model, Xt, yt, mem, case_mask=torch.from_numpy(mask)) for mask in removal_masks(n, m, seed)]
-    line["n_removed"] = m
+    line.update(size_fields(n, k, m))
     line["c_err_reps"] = [r["err"] for r in reps]
     line["c_err"] = float(np.mean(line["c_err_reps"]))
     if cls:
@@ -323,13 +352,16 @@ def read_lines(path: Path) -> list[dict]:
     return [json.loads(x) for x in path.read_text().splitlines() if x.strip()] if path.is_file() else []
 
 
-def job_done(path: Path, pairs=None, redo_pairrf: bool = False) -> bool:
+def job_done(path: Path, pairs=None, redo_pairrf: bool = False, match: dict | None = None) -> bool:
     """Every line carries this TOOL_VERSION with status ok/skipped, and the file holds every requested (arm, model)
     pair (``pairs``; None = no pair requirement). ``redo_pairrf``: a timing line whose pair-RF row is not ``ok``
-    counts as not done (rerun once pair-RF units have arrived)."""
+    counts as not done (rerun once pair-RF units have arrived). ``match``: every ok line must carry these values
+    (insert2: the removal fraction)."""
     lines = read_lines(path)
     if not lines or not all(x.get("tool_version") == TOOL_VERSION and x.get("status") in ("ok", "skipped")
                             for x in lines):
+        return False
+    if match and any(x.get(k) != v for x in lines if x.get("status") == "ok" for k, v in match.items()):
         return False
     if pairs is not None and not set(pairs) <= {(x.get("arm"), x.get("model")) for x in lines}:
         return False
@@ -394,10 +426,14 @@ def unit_lines(root, task, seed, arms, mem, measure, part, models=MODELS):
     return lines
 
 
-def insert_job(root, task, seed, arms, out, mem):
+def insert_job(root, task, seed, arms, out, mem, part: str = "insert", remove_fraction: float | None = None):
+    """``insert`` (recorded rule, ``remove_fraction`` None) or ``insert2`` (fixed-fraction removal control)."""
+    if (part == "insert") != (remove_fraction is None):
+        raise ValueError("part insert uses the recorded removal rule; insert2 needs a removal fraction")
+
     def measure(model, data, meta, bias_init, recorded):
-        return insert_measure(model, data, seed, mem)
-    return unit_lines(root, task, seed, arms, mem, measure, "insert")
+        return insert_measure(model, data, seed, mem, remove_fraction=remove_fraction)
+    return unit_lines(root, task, seed, arms, mem, measure, part)
 
 
 # --------------------------------------------------------------------------- timing
@@ -744,8 +780,15 @@ def run_root(a) -> Path:
 
 def cmd_job(a):
     root, mem, out = run_root(a), int(a.mem_mb) << 20, Path(a.out)
-    tasks = resolve_tasks(a.tasks or {"insert": [], "timing": list(TIMING_TASKS), "zebra": list(ZEBRA_TASKS)}[a.cmd]
+    tasks = resolve_tasks(a.tasks or {"insert": [], "insert2": [], "timing": list(TIMING_TASKS),
+                                      "zebra": list(ZEBRA_TASKS)}[a.cmd]
                           or ap.list_tasks(root, STUDY, ["allcaseF"]))
+    fraction = getattr(a, "remove_fraction", None) if a.cmd == "insert2" else None
+    if a.cmd == "insert2":
+        removal_count(3, fraction)  # range check before any job
+        if abs(fraction - REMOVE_FRACTION) > 1e-12 and Path(a.out) == OUT:
+            raise SystemExit("insert2 with a non-default --remove-fraction needs its own --out (one fraction per "
+                             "output tree)")
     torch.set_num_threads(1)
     for task in tasks:
         if task["task_type"] != "classification" and a.cmd == "zebra":
@@ -754,11 +797,12 @@ def cmd_job(a):
             dest = job_path(out, a.cmd, task, int(seed))
             pairs = ([("allcaseF", m) for m in a.models] if a.cmd == "timing" else
                      [(arm, m) for arm in a.arms for m in MODELS])
-            if not a.force and job_done(dest, pairs, redo_pairrf=a.cmd == "timing" and a.redo_pairrf):
+            match = {"remove_fraction": float(fraction)} if a.cmd == "insert2" else None
+            if not a.force and job_done(dest, pairs, redo_pairrf=a.cmd == "timing" and a.redo_pairrf, match=match):
                 print(f"[done] {dest}", flush=True)
                 continue
-            if a.cmd == "insert":
-                lines = insert_job(root, task, int(seed), a.arms, out, mem)
+            if a.cmd in INSERT_PARTS:
+                lines = insert_job(root, task, int(seed), a.arms, out, mem, part=a.cmd, remove_fraction=fraction)
             elif a.cmd == "timing":
                 lines = timing_job(root, task, int(seed), out, mem, a.repeats, a.warmup, tuple(a.models),
                                    a.pairrf_study)
@@ -845,23 +889,64 @@ def insert_compare(ok, arm, model, tt, col_b, col_a="a_err", wrong_b=None, wrong
     return out
 
 
-def report_insert(out: Path, min_seeds: int = len(SEEDS)):
+def holm_adjust(p: dict) -> dict:
+    """Holm step-down adjusted p values over the finite entries of ``p`` (NaN entries stay NaN)."""
+    keys = sorted((k for k, v in p.items() if isinstance(v, float) and math.isfinite(v)), key=lambda k: (p[k], str(k)))
+    out, run = {k: float("nan") for k in p}, 0.0
+    for i, k in enumerate(keys):
+        run = max(run, min(1.0, (len(keys) - i) * p[k]))
+        out[k] = run
+    return out
+
+
+def flag_large_val(ok):
+    """Per line: True when its task has a unit whose inserted (validation) set is not smaller than its case base
+    (n_inserted >= n_cases); False everywhere when the lines carry no sizes."""
     import pandas as pd
-    df = load_lines(out, "insert").drop_duplicates(["arm", "task", "seed", "model"], keep="last")
-    d = out / "insert"
+    if not len(ok) or "n_cases" not in ok or "n_inserted" not in ok:
+        return pd.Series(False, index=ok.index)
+    unit = (pd.to_numeric(ok.n_inserted, errors="coerce") >= pd.to_numeric(ok.n_cases, errors="coerce")).fillna(False)
+    bad = set(ok.loc[unit, "task"])
+    return ok.task.isin(bad)
+
+
+REMOVAL_TEXT = {
+    "insert": "(c) m = min(n_val, n - 1) random training cases removed (the recorded rule: on capped transfer tasks "
+              "whose validation set is larger than the case base this leaves very few cases; read `remove_ratio`)",
+    "insert2": "(c) m = min(floor(f n), n // 3) random training cases removed (f = `remove_fraction`, default 1/3), "
+               "a fixed share of the case base independent of the validation size",
+}
+
+
+def report_insert(out: Path, min_seeds: int = len(SEEDS), part: str = "insert"):
+    import pandas as pd
+    if part not in INSERT_PARTS:
+        raise ValueError(part)
+    df = load_lines(out, part).drop_duplicates(["arm", "task", "seed", "model"], keep="last")
+    d = out / part
     df.drop(columns=[c for c in ("c_err_reps", "c_nll_reps") if c in df]).sort_values(
         ["arm", "model", "task_type", "task", "seed"]).to_csv(d / "units.csv", index=False)
     ok = df[df.status == "ok"].copy()
-    md = ["# Insert: adding solved cases without retraining (recorded all-case units)", "",
-          f"Status: {STATUS}. Generated by `tools/t1_paper_extras.py report --part insert` from `units/` (read from "
+    if len(ok) and {"n_cases", "n_inserted", "n_removed"} <= set(ok):
+        for c in ("n_cases", "n_inserted", "n_removed"):
+            ok[c] = pd.to_numeric(ok[c], errors="coerce")
+        ok["insert_ratio"] = ok.n_inserted / ok.n_cases
+        ok["remove_ratio"] = ok.n_removed / ok.n_cases
+    ok["large_val_task"] = flag_large_val(ok)
+    md = [f"# Insert ({part}): adding solved cases without retraining (recorded all-case units)", "",
+          f"Status: {STATUS}. Generated by `tools/t1_paper_extras.py report --part {part}` from `units/` (read from "
           "runs/ only; nothing trained). Definitions: `configs/t1/paper_extras_20261206/DECLARATION.md`.", "",
           "(a) recorded case base; (b) + the validation rows as new cases (rule `mean` or `nearest` for their bias and "
-          "glocal row); (c) the same number of random training cases removed (5 seeded repeats, mean). Error = "
-          "1 - accuracy or standardized RMSE on the test split; NLL = the recorded loss (class-mass NLL). No reference "
-          "with retraining (d) exists in this tool.", "",
+          f"glocal row); {REMOVAL_TEXT[part]}; 5 seeded repeats, mean. Error = 1 - accuracy or standardized RMSE on "
+          "the "
+          "test split; NLL = the recorded loss (class-mass NLL). No reference with retraining exists in this tool. "
+          "The inserted count is the validation size, NOT a fixed share of the case base: see the size table "
+          "(`insert_ratio` = n_inserted / n_cases ranges from about 0.3 on uncapped tasks to above 1 on capped "
+          "transfer tasks).", "",
           "Caveat: the validation rows steered early stopping and checkpoint selection of the recorded models, so (b) "
-          "is optimistic for the model's fit to those rows; their labels were never cases before. A clean version "
-          "(train on 70%, insert 30%) needs training and is not part of this tool.", ""]
+          "is optimistic for the model's fit to those rows; their labels were never cases before. The clean version "
+          "(train on 70% of the training rows, insert the other 30%) is study insert_clean_20261207_r760 "
+          "(`tools/t1_insert_clean.py`).", ""]
     comp = df.groupby(["arm", "model", "status"]).size().unstack(fill_value=0).reset_index()
     md += ["## Completeness", ""] + _md(comp, list(comp.columns), 0) + [""]
     bad = df[df.status != "ok"]
@@ -871,17 +956,34 @@ def report_insert(out: Path, min_seeds: int = len(SEEDS)):
         md += ["", f"Checks: max |rebuilt - recorded test metric| {ok.repro_diff.max():.2e}; max |enlarged model with "
                f"new cases masked - recorded model| mean rule {ok.b_mean_identity_diff.max():.2e}, nearest rule "
                f"{ok.b_nearest_identity_diff.max():.2e}.", ""]
+    if len(ok) and "insert_ratio" in ok:
+        g = ok.groupby(["task_type", "task"])
+        sizes = g[["n_cases", "n_inserted", "n_removed", "insert_ratio", "remove_ratio"]].mean()
+        sizes["large_val"] = g["large_val_task"].any()
+        sizes = sizes.reset_index().sort_values(["task_type", "task"])
+        sizes.to_csv(d / "sizes.csv", index=False)
+        flagged = sorted(set(ok.loc[ok.large_val_task, "task"]))
+        md += ["## Sizes: inserted and removed counts per task", "",
+               "Means over the ok lines of the task (every arm, model, seed). `large_val` = the validation set is not "
+               "smaller than the case base (n_inserted >= n_cases); such tasks are left out of the main pooled rows "
+               "(scope `val<cases`) and enter only the second pooled row (scope `all`).", ""]
+        md += _md(sizes, list(sizes.columns), 3)
+        md += ["", "Flagged (validation set not smaller than the case base): " + (", ".join(flagged) or "none") + ".",
+               ""]
     rows = []
-    for arm in ARMS:
-        for model in MODELS:
-            for tt in ("classification", "regression"):
-                for rule in RULES:
-                    r = insert_compare(ok, arm, model, tt, f"b_{rule}_err", wrong_b=f"b_{rule}_wrong", min_seeds=min_seeds)
-                    if r:
-                        rows.append(r)
-                r = insert_compare(ok, arm, model, tt, "c_err", wrong_b="c_wrong", min_seeds=min_seeds)
-                if r:
-                    rows.append(r)
+    for scope, sub in (("val<cases", ok[~ok.large_val_task]), ("all", ok)):
+        for arm in ARMS:
+            for model in MODELS:
+                for tt in ("classification", "regression"):
+                    fam = []
+                    for rule in RULES:
+                        fam.append(insert_compare(sub, arm, model, tt, f"b_{rule}_err", wrong_b=f"b_{rule}_wrong",
+                                                  min_seeds=min_seeds))
+                    fam.append(insert_compare(sub, arm, model, tt, "c_err", wrong_b="c_wrong", min_seeds=min_seeds))
+                    fam = [r for r in fam if r]
+                    adj = holm_adjust({i: r["wilcoxon_p"] for i, r in enumerate(fam)})
+                    for i, r in enumerate(fam):
+                        rows.append({"scope": scope, **r, "p_holm": adj[i], "holm_family": len(fam)})
     pool = pd.DataFrame(rows)
     pool.to_csv(d / "pooled.csv", index=False)
     tie_cols = ["b_nearest_tied_row_share", "b_nearest_zero_dist_row_share", "b_nearest_mean_ties",
@@ -898,10 +1000,11 @@ def report_insert(out: Path, min_seeds: int = len(SEEDS)):
                "and mean glocal row over the tied set (distance <= minimum + 1e-12), not the lowest-index case. Means "
                "over ok units (shares per unit, then averaged); max ties = maximum over units. Per unit: `units.csv`.",
                ""] + _md(ties, list(ties.columns), 3) + [""]
-    num = [c for c in ok.columns if c.endswith(("_err", "_nll", "_wrong", "_tied_row_share", "_zero_dist_row_share"))
-           and pd.api.types.is_numeric_dtype(ok[c])]
+    num = [c for c in ok.columns if c.endswith(("_err", "_nll", "_wrong", "_tied_row_share", "_zero_dist_row_share",
+                                                "_ratio")) and pd.api.types.is_numeric_dtype(ok[c])]
     per = ok.groupby(["arm", "model", "task_type", "task"])[num].mean()
     per["n_seeds"] = ok.groupby(["arm", "model", "task_type", "task"]).size()
+    per["large_val"] = ok.groupby(["arm", "model", "task_type", "task"]).large_val_task.any()
     per = per.reset_index()
     per.to_csv(d / "per_task.csv", index=False)
     for arm, title in (("allcaseF", "Primary: all-case arm"), ("maskedF", "Secondary: masked arm")):
@@ -910,17 +1013,19 @@ def report_insert(out: Path, min_seeds: int = len(SEEDS)):
                "(negative = better). W/T/L: b better / tie / worse; classification ties exact on wrong counts "
                "(per task: summed over seeds), regression |d| <= 1e-9. GMR = geometric mean over tasks of "
                "error_b / error_a (tasks with a zero error dropped). Wilcoxon: two-sided signed rank on the task "
-               "means.", ""]
+               "means; Holm over the three comparisons (b_mean, b_nearest, c) of each scope x model x task type. "
+               "Scope `val<cases` (main) leaves out the flagged tasks; scope `all` includes them.", ""]
         if len(pa):
-            md += _md(pa, ["model", "task_type", "b", "tasks", "a_mean", "b_mean", "d_mean", "task_W", "task_T",
-                           "task_L", "unit_W", "unit_T", "unit_L", "gmr", "gmr_dropped", "wilcoxon_p"])
+            md += _md(pa, ["scope", "model", "task_type", "b", "tasks", "a_mean", "b_mean", "d_mean", "task_W",
+                           "task_T", "task_L", "unit_W", "unit_T", "unit_L", "gmr", "gmr_dropped", "wilcoxon_p",
+                           "p_holm"])
         pt = per[per.arm == arm]
         if len(pt):
-            md += ["", "Per task (3-seed means):", ""]
+            md += ["", "Per task (3-seed means; `large_val` flagged tasks are outside the main pooled rows):", ""]
             md += _md(pt.sort_values(["model", "task_type", "task"]),
-                      [c for c in ["model", "task", "a_err", "b_mean_err", "b_nearest_err", "c_err", "a_nll",
-                                   "b_mean_nll", "b_nearest_nll", "c_nll", "b_nearest_tied_row_share",
-                                   "b_nearest_zero_dist_row_share", "n_seeds"] if c in pt])
+                      [c for c in ["model", "task", "large_val", "insert_ratio", "remove_ratio", "a_err", "b_mean_err",
+                                   "b_nearest_err", "c_err", "a_nll", "b_mean_nll", "b_nearest_nll", "c_nll",
+                                   "b_nearest_tied_row_share", "b_nearest_zero_dist_row_share", "n_seeds"] if c in pt])
         md.append("")
     (d / "report.md").write_text("\n".join(md) + "\n")
     print(f"wrote {d / 'report.md'}")
@@ -1057,8 +1162,11 @@ def report_zebra(out: Path):
 def cmd_report(a):
     out = Path(a.out)
     for part in (PARTS if a.part == "all" else (a.part,)):
-        if part == "insert":
-            report_insert(out, a.min_seeds)
+        if a.part == "all" and not (out / part / "units").is_dir():
+            print(f"[skip] {part}: no units under {out / part}", flush=True)
+            continue
+        if part in INSERT_PARTS:
+            report_insert(out, a.min_seeds, part)
         else:
             {"timing": report_timing, "zebra": report_zebra}[part](out)
 
@@ -1074,6 +1182,9 @@ def main(argv=None) -> None:
         p.add_argument("--mem-mb", type=int, default=1024, help="budget for the [B, n, D] temporaries of a batch")
         p.add_argument("--out", type=Path, default=OUT)
         p.add_argument("--force", action="store_true", help="rerun a job whose lines are complete")
+        if name == "insert2":
+            p.add_argument("--remove-fraction", type=float, default=REMOVE_FRACTION,
+                           help="removal control: floor(f n) cases, capped at n // 3 (default 1/3)")
         if name != "timing":
             p.add_argument("--arms", nargs="+", default=list(ARMS), choices=ARMS)
         else:
