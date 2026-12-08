@@ -30,6 +30,10 @@ Opt-in NN-kNN variant families (configs/t1/nnknn_variants_20261201/DECLARATION.m
 Opt-in all-case audit-fix families (configs/t1/allcase_fix_20261206/DECLARATION.md): ``nnknn_ac``, ``nnknn_acg``,
 ``nnknn_acl``, ``nnknn_acr``, ``nnknn_acf`` and ``nnknn_acft`` (model/t1/allcase_fix.py, ``{model_state, info}``; reload
 with ``allcase_fix.from_state``); their evaluation trial rows also hold ``allcase_fix_diagnostics``.
+Opt-in preprocessing families (configs/t1/prep_20261208/DECLARATION.md): ``nnknn_q``, ``nnknn_ple``, ``nnknn_plet``,
+``nnknn_cb``, ``nnknn_cbq``, ``nnknn_q_tau`` and ``nnknn_ple_tau`` (model/t1/prep_variants.py: the ``nnknn_ac`` core behind a
+train-fitted input encoder; ``{model_state, info}``, reload with ``prep_variants.from_state``); their evaluation trial rows
+hold ``allcase_fix_diagnostics`` on the encoded test rows.
 A unit complete with the same trial config (see ``trial_config``: data definition and runtime included; the source
 fingerprint is provenance, recorded in the trial row and the unit's session header, not part of the config) is
 read back and never fitted again, one complete with another config raises ConfigMismatchError; a failed trial is
@@ -152,6 +156,9 @@ def prediction(model, family, X, task, num_classes=None):
     if family in ALLCASE_FIX:  # opt-in all-case audit fixes (configs/t1/allcase_fix_20261206)
         from model.t1.allcase_fix import predict
         return predict(model, X)
+    if family in PREP_VARIANTS:  # opt-in input preprocessing in front of nnknn_ac (configs/t1/prep_20261208)
+        from model.t1.prep_variants import predict
+        return predict(model, X)
     model.eval()
     parts = []
     with torch.no_grad():
@@ -168,6 +175,7 @@ def prediction(model, family, X, task, num_classes=None):
 SKLEARN_COMPARATORS = frozenset({"rf", "linear"})
 NNKNN_VARIANTS = frozenset({"nnknn_emb", "nnknn_ens", "nnknn_samp", "nnknn_ts", "nnknn_plus"})
 ALLCASE_FIX = frozenset({"nnknn_ac", "nnknn_acg", "nnknn_acl", "nnknn_acr", "nnknn_acf", "nnknn_acft"})
+PREP_VARIANTS = frozenset({"nnknn_q", "nnknn_ple", "nnknn_plet", "nnknn_cb", "nnknn_cbq", "nnknn_q_tau", "nnknn_ple_tau"})
 RF_PARAMETERS = frozenset({"n_estimators", "max_features", "min_samples_leaf", "min_samples_split"})
 
 
@@ -239,6 +247,9 @@ def fit_candidate(family, params, data, seed, epochs, patience, *, run=None):
         return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family in ALLCASE_FIX:  # opt-in: the all-case nnknn candidate with or without the audit's fixes
         from model.t1.allcase_fix import fit
+        return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
+    if family in PREP_VARIANTS:  # opt-in: the nnknn_ac candidate behind a train-fitted input encoder
+        from model.t1.prep_variants import fit
         return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family == "catboost":
         from catboost import CatBoostClassifier, CatBoostRegressor
@@ -350,6 +361,16 @@ def variant_data(family, full, seed):
         extra["categorical_groups"] = one_hot_groups(full.X_train, extra["numeric_columns"],
                                                      len(full.meta.get("nominal_coverage", {})))
     return extra
+
+
+def prep_data(full, seed):
+    """Extra data of an opt-in preprocessing family (model/t1/prep_variants.py): the count of leading numeric columns
+    (``numeric_column_count``) and the ``[start, end)`` one-hot group of every categorical source column, read from
+    column types and the training rows only."""
+    from model.t1.nnknn_variants import one_hot_groups
+    d_num = numeric_column_count(full, seed)
+    return dict(numeric_columns=d_num, categorical_groups=one_hot_groups(full.X_train, d_num,
+                                                                         len(full.meta.get("nominal_coverage", {}))))
 
 
 def extra_classes(family, full):
@@ -532,6 +553,8 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
             allowed["numeric_columns"] = numeric_column_count(full, seed)
         if family in NNKNN_VARIANTS:  # opt-in NN-kNN variants: numeric columns / one-hot groups where needed
             allowed.update(variant_data(family, full, seed))
+        if family in PREP_VARIANTS:  # opt-in preprocessing: numeric columns and one-hot groups
+            allowed.update(prep_data(full, seed))
         model, info = fit_candidate(family, params, allowed, seed, epochs, patience)
         val_prediction = prediction(model, family, full.X_val, full.task_type, *extra_classes(family, full))
         metrics = numeric_metrics(val_prediction, full.y_val.numpy(), full.task_type, full.y_scale)
@@ -549,7 +572,8 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
             row["inference_seconds"] = time.perf_counter() - inference_started
             row["inference_queries"] = len(full.y_test)
             row["training_case_count"] = len(full.y_train)
-            row["active_case_count"] = (model.case_count() if family in {"nnknn", *NNKNN_VARIANTS, *ALLCASE_FIX} else
+            row["active_case_count"] = (model.case_count() if family in {"nnknn", *NNKNN_VARIANTS, *ALLCASE_FIX,
+                                                                         *PREP_VARIANTS} else
                                         len(full.y_train) if family in {"knn", "modernnca"} else None)
             row["test_metrics"] = numeric_metrics(pred, full.y_test.numpy(), full.task_type, full.y_scale)
             if full.meta.get("shift") and full.test_groups:  # opt-in covariate-shift split (p4): per-half metrics
@@ -558,6 +582,9 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
             if family in ALLCASE_FIX:  # opt-in: weight signs, collapsed top-1 cases, test NLL (configs/t1/allcase_fix_20261206)
                 from model.t1.allcase_fix import diagnostics
                 row["allcase_fix_diagnostics"] = diagnostics(model, full.X_test, full.y_test)
+            if family in PREP_VARIANTS:  # opt-in: the same diagnostics on the encoded test rows (configs/t1/prep_20261208)
+                from model.t1.prep_variants import diagnostics as prep_diagnostics
+                row["allcase_fix_diagnostics"] = prep_diagnostics(model, full.X_test, full.y_test)
             out.predictions("test", pred, full.y_test)
             out.data(tensorize(dataclasses.asdict(full)))
             out.model(model, family, info)
