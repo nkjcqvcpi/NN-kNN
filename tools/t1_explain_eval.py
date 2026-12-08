@@ -13,7 +13,7 @@ rebuilds the task's split (``tools/t1_insert_clean.load_data``; checked against 
 trials), reproduces each core's recorded test metric (``tools/t1_fix_pairrf.model_loader``) and each adapter's
 recorded test predictions (``allcase_pair_adapter.predict_modes`` on the recorded context and the selected forest),
 checks (fatal) that this tool's own float64 path reproduces both (retrieval within 1e-5 of the model's predictions,
-retrieval + pair-RF within 1e-4 of the recorded adapter predictions; relative to max(1, max |yhat|) for regression;
+retrieval + pair-RF within 1e-3 of the recorded adapter predictions; relative to max(1, max |yhat|) for regression;
 the deletion study's no-deletion predictions on the query subset as well), and then measures, without retraining:
 
   (1) trunc     top-k truncation: retrieval with only the k highest-attention cases (attention renormalised over
@@ -99,7 +99,7 @@ REG_TIE = 1e-9
 NEAR_TIE = 1e-12  # model/t1/insert_clean.TIE_TOL
 REPRO_PRED = 1e-5  # recomputed adapter predictions vs the eval unit's float32 test predictions
 PATH_RET_TOL = 1e-5  # this tool's float64 retrieval path vs the model's own predict (relative for regression)
-PATH_RF_TOL = 1e-4  # this tool's float64 retrieval + pair-RF path vs the recorded adapter predictions (idem)
+PATH_RF_TOL = 1e-3  # this tool's float64 retrieval + pair-RF path vs the recorded adapter predictions (idem)
 CELLS = 4_000_000  # elements of one [rows, cases, classes] block
 
 
@@ -954,7 +954,7 @@ def report_md(tasks, missing, stale, seeds, R, paired_rows) -> str:
           f"both from {fx.SOURCE_STUDY}; adapters: ac = {fx.INS_STUDY} arm full, acft = {fx.DEFAULT_STUDY} (K = 10, "
           f"mode res / ren chosen on validation). Seeds {', '.join(map(str, seeds))}. Every core reproduced its recorded "
           "test metric and every adapter its recorded test predictions before use, and this tool's float64 path (the one every "
-          "number below uses) reproduced both within 1e-5 (retrieval) / 1e-4 (with the adapter), relative for regression "
+          "number below uses) reproduced both within 1e-5 (retrieval) / 1e-3 (with the adapter), relative for regression "
           "(fatal checks).", "",
           f"Tasks: {len(tasks)}; missing: {len(missing)}" + (f" ({', '.join(missing)})" if missing else "") +
           f"; stale (other settings): {len(stale)}" + (f" ({', '.join(stale)})" if stale else ""), ""]

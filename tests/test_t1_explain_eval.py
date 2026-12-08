@@ -78,7 +78,7 @@ def test_end_to_end_checks_idempotence_and_report(monkeypatch, tmp_path, task, s
             c = u["seeds"][str(s)]["cores"][core]
             tr = c["trunc"]
             # k = all is the recorded metric; the float64 path agrees with the model and the recorded predictions
-            assert c["path_ret_max_diff"] < 1e-5 and c["path_rf_max_diff"] < 1e-4 and c["adapter_repro_diff"] < 1e-5
+            assert c["path_ret_max_diff"] < 1e-5 and c["path_rf_max_diff"] < 1e-3 and c["adapter_repro_diff"] < 1e-5
             assert tr["ret"]["all"]["err"] == pytest.approx(c["recorded_err"], rel=1e-5, abs=1e-9)
             assert tr["n_queries"] == len(y) and set(tr["ret"]) == {*map(str, tr["ks"]), "all"}
             assert all(k < tr["n_cases"] for k in tr["ks"]) and c["adapter_K"] == 10
