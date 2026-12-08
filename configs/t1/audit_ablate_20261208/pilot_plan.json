@@ -1,0 +1,60 @@
+{
+ "bias": [
+  "classification__tabarena_363681",
+  "classification__zebra",
+  "regression__car",
+  "regression__body_fat"
+ ],
+ "locality": [
+  "regression__car",
+  "regression__body_fat",
+  "regression__airfoil"
+ ],
+ "sizes": {
+  "classification__balance": 375,
+  "classification__breast_cancer": 341,
+  "classification__digits": 1077,
+  "classification__iris": 90,
+  "classification__tabarena_363614": 449,
+  "classification__tabarena_363623": 2500,
+  "classification__tabarena_363626": 500,
+  "classification__tabarena_363681": 3000,
+  "classification__tabarena_363702": 1595,
+  "classification__tabarena_363704": 2212,
+  "classification__tabarena_363711": 849,
+  "classification__wine": 106,
+  "classification__zebra": 66,
+  "classification__zebra_special": 132,
+  "regression__abalone": 2505,
+  "regression__airfoil": 901,
+  "regression__body_fat": 150,
+  "regression__car": 3977,
+  "regression__diabets": 264,
+  "regression__energy_efficiency": 460,
+  "regression__student_performance": 389,
+  "regression__tabarena_363625": 515,
+  "regression__tabarena_363631": 3000,
+  "regression__tabarena_363675": 669,
+  "regression__tabarena_363686": 3000,
+  "regression__tabarena_363693": 3000,
+  "regression__tabarena_363705": 3000,
+  "regression__wine": 3897,
+  "regression__yacht": 184
+ },
+ "lambdas": {
+  "bias": [
+   0.01,
+   0.1,
+   1.0,
+   10.0,
+   100.0
+  ],
+  "locality": [
+   0.01,
+   0.1,
+   1.0,
+   10.0
+  ]
+ },
+ "rule": "per task type the largest and smallest training N (bias), plus the regression median N (locality); ties by task name; dev seed 20 split"
+}

@@ -1,0 +1,123 @@
+{
+ "status": "exploratory, our choice, not a PI decision",
+ "study": "audit_ablate_pilot_20261208_r760",
+ "rule": "r(lambda) = median over epochs 1-30 of ||grad_reg|| / ||grad_task|| (case-bias group for bias, all parameters for locality); median over the pilot tasks; grid = 3 consecutive decades from the smallest lambda with median r >= 0.01",
+ "generated_by": "tools/t1_audit_ablate.py pilot-summary",
+ "terms": {
+  "bias": {
+   "family": "nnknn_aa_bc",
+   "key": "lambda_case_bias",
+   "ratio_group": "bias",
+   "tasks": [
+    "classification__tabarena_363681",
+    "classification__zebra",
+    "regression__car",
+    "regression__body_fat"
+   ],
+   "lambdas": [
+    0.01,
+    0.1,
+    1.0,
+    10.0,
+    100.0
+   ],
+   "extended": false,
+   "per_task": {
+    "classification__tabarena_363681": {
+     "0.01": 0.0020588262248611433,
+     "0.1": 0.012064586769447576,
+     "1.0": 0.03839814070672559,
+     "10.0": 0.08698160218119563,
+     "100.0": 0.40154352931307835
+    },
+    "classification__zebra": {
+     "0.01": 0.00925314385947267,
+     "0.1": 0.0904420632111213,
+     "1.0": 0.768006539389221,
+     "10.0": 4.00770348712628,
+     "100.0": 8.31087785663836
+    },
+    "regression__car": {
+     "0.01": 0.0012958904877359316,
+     "0.1": 0.01278909788840093,
+     "1.0": 0.04602631416782945,
+     "10.0": 0.17110048361249647,
+     "100.0": 0.47596433607127486
+    },
+    "regression__body_fat": {
+     "0.01": 0.005293106214587449,
+     "0.1": 0.04808057976607563,
+     "1.0": 0.2786292266062961,
+     "10.0": 0.5624979369720984,
+     "100.0": 1.0269459896002529
+    }
+   },
+   "median": {
+    "0.01": 0.003675966219724296,
+    "0.1": 0.03043483882723828,
+    "1.0": 0.16232777038706275,
+    "10.0": 0.36679921029229745,
+    "100.0": 0.7514551628357639
+   },
+   "outcome": "ok",
+   "start": 0.1,
+   "grid": [
+    0.1,
+    1.0,
+    10.0
+   ],
+   "lower_edge": false
+  },
+  "locality": {
+   "family": "nnknn_aa_la",
+   "key": "lambda_expdist",
+   "ratio_group": "all",
+   "tasks": [
+    "regression__car",
+    "regression__body_fat",
+    "regression__airfoil"
+   ],
+   "lambdas": [
+    0.01,
+    0.1,
+    1.0,
+    10.0
+   ],
+   "extended": false,
+   "per_task": {
+    "regression__car": {
+     "0.01": 0.02589893723240142,
+     "0.1": 0.27952839622582915,
+     "1.0": 1.406406603670536,
+     "10.0": 13.137618366124833
+    },
+    "regression__body_fat": {
+     "0.01": 0.04496461746014975,
+     "0.1": 0.3007314516069462,
+     "1.0": 1.1740345293765901,
+     "10.0": 10.392436142706758
+    },
+    "regression__airfoil": {
+     "0.01": 0.010391205011037437,
+     "0.1": 0.05995970143265447,
+     "1.0": 0.5103977392908335,
+     "10.0": 4.387402517501345
+    }
+   },
+   "median": {
+    "0.01": 0.02589893723240142,
+    "0.1": 0.27952839622582915,
+    "1.0": 1.1740345293765901,
+    "10.0": 10.392436142706758
+   },
+   "outcome": "ok",
+   "start": 0.01,
+   "grid": [
+    0.01,
+    0.1,
+    1.0
+   ],
+   "lower_edge": true
+  }
+ }
+}
