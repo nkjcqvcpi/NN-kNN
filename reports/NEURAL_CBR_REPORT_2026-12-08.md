@@ -40,8 +40,9 @@ Terms used throughout:
 - **Small checks.** Main-table ranks with the new columns, duplicate rows, a worked explanation, retain tie rule, k-center, and the October study on fixed-split tasks.
 - **Per-dataset causes.** No declared hypothesis about why NN-kNN wins or loses on a task survives Holm correction.
 - **Explanation evaluation.** The final prediction (retrieval + pair-RF) can be truncated to its top 10 cases at no cost, and removing its named cases changes the prediction more than removing other cases, also against the nearest cases by learned distance.
-- **Preprocessing in front of NN-kNN.** CatBoost-style and TabM-style input encodings do not improve NN-kNN + pair-RF. Two arms are still incomplete.
+- **Preprocessing in front of NN-kNN.** CatBoost-style and TabM-style input encodings give no detectable improvement of NN-kNN + pair-RF. The study is now complete, including the two arms with a re-selected temperature.
 - **Validity checks.** Fold accounting shows that a selection-clean confirmation is impossible on our 29 tasks; tuning budgets are now tabulated; the two pair-RF gain numbers (0.811 and 0.786) are explained.
+- **Per-case ablation.** In retrieval only the learned distance clearly earns its place: a plain soft kNN on raw inputs is much worse (with pair-RF, no detectable difference). Removing the per-case bias, the per-case feature weights, or both makes no detectable difference over all 29 tasks.
 
 # Experiments
 
@@ -347,8 +348,8 @@ weights, is nearly symmetric and violates the triangle inequality on fewer tripl
 
 ## 14. Preprocessing in front of NN-kNN
 
-**Conclusion: no input encoding improves NN-kNN + pair-RF. The fixed arms are complete; the two temperature arms are
-still missing 18 units, so their rows are partial.**
+**Conclusion: no input encoding gives a detectable improvement of NN-kNN + pair-RF. The study is complete (0 missing units), including the two
+temperature arms.**
 
 | arm (numeric / categorical inputs) | tasks | retrieval only vs ac: W/T/L, GMR, Holm p | + pair-RF vs ac + pair-RF | mean rank of arm + pair-RF (own 8-method set) |
 |---|---|---|---|---|
@@ -358,19 +359,48 @@ still missing 18 units, so their rows are partial.**
 | plet: as ple with target-aware bins / one-hot | 28 | 18/2/8, 0.890, 0.054 | 9/0/19, 1.043, 0.751 | 3.98 |
 | cb: standardised / CatBoost-style target statistics | 10 | 6/0/4, 1.051, 1.000 | 4/0/6, 1.038, 1.000 | 3.98 |
 | cbq: quantile / CatBoost-style target statistics | 9 | 3/0/6, 1.090, 1.000 | 1/1/7, 1.118, 0.055 | 4.22 |
-| q_tau: q with temperature re-selected (PARTIAL) | 28 / 25 | 16/2/10, 0.959, 1.000 | 14/2/9, 0.996, 1.000 | 3.75 (26 tasks) |
-| ple_tau: ple with temperature re-selected (PARTIAL) | 27 / 25 | 16/0/11, 0.924, 1.000 | 7/0/18, 1.118, 0.310 | 4.13 (26 tasks) |
+| q_tau: q with temperature re-selected | 28 / 28 | 16/2/10, 0.9593, 1.0000 | 15/2/11, 0.9991, 1.0000 | 3.71 |
+| ple_tau: ple with temperature re-selected | 28 / 28 | 17/0/11, 0.9238, 1.0000 | 8/0/20, 1.1077, 0.1683 | 4.09 |
 
 Rows: input encodings in front of the unchanged all-case core, retrained per arm; ac is the recorded control. Columns:
 tasks where the arm applies (retrieval / + pair-RF), comparisons with the control, and the arm's rank against the
-recorded baselines (CatBoost ranks 2.91 in the control's set).
+recorded baselines (CatBoost ranks 2.91 in the control's set). The two tau rows are copied from the final summary with
+its four decimals; the temperature of these arms was selected on development seeds 20/21, not on the evaluation seeds.
 
-Target-aware piecewise-linear bins help retrieval alone (18/2/8, GMR 0.890, Holm 0.054; on the 18 numeric-only tasks
-13/1/4, GMR 0.842), but the gain disappears once pair-RF is added (9/0/19). The CatBoost-style categorical encodings
-do not help, consistent with point 12. So for the paper the gap to CatBoost is not explained by our input encoding.
-Caveats: the tau arms miss 18 units on 4 regression tasks and must be re-summarised; on one task the cb encoder was
-recorded as identity, and 2 inert cb/cbq units were excluded; no arm may be adopted from these evaluation seeds
-(declared before launch).
+Comparisons by task group that are significant after Holm (Holm within group x pipeline over the 7 arms):
+
+| group | comparison | W/T/L | GMR | p | Holm p |
+|---|---|---|---|---|---|
+| categorical tasks (10) | ple_tau + pair-RF vs ac + pair-RF | 0/0/10 | 1.0744 | 0.0020 | 0.0137 |
+| categorical tasks (9) | cbq + pair-RF vs ac + pair-RF | 1/1/7 | 1.1180 | 0.0078 | 0.0469 |
+
+Both lines are worse than the control. No other group line is significant after Holm, for any arm or pipeline.
+
+Mean ranks of the tau arms against the recorded baselines (each arm in its own 8-method set, 29 tasks, Friedman p 0.0000):
+
+| rank set (arm) | arm's own rank | CatBoost | TabM | RF | ModernNCA |
+|---|---|---|---|---|---|
+| q_tau retrieval only | 4.34 | 2.78 | 3.55 | 3.91 | 3.57 |
+| q_tau + pair-RF | 3.71 | 2.97 | 3.69 | 3.98 | 3.69 |
+| ple_tau retrieval only | 3.93 | 2.83 | 3.64 | 3.93 | 3.66 |
+| ple_tau + pair-RF | 4.09 | 2.84 | 3.64 | 3.90 | 3.60 |
+
+In the joint set of all + pair-RF arms (15 methods) q_tau + pair-RF ranks 6.31 and ple_tau + pair-RF 8.40, against
+6.67 for the control ac + pair-RF and 5.33 for CatBoost.
+
+Target-aware piecewise-linear bins (plet) show a trend towards lower error in retrieval only (18/2/8, GMR 0.890, Holm
+0.054, not significant; on the 18 numeric-only tasks 13/1/4, GMR 0.842, Holm 0.0566), but the trend disappears once
+pair-RF is added (9/0/19). The CatBoost-style categorical encodings
+do not help, consistent with point 12. Re-selecting the temperature does not change this: q_tau + pair-RF ties the
+control (15/2/11, GMR 0.9991), and ple_tau + pair-RF loses on 20 of 28 tasks (GMR 1.1077, Holm 0.1683, not significant
+over all tasks; only the 10 categorical tasks, where it loses on all, are significant, Holm 0.0137). As uncorrected
+reference comparisons, re-selecting the temperature has no detectable effect in retrieval only (q_tau vs q 5/16/7, GMR
+0.9562, p 0.8753; ple_tau vs ple 9/11/8, GMR 1.0079, p 0.6192), while with pair-RF ple_tau is worse than ple (5/11/12,
+GMR 1.0284, p 0.0245; without Zebra p 0.0386; categorical 0/4/6, p 0.0312). So none of the tested encodings gives a
+detectable improvement; this is weak evidence that the gap to CatBoost is not due to our input encoding (the control's
+temperature sits at the grid edge on 13 tasks and PLE has only 2 bins per feature on wide tasks).
+Caveats: on one task the cb encoder was recorded as identity, and 2 inert cb/cbq units were excluded; no arm may be
+adopted from these evaluation seeds (declared before launch); these are tool outputs, not hand-verified.
 
 ## 15. Validity checks
 
@@ -392,6 +422,60 @@ in development, with the recipe frozen first. The budget table answers a reviewe
 epoch difference and F's extra October tuning favour NN-kNN and must be stated. Last week's "GMR 0.786" overstates the
 adapter's own gain; the Holm family for the paper's adapter claim still has to be declared.
 
+## 16. Per-case ablation
+
+**Conclusion: in retrieval only the learned distance earns its place (with pair-RF the plain soft kNN is not detectably different); a benefit of the per-case bias or of the per-case feature weights
+is not detectable over all 29 tasks.**
+
+| arm (each vs the full all-case core ac) | retrieval only: W/T/L, GMR, Holm p | + pair-RF: W/T/L, GMR, Holm p |
+|---|---|---|
+| no per-case bias | 9/3/17, 0.9738, 1.0000 | 17/6/6, 0.9570, 0.1919 |
+| shared feature weights instead of per-case weights | 14/1/14, 1.0100, 1.0000 | 13/1/15, 1.0243, 1.0000 |
+| both removed (learned-metric soft kNN) | 11/0/18, 1.0267, 0.9435 | 12/1/16, 1.0115, 1.0000 |
+| plain soft kNN on raw inputs (nothing learned) | 1/0/28, 1.9982, 0.0000 | 9/1/19, 1.0502, 0.4350 |
+
+Rows: the four ablation arms, each the ac code path with parameters frozen; three arms trained with the control's
+selected settings, the plain soft kNN floor not trained (raw inputs, the control's temperature), on 29 tasks, seeds 50-52, 0 missing units; the control is the recorded ac (retrieval only) and ac + pair-RF,
+never retrained. Columns: the arm against the control. Here the arm is A, so a GMR above 1 means the arm is worse than
+the full model. Holm within each pipeline over the 4 arms.
+
+Comparisons by task group that are significant after Holm (all are retrieval only; no + pair-RF line is):
+
+| group | arm vs ac, retrieval only | W/T/L | GMR | Holm p |
+|---|---|---|---|---|
+| regression (15) | both removed | 2/0/13 | 1.1054 | 0.0079 |
+| regression (15) | plain soft kNN | 0/0/15 | 1.9820 | 0.0002 |
+| classification (14) | plain soft kNN | 1/0/13 | 2.0157 | 0.0161 |
+| legacy (20) | plain soft kNN | 1/0/19 | 2.0021 | 0.0005 |
+| transfer (9) | plain soft kNN | 0/0/9 | 1.9896 | 0.0156 |
+| without Zebra (27) | plain soft kNN | 1/0/26 | 2.0088 | 0.0000 |
+| raw-input tasks (19) | plain soft kNN | 0/0/19 | 1.8503 | 0.0000 |
+
+What the data supports: the learned distance, in retrieval only. Without any learned weight the plain soft kNN is much
+worse in retrieval only (1/0/28, GMR 1.9982, Holm 0.0000), while with pair-RF there is no detectable difference
+(9/1/19, GMR 1.0502, Holm 0.4350). As a reference comparison without correction, in retrieval only the learned-metric
+soft kNN beats the plain soft kNN on 28 of 29 tasks (28/0/1, GMR 0.5138); with pair-RF it is 18/2/9, GMR 0.9631, p 0.2188. What it does not show: a detectable benefit of the per-case bias or of the
+per-case feature weights. Removing either one makes no detectable difference in either pipeline, and removing both
+makes no detectable difference over all 29 tasks; only on the 15 regression tasks, retrieval only, is removing both
+worse (GMR 1.1054, Holm 0.0079), and with pair-RF on top that difference is gone. The no-bias arm
+has the most wins with pair-RF (17/6/6, GMR 0.9570, raw p 0.0480, Holm 0.1919), not significant after Holm. "No detectable difference" with 29
+tasks and 3 seeds is not evidence that the components are useless.
+
+Declared confounds (from the study declaration): every arm reuses the control's selected hyper-parameters (temperature,
+learning rate, number of patterns), tuned for the full model and not re-tuned per arm, which favours the full model;
+on the 10 tasks whose selected model uses a learned MLP embedding, the arms keep that jointly learned MLP, so "both
+removed" there is a soft kNN on a learned embedding, not a weighted kNN on the inputs; the plain soft kNN keeps the
+control's temperature (not tuned) and raw inputs even where the control uses an MLP, so it is a floor, not a baseline.
+A statement that combines the retrieval-only and + pair-RF rows has no joint correction.
+
+Consequence for positioning: the data does not support presenting per-case bias and per-case weights as the source of
+the model's accuracy; the model shows no detectable difference from a soft kNN with a learned metric in this study (on the 10
+MLP tasks that soft kNN keeps a learned MLP). The uncorrected reference comparisons give some signs of an effect
+(e.g. in retrieval only the learned-metric soft kNN is worse than shared weights on all 15 regression tasks, 0/0/15,
+GMR 1.0905, p 0.0001; with pair-RF it is worse than no-bias, 10/2/17, GMR 1.0569, p 0.0382). Separately from the ablation,
+the per-case bias still decides which case is named in explanations (point 13, measured over tasks). How the paper presents this is an open decision for the owner and the
+co-authors (see below); nothing has been decided.
+
 # IJCAI-27 readiness
 
 An area-chair style assessment and a second reviewer were run on 2026-12-08 (read-only).
@@ -407,7 +491,7 @@ An area-chair style assessment and a second reviewer were run on 2026-12-08 (rea
 | rank | gap (assessment, with the second reviewer's additions) | addressed by the overnight work? |
 |---|---|---|
 | 1 | No clean confirmation | Partly: validity checks show it needs fresh tasks; protocol not yet written |
-| 2 | Preprocessing parity of baselines (CatBoost without categorical features, TabM without its embeddings) | Running: native-input CatBoost, TabM, ModernNCA; and the NN-kNN encodings of point 14 |
+| 2 | Preprocessing parity of baselines (CatBoost without categorical features, TabM without its embeddings) | Partly: the NN-kNN encodings of point 14 are complete; native-input CatBoost, TabM, ModernNCA still running (85/86 jobs) |
 | 3 | Parity claimed without a margin; TabPFN significantly better and run on 24 of 29 tasks | No |
 | 4 | Reuse gain partly from Zebra and a failing core | Analysed (points 7, 10); reporting with and without Zebra is zero-cost |
 | 5 | Explanations large on regression; final prediction not explained | Done (point 13) |
@@ -415,21 +499,18 @@ An area-chair style assessment and a second reviewer were run on 2026-12-08 (rea
 | 7 | Related work and positioning, including novelty against the co-authors' IJCAI-25/26 NN-kNN papers and the case-difference literature (the second reviewer's top risk) | No (desk work) |
 | 8 | Paper artefacts (figures, tables) | No |
 | + | Tuning-budget table | Done (point 15) |
-| + | Ablation of per-case bias and per-case weights | Running (per-case ablation, r760) |
+| + | Ablation of per-case bias and per-case weights | Done (point 16); positioning consequence open |
 | + | Scalability beyond 3,000 training rows; TabR baseline | No |
 
 # Running now
 
-Status as of 2026-12-08 05:59 MST (12:59 UTC).
+Status updated 2026-12-08 09:48 MST (16:48 UTC).
 
 | experiment | host | done / total | state |
 |---|---|---|---|
-| Preprocessing, temperature arms (q_tau, ple_tau) | r760 | training 56/56 exit 0; adapter jobs of all arms 480 exit 0 (483 expected) | summary still lists 18 missing tau-arm units; to be re-summarised |
-| Per-case ablation, phase 1 (training of 4 arms x 29 tasks) | r760 | 19/116 | 13 jobs running, 97 not finished |
-| Per-case ablation, phase 2 (pair-RF on each arm) | r760 | 0/348 | waits for phase 1 |
-| Native-input baselines: catboost_native | xps8960 | 27 exit 0 (declaration: 29 tasks; the job list holds 28 plus a smoke test) | 1 running |
-| Native-input baselines: tabm_native | xps8960 | 28/29 | 1 running |
-| Native-input baselines: modernnca_q | xps8960 | 25/28 | 3 running |
+| Preprocessing, temperature arms (q_tau, ple_tau) | r760 | 0 missing units | finished and summarised (point 14) |
+| Per-case ablation (training of 3 arms x 29 tasks, plus the untrained plain soft kNN floor, pair-RF on each arm, summary) | r760 | 0 missing units | finished and summarised (point 16) |
+| Native-input baselines (catboost_native, tabm_native, modernnca_q) | r760 | 85/86 jobs | 1 running: CatBoost native on tabarena_363711 |
 | Explanation evaluation | r760 | 29/29 tasks | finished (one job rerun by hand) |
 
 # Open owner decisions
@@ -441,11 +522,16 @@ Status as of 2026-12-08 05:59 MST (12:59 UTC).
 - **Reuse stage: pair-RF or CB-CDH.** pair-RF is slightly better (rank 3.57 vs 3.79) but is a random forest; CB-CDH is
   case-based; without Zebra neither it (16/3/8, Holm 0.204) nor ungated pair-RF (14/4/9, Holm 0.166) is significantly
   better than retrieval (point 4).
+- **Positioning after the per-case ablation** (owner and co-authors). Removing the per-case bias and per-case weights
+  makes no detectable difference over all 29 tasks, while the learned distance clearly matters in retrieval only (point 16; with pair-RF the plain soft kNN is not detectably different). Open: whether
+  the paper presents the model as a soft kNN with a learned metric and keeps the per-case parts only for explanation,
+  or keeps per-case bias and weights as a design claim, which would need evidence this study does not give
+  (e.g. arms re-tuned on their own).
 - **Venue and framing: IJCAI-27 or ICCBR.** ICCBR is the venue the PI and co-authors named; the novelty risk against
   our own earlier NN-kNN papers is high for an IJCAI main track. The framing (see readiness) also needs PI sign-off.
 - **Push of the 33 unpushed commits** of the neural-cbr branch.
-- **Where xps8960 results should live**: its system disk is 94% full (106 GB free) and the native-baseline units are
-  written there.
+- **Where xps8960 results should live**: its system disk is 94% full (106 GB free) and a second copy of the
+  native-baseline units was written there (the copy used for the summary is on r760).
 - **The other author's uncommitted audit files** (about 38 files in the neural-cbr worktree): when and by whom they
   are committed. We have not touched them.
 - **Syncing Heuzi's newer core** (upstream commit 57d65c6) into our branch.
@@ -456,9 +542,8 @@ Status as of 2026-12-08 05:59 MST (12:59 UTC).
 
 Running now:
 
-- Preprocessing temperature arms: finish the 18 missing units and re-summarise (point 14 then becomes complete).
-- Per-case ablation: phase 1 (19/116), then phase 2 (pair-RF, 348 jobs), then the summary.
-- Native-input CatBoost, TabM and ModernNCA: 5 jobs left on xps8960; then collect the units and build the side-by-side table.
+- Native-input CatBoost, TabM and ModernNCA: 85/86 jobs done on r760, the last one (CatBoost native on tabarena_363711)
+  running; then collect the units and build the side-by-side table.
 
 Planned:
 
