@@ -34,6 +34,10 @@ Opt-in preprocessing families (configs/t1/prep_20261208/DECLARATION.md): ``nnknn
 ``nnknn_cb``, ``nnknn_cbq``, ``nnknn_q_tau`` and ``nnknn_ple_tau`` (model/t1/prep_variants.py: the ``nnknn_ac`` core behind a
 train-fitted input encoder; ``{model_state, info}``, reload with ``prep_variants.from_state``); their evaluation trial rows
 hold ``allcase_fix_diagnostics`` on the encoded test rows.
+Opt-in core ablation families (configs/t1/ablate_20261208/DECLARATION.md): ``nnknn_abl_nob``, ``nnknn_abl_shw``,
+``nnknn_abl_wknn`` and ``nnknn_abl_knn`` (model/t1/ablate_core.py: the ``nnknn_ac`` core with per-case bias / per-case
+weight mixing frozen; ``{model_state, info}``, reload with ``ablate_core.from_state``); their evaluation trial rows hold
+``allcase_fix_diagnostics`` with the arm's ``ablation`` spec and learned-parameter counts.
 A unit complete with the same trial config (see ``trial_config``: data definition and runtime included; the source
 fingerprint is provenance, recorded in the trial row and the unit's session header, not part of the config) is
 read back and never fitted again, one complete with another config raises ConfigMismatchError; a failed trial is
@@ -159,6 +163,9 @@ def prediction(model, family, X, task, num_classes=None):
     if family in PREP_VARIANTS:  # opt-in input preprocessing in front of nnknn_ac (configs/t1/prep_20261208)
         from model.t1.prep_variants import predict
         return predict(model, X)
+    if family in ABLATE_CORE:  # opt-in per-case design ablation of nnknn_ac (configs/t1/ablate_20261208)
+        from model.t1.ablate_core import predict
+        return predict(model, X)
     model.eval()
     parts = []
     with torch.no_grad():
@@ -176,6 +183,7 @@ SKLEARN_COMPARATORS = frozenset({"rf", "linear"})
 NNKNN_VARIANTS = frozenset({"nnknn_emb", "nnknn_ens", "nnknn_samp", "nnknn_ts", "nnknn_plus"})
 ALLCASE_FIX = frozenset({"nnknn_ac", "nnknn_acg", "nnknn_acl", "nnknn_acr", "nnknn_acf", "nnknn_acft"})
 PREP_VARIANTS = frozenset({"nnknn_q", "nnknn_ple", "nnknn_plet", "nnknn_cb", "nnknn_cbq", "nnknn_q_tau", "nnknn_ple_tau"})
+ABLATE_CORE = frozenset({"nnknn_abl_nob", "nnknn_abl_shw", "nnknn_abl_wknn", "nnknn_abl_knn"})
 RF_PARAMETERS = frozenset({"n_estimators", "max_features", "min_samples_leaf", "min_samples_split"})
 
 
@@ -250,6 +258,9 @@ def fit_candidate(family, params, data, seed, epochs, patience, *, run=None):
         return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family in PREP_VARIANTS:  # opt-in: the nnknn_ac candidate behind a train-fitted input encoder
         from model.t1.prep_variants import fit
+        return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
+    if family in ABLATE_CORE:  # opt-in: the nnknn_ac candidate with per-case bias / mixing frozen
+        from model.t1.ablate_core import fit
         return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family == "catboost":
         from catboost import CatBoostClassifier, CatBoostRegressor
@@ -585,6 +596,10 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
             if family in PREP_VARIANTS:  # opt-in: the same diagnostics on the encoded test rows (configs/t1/prep_20261208)
                 from model.t1.prep_variants import diagnostics as prep_diagnostics
                 row["allcase_fix_diagnostics"] = prep_diagnostics(model, full.X_test, full.y_test)
+            if family in ABLATE_CORE:  # opt-in: case count and diagnostics with the arm's counts (configs/t1/ablate_20261208)
+                from model.t1.ablate_core import diagnostics as ablate_diagnostics
+                row["active_case_count"] = model.case_count()
+                row["allcase_fix_diagnostics"] = ablate_diagnostics(model, full.X_test, full.y_test)
             out.predictions("test", pred, full.y_test)
             out.data(tensorize(dataclasses.asdict(full)))
             out.model(model, family, info)
