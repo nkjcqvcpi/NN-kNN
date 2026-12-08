@@ -43,6 +43,7 @@ Terms used throughout:
 - **Preprocessing in front of NN-kNN.** CatBoost-style and TabM-style input encodings give no detectable improvement of NN-kNN + pair-RF. The study is now complete, including the two arms with a re-selected temperature.
 - **Validity checks.** Fold accounting shows that a selection-clean confirmation is impossible on our 29 tasks; tuning budgets are now tabulated; the two pair-RF gain numbers (0.811 and 0.786) are explained.
 - **Per-case ablation.** In retrieval only the learned distance clearly earns its place: a plain soft kNN on raw inputs is much worse (with pair-RF, no detectable difference). Removing the per-case bias, the per-case feature weights, or both makes no detectable difference over all 29 tasks.
+- **Native-input baselines.** CatBoost, TabM and ModernNCA were re-run with their own input handling. Only TabM improves detectably, over all 29 tasks and not without Zebra (Holm 0.1018); NN-kNN + pair-RF drops from rank 3.57 to 5.48 in the declared primary set (sixth of 11; native TabM first at 4.03) and to 3.93 (fourth) in the native-only set, but shows no detectable difference against any of the three native baselines (not evidence of equivalence).
 
 # Experiments
 
@@ -476,6 +477,95 @@ GMR 1.0905, p 0.0001; with pair-RF it is worse than no-bias, 10/2/17, GMR 1.0569
 the per-case bias still decides which case is named in explanations (point 13, measured over tasks). How the paper presents this is an open decision for the owner and the
 co-authors (see below); nothing has been decided.
 
+## 17. Native-input baselines
+
+**Conclusion: with their native inputs only TabM improves detectably (over all 29 tasks; not significant without Zebra,
+Holm 0.1018); CatBoost and ModernNCA show no detectable difference. NN-kNN + pair-RF drops in mean rank from second
+(main table) to sixth of 11 in the declared primary set (5.48; native TabM first at 4.03) and to fourth in the native-only
+set (3.93), but shows no detectable difference against any of the three native baselines (not evidence of equivalence).**
+
+The recorded CatBoost, TabM and ModernNCA received the same standardised + one-hot matrix as NN-kNN (readiness gap 2).
+This study re-ran the three families with their native input handling and changed nothing else (same 29 tasks, splits,
+development seeds 20-21, evaluation seeds 50-52, 32-candidate grids and budget). **CatBoost (native)**: raw numeric
+values with missing values left to CatBoost, every non-numeric column passed as a CatBoost categorical feature
+(`cat_features`, its own ordered target statistics). **TabM (native)**: mean imputation, a quantile-normal transform and
+piecewise-linear embeddings (up to 48 quantile bins) of the numeric columns, categorical columns as integer codes with
+`cat_cardinalities`. **ModernNCA (quantile)**: the quantile-normal transform on the numeric columns, the one-hot block
+unchanged. The summary reports a complete study (no INCOMPLETE STUDY banner; 29 tasks per family, 28 for ModernNCA (quantile) plus the recorded cell on tabarena_363702) and reads the units from r760's run root `/mnt/largedata/NN-KNN/runs/t1`; exit codes of the 86 planned jobs and the generation date were not re-checked against job logs here. The declared primary table, fixed
+before any unit ran, is the rank set with recorded and native families side by side (`both` below).
+
+| scope | native family vs recorded counterpart | tasks | W/T/L | GMR | p | Holm p |
+|---|---|---|---|---|---|---|
+| all | CatBoost (native) vs CatBoost | 29 | 8/11/10 | 1.0151 | 0.5277 | 0.9421 |
+| all | TabM (native) vs TabM | 29 | 19/1/9 | 0.7621 | 0.0115 | 0.0345 |
+| all | ModernNCA (quantile) vs ModernNCA | 29 | 15/2/12 | 0.8550 | 0.4711 | 0.9421 |
+| regression | TabM (native) vs TabM | 15 | 11/0/4 | 0.9303 | 0.0151 | 0.0452 |
+| numeric-only | TabM (native) vs TabM | 18 | 12/1/5 | 0.6505 | 0.0129 | 0.0388 |
+
+Rows: each native family (A) against its recorded counterpart (B); scope all, then every other scope where a line is
+significant after Holm (Holm over the 3 families within each scope, not across scopes, so the scopes are not independent
+confirmations). GMR below 1 means the native family is better. TabM (native) is not significant after Holm in the
+other scopes: legacy 0.1602, transfer 0.1641, classification 0.4559, categorical 1.0000, all without Zebra 0.1018.
+
+| rank set | tasks | NN-kNN + pair-RF | kNN | MLP | CatBoost | TabM | RF | Linear | ModernNCA | CatBoost (native) | TabM (native) | ModernNCA (quantile) | Friedman p |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| main table (recorded baselines) | 29 | 3.57 | 6.60 | 5.47 | 2.97 | 3.71 | 4.09 | 5.86 | 3.74 | - | - | - | 0.0000 |
+| native | 29 | 3.93 | 6.71 | 5.60 | - | - | 4.22 | 5.97 | - | 3.29 | 2.78 | 3.50 | 0.0000 |
+| both (declared primary) | 29 | 5.48 | 9.31 | 8.02 | 4.34 | 5.59 | 6.00 | 8.21 | 5.41 | 4.64 | 4.03 | 4.97 | 0.0000 |
+| main table, without Zebra | 27 | 3.70 | 6.72 | 5.28 | 3.04 | 3.50 | 4.13 | 5.81 | 3.81 | - | - | - | 0.0000 |
+| native, without Zebra | 27 | 4.06 | 6.76 | 5.43 | - | - | 4.17 | 5.89 | - | 3.31 | 2.72 | 3.67 | 0.0000 |
+| both, without Zebra | 27 | 5.67 | 9.41 | 7.80 | 4.37 | 5.30 | 5.96 | 8.11 | 5.48 | 4.69 | 4.00 | 5.22 | 0.0000 |
+
+Rows: rank sets (`R29_F=pairrf`, `R29_F=pairrf_native`, `R29_F=pairrf_both` and their `_no_zebra` versions). "native":
+CatBoost, TabM and ModernNCA replaced by their native families (8 methods); "both": recorded and native side by side
+(11 methods). Columns: mean rank, 1 = best; "-" = not in the set.
+
+| scope | NN-kNN + pair-RF vs | tasks | W/T/L | GMR | p | Holm p |
+|---|---|---|---|---|---|---|
+| all | kNN | 29 | 25/2/2 | 0.5652 | 0.0000 | 0.0001 |
+| all | MLP | 29 | 21/0/8 | 0.7354 | 0.0012 | 0.0070 |
+| all | CatBoost (native) | 29 | 10/1/18 | 0.9182 | 0.1976 | 0.5929 |
+| all | TabM (native) | 29 | 10/0/19 | 1.0421 | 0.2654 | 0.5929 |
+| all | RF | 29 | 19/0/10 | 0.7753 | 0.0724 | 0.2894 |
+| all | Linear | 29 | 20/1/8 | 0.5460 | 0.0013 | 0.0070 |
+| all | ModernNCA (quantile) | 29 | 10/2/17 | 1.0546 | 0.3055 | 0.5929 |
+| classification | CatBoost (native) | 14 | 5/1/8 | 0.8074 | 0.8077 | 1.0000 |
+| classification | TabM (native) | 14 | 6/0/8 | 1.0180 | 0.9749 | 1.0000 |
+| classification | ModernNCA (quantile) | 14 | 4/2/8 | 1.1241 | 0.2787 | 1.0000 |
+| regression | CatBoost (native) | 15 | 5/0/10 | 1.0353 | 0.1354 | 0.2838 |
+| regression | TabM (native) | 15 | 4/0/11 | 1.0650 | 0.0554 | 0.2214 |
+| regression | ModernNCA (quantile) | 15 | 6/0/9 | 0.9936 | 0.5995 | 0.5995 |
+
+Rows: NN-kNN + pair-RF (A) against each method of the native rank set (B); Holm within scope over the 7 methods. GMR
+below 1 means NN-kNN + pair-RF is better.
+
+Native TabM does better than the recorded TabM (this is not a clean test of input handling alone: the recorded
+winners were selected by earlier grid runs, while a native family selects and evaluates in one job, so the difference
+includes re-selection noise; the yardstick is native CatBoost on the 18 numeric-only tasks, where the input recipe is
+nearly unchanged: GMR 1.0001, 3/11/4): over all 29 tasks native TabM beats the recorded TabM on 19 (GMR 0.7621, Holm 0.0345), also on
+the 15 regression tasks (11/0/4, GMR 0.9303, Holm 0.0452) and the 18 numeric-only tasks (12/1/5, GMR 0.6505, Holm
+0.0388). Without Zebra the TabM line is not significant (17/1/9, GMR 0.8954, Holm 0.1018); on zebra the recorded TabM
+errs 0.4242 against 0.0152 for native TabM. Native CatBoost shows no detectable difference from the recorded one, also
+on the 11 categorical tasks where `cat_features` act (5/0/6, GMR 1.0403, Holm 1.0000; only 11 tasks, a small n for a Wilcoxon test). ModernNCA with the quantile
+transform shows no detectable difference (15/2/12, GMR 0.8550, Holm 0.9421). In mean rank NN-kNN + pair-RF moves from
+3.57 (second, behind CatBoost 2.97) in the main table's set to 3.93 in the native set (fourth, behind TabM native 2.78,
+CatBoost native 3.29 and ModernNCA quantile 3.50) and to 5.48 in the declared primary set (sixth of 11; TabM native
+first with 4.03). Pairwise it shows no detectable difference against any of the three native baselines (Holm 0.5929
+each; no classification or regression line below 0.05), is significantly better than kNN, MLP and Linear, and shows no
+detectable difference against RF (Holm 0.2894). The W/T/L is 10/1/18 against native CatBoost and 10/0/19 against native
+TabM although the CatBoost GMR is 0.9182 in favour of NN-kNN, so "no detectable difference" is not parity. For the
+paper: the native TabM gain is significant over all 29 tasks (Holm 0.0345) but not without Zebra (Holm 0.1018), and the
+recorded TabM fails on zebra (0.4242 against 0.0152), so the effect leans on two tiny tasks; whether the main table
+shows native TabM (the declared primary table shows recorded and native side by side) is an open owner/PI decision
+(see below). For CatBoost and ModernNCA native inputs make no detectable difference. NN-kNN + pair-RF loses rank places
+against the native baselines, while its pairwise comparisons with them show no detectable difference.
+
+Caveats: NN-kNN here is the main table's F retrieval + pair-RF (recorded `pairrf_F`), not the ac or acft core of points
+5, 10 and 12-16. On tabarena_363702 (no numeric column) ModernNCA (quantile) reuses the recorded ModernNCA cell and
+ties there. The evaluation seeds are the same 50-52 as in every earlier comparison, so this is not a clean test (point
+15). The native recipes keep our grids and the recorded budget, not the packages' published tuning (e.g. TabM's AdamW,
+batch 256 and tabm-mini are not reproduced). These are tool outputs, not hand-verified.
+
 # IJCAI-27 readiness
 
 An area-chair style assessment and a second reviewer were run on 2026-12-08 (read-only).
@@ -491,7 +581,7 @@ An area-chair style assessment and a second reviewer were run on 2026-12-08 (rea
 | rank | gap (assessment, with the second reviewer's additions) | addressed by the overnight work? |
 |---|---|---|
 | 1 | No clean confirmation | Partly: validity checks show it needs fresh tasks; protocol not yet written |
-| 2 | Preprocessing parity of baselines (CatBoost without categorical features, TabM without its embeddings) | Partly: the NN-kNN encodings of point 14 are complete; native-input CatBoost, TabM, ModernNCA still running (85/86 jobs) |
+| 2 | Preprocessing parity of baselines (CatBoost without categorical features, TabM without its embeddings) | Addressed (exploratory); not a parity claim (points 14, 17): NN-kNN encodings give no detectable improvement; native-input TabM is significantly better than the recorded TabM over all 29 tasks (not without Zebra, Holm 0.1018), native CatBoost and quantile ModernNCA show no detectable difference; NN-kNN + pair-RF has no detectable difference against all three, which is not evidence of equivalence; same evaluation seeds as development, native recipes are not the packages' published tuning |
 | 3 | Parity claimed without a margin; TabPFN significantly better and run on 24 of 29 tasks | No |
 | 4 | Reuse gain partly from Zebra and a failing core | Analysed (points 7, 10); reporting with and without Zebra is zero-cost |
 | 5 | Explanations large on regression; final prediction not explained | Done (point 13) |
@@ -504,13 +594,14 @@ An area-chair style assessment and a second reviewer were run on 2026-12-08 (rea
 
 # Running now
 
-Status updated 2026-12-08 09:48 MST (16:48 UTC).
+Status updated 2026-12-08 09:48 MST (16:48 UTC); the native-input baselines row was updated later on 2026-12-08, after
+its summary was generated. Nothing else is running now besides the audit ablation (see TODO).
 
 | experiment | host | done / total | state |
 |---|---|---|---|
 | Preprocessing, temperature arms (q_tau, ple_tau) | r760 | 0 missing units | finished and summarised (point 14) |
 | Per-case ablation (training of 3 arms x 29 tasks, plus the untrained plain soft kNN floor, pair-RF on each arm, summary) | r760 | 0 missing units | finished and summarised (point 16) |
-| Native-input baselines (catboost_native, tabm_native, modernnca_q) | r760 | 85/86 jobs | 1 running: CatBoost native on tabarena_363711 |
+| Native-input baselines (catboost_native, tabm_native, modernnca_q) | r760 (summary reads its run root) | 86 planned jobs; summary complete (exit codes not re-checked) | finished and summarised (point 17) |
 | Explanation evaluation | r760 | 29/29 tasks | finished (one job rerun by hand) |
 
 # Open owner decisions
@@ -531,7 +622,11 @@ Status updated 2026-12-08 09:48 MST (16:48 UTC).
   our own earlier NN-kNN papers is high for an IJCAI main track. The framing (see readiness) also needs PI sign-off.
 - **Push of the 33 unpushed commits** of the neural-cbr branch.
 - **Where xps8960 results should live**: its system disk is 94% full (106 GB free) and a second copy of the
-  native-baseline units was written there (the copy used for the summary is on r760).
+  native-baseline units is reported to have been written there (not verified here; the summary reads r760's run
+  root `/mnt/largedata/NN-KNN/runs/t1`, which is the copy it uses).
+- **Native TabM in the main table** (owner/PI). Native TabM beats the recorded TabM over all 29 tasks (Holm 0.0345) but
+  not without Zebra (Holm 0.1018; point 17). Open: whether the main table shows native TabM instead of, or next to, the
+  recorded one (the declared primary table shows both side by side). Nothing has been decided.
 - **The other author's uncommitted audit files** (about 38 files in the neural-cbr worktree): when and by whom they
   are committed. We have not touched them.
 - **Syncing Heuzi's newer core** (upstream commit 57d65c6) into our branch.
@@ -540,10 +635,10 @@ Status updated 2026-12-08 09:48 MST (16:48 UTC).
 
 # TODO
 
-Running now:
+Running now: the audit ablation (study `audit_ablate_20261208_r760` on r760, launched 2026-12-08 after this report: every decision of the 2026-12-03 math audit as its own switch, each alone and combined; phase 1 = 162 training jobs running, pair-RF and phase 2 to follow; declaration in `configs/t1/audit_ablate_20261208/DECLARATION.md`; exploratory, our choice, not a PI decision). Its results go into the audit document, not into this report.
 
-- Native-input CatBoost, TabM and ModernNCA: 85/86 jobs done on r760, the last one (CatBoost native on tabarena_363711)
-  running; then collect the units and build the side-by-side table.
+Done this week (moved from running): native-input CatBoost, TabM and ModernNCA, 86 planned jobs, summary complete on r760's run root, side-by-side table
+in point 17.
 
 Planned:
 
