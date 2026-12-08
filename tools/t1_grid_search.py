@@ -38,6 +38,8 @@ Opt-in core ablation families (configs/t1/ablate_20261208/DECLARATION.md): ``nnk
 ``nnknn_abl_wknn`` and ``nnknn_abl_knn`` (model/t1/ablate_core.py: the ``nnknn_ac`` core with per-case bias / per-case
 weight mixing frozen; ``{model_state, info}``, reload with ``ablate_core.from_state``); their evaluation trial rows hold
 ``allcase_fix_diagnostics`` with the arm's ``ablation`` spec and learned-parameter counts.
+Opt-in audit ablation families (configs/t1/audit_ablate_20261208/DECLARATION.md): ``nnknn_aa_*`` (model/t1/audit_ablate.py,
+``{model_state, info}``, reload with ``audit_ablate.from_state``); their evaluation trial rows hold ``allcase_fix_diagnostics``.
 A unit complete with the same trial config (see ``trial_config``: data definition and runtime included; the source
 fingerprint is provenance, recorded in the trial row and the unit's session header, not part of the config) is
 read back and never fitted again, one complete with another config raises ConfigMismatchError; a failed trial is
@@ -79,6 +81,7 @@ from model.common.artifacts import config_id, environment_info, git_state, sourc
 from model.common.core import CoreConfig, build_model, train_retrieval
 from model.common.tracking import open_run, resolve_unit, load_run
 from model.t1 import records
+from model.t1 import audit_ablate  # opt-in nnknn_aa_* families only (configs/t1/audit_ablate_20261208)
 from model.t1.data import make_splits
 
 
@@ -166,6 +169,9 @@ def prediction(model, family, X, task, num_classes=None):
     if family in ABLATE_CORE:  # opt-in per-case design ablation of nnknn_ac (configs/t1/ablate_20261208)
         from model.t1.ablate_core import predict
         return predict(model, X)
+    if family in AUDIT_ABLATE:  # opt-in audit ablation of the all-case core (configs/t1/audit_ablate_20261208)
+        from model.t1.audit_ablate import predict
+        return predict(model, X)
     model.eval()
     parts = []
     with torch.no_grad():
@@ -184,6 +190,7 @@ NNKNN_VARIANTS = frozenset({"nnknn_emb", "nnknn_ens", "nnknn_samp", "nnknn_ts", 
 ALLCASE_FIX = frozenset({"nnknn_ac", "nnknn_acg", "nnknn_acl", "nnknn_acr", "nnknn_acf", "nnknn_acft"})
 PREP_VARIANTS = frozenset({"nnknn_q", "nnknn_ple", "nnknn_plet", "nnknn_cb", "nnknn_cbq", "nnknn_q_tau", "nnknn_ple_tau"})
 ABLATE_CORE = frozenset({"nnknn_abl_nob", "nnknn_abl_shw", "nnknn_abl_wknn", "nnknn_abl_knn"})
+AUDIT_ABLATE = frozenset(audit_ablate.FAMILIES)
 RF_PARAMETERS = frozenset({"n_estimators", "max_features", "min_samples_leaf", "min_samples_split"})
 
 
@@ -262,6 +269,8 @@ def fit_candidate(family, params, data, seed, epochs, patience, *, run=None):
     if family in ABLATE_CORE:  # opt-in: the nnknn_ac candidate with per-case bias / mixing frozen
         from model.t1.ablate_core import fit
         return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
+    if family in AUDIT_ABLATE:  # opt-in: the nnknn_ac candidate with the audit's switches (one change per family)
+        return audit_ablate.fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family == "catboost":
         from catboost import CatBoostClassifier, CatBoostRegressor
         ctor = CatBoostClassifier if data["task"] == "classification" else CatBoostRegressor
@@ -600,6 +609,9 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
                 from model.t1.ablate_core import diagnostics as ablate_diagnostics
                 row["active_case_count"] = model.case_count()
                 row["allcase_fix_diagnostics"] = ablate_diagnostics(model, full.X_test, full.y_test)
+            if family in AUDIT_ABLATE:  # opt-in: case count and the audit diagnostics (configs/t1/audit_ablate_20261208)
+                row["active_case_count"] = model.case_count()
+                row["allcase_fix_diagnostics"] = audit_ablate.diagnostics(model, full.X_test, full.y_test)
             out.predictions("test", pred, full.y_test)
             out.data(tensorize(dataclasses.asdict(full)))
             out.model(model, family, info)
