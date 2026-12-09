@@ -90,7 +90,10 @@ def dump(args: argparse.Namespace) -> None:
 
 def _paired(a, b, metric, lower):
     """a, b: frames with task, seed, metric. Returns summary dict, per-task frame, or None."""
-    m = a.merge(b, on=["task", "seed"], suffixes=("", "_ref"))
+    import numpy as np
+
+    m = a.merge(b, on=["task", "seed"], suffixes=("", "_ref"), validate="one_to_one")
+    m = m[m.seed.isin(SEEDS) & np.isfinite(m[metric]) & np.isfinite(m[metric + "_ref"])]
     good = m.groupby("task").seed.nunique()
     tasks = sorted(good[good == 3].index)
     dropped = sorted((set(a.task) | set(b.task)) - set(tasks))
@@ -198,6 +201,8 @@ def summarize(args: argparse.Namespace) -> None:
     cols = ["method", "budget", "n_tasks", "arm_mean", "arm_std_over_seeds", "ref_mean", "ref_std_over_seeds",
             "mean_diff", "std_diff_over_seeds", "wins", "ties", "losses"]
     for comparison, arms in (("method_vs_random", list(STUDIES)), ("allcase_vs_masked", ["allcase"])):
+        if cmp_df.empty:
+            break
         for arm in arms:
             for metric in METRICS:
                 sub = cmp_df[(cmp_df.comparison == comparison) & (cmp_df.arm == arm) & (cmp_df.metric == metric)]

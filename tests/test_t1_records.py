@@ -173,8 +173,18 @@ def test_recorded_runs_hold_every_part(pair):
 def test_recording_writes_no_per_run_files(pair):
     out = pair["units_out"]
     assert not list(out.glob("runs__*.jsonl"))
-    assert sorted(p.name for p in out.rglob("*") if p.is_file() and not p.name.startswith("source_snapshot")) == \
-        ["data_snapshot_s40.pt"] * 2 + ["data_snapshot_s41.pt"] * 2
+    snapshots = {}
+    for row, unit in records.condition_units(pair["units"]):
+        manifest = records.record(unit, "manifest")
+        task = manifest["task"]
+        output = Path(manifest["run"]["source_snapshot"]).parent
+        path = output / task["data_snapshot"]
+        assert path.name == f"data_snapshot_s{row['seed']}_{task['data_snapshot_sha256']}.pt"
+        snapshots[path] = task["data_snapshot_sha256"]
+    assert len(snapshots) == 4
+    assert {p for p in out.rglob("*") if p.is_file() and not p.name.startswith("source_snapshot")} == set(snapshots)
+    for path, digest in snapshots.items():
+        assert tr.state_digest(torch.load(path, weights_only=True)) == digest
     done = sorted(line for line in pair["printed"].splitlines() if line.startswith("[done]"))
     assert len(done) == 16
 
@@ -627,7 +637,16 @@ def test_another_config_is_refused_before_training(tmp_path, monkeypatch):
     with pytest.raises(tr.ConfigMismatchError, match="before training"):
         runner.check_recorded(cfg["datasets"][0], 0)
     runner.check_recorded(cfg["datasets"][0], 1)  # nothing recorded for that seed yet
+    scans = []
+    scan = tr._scan
+
+    def counted_scan(path):
+        scans.append(path)
+        return scan(path)
+
+    monkeypatch.setattr(tr, "_scan", counted_scan)
     Runner(load_config(path), tmp_path / "out", study="q").check_recorded(cfg["datasets"][0], 0)
+    assert len(scans) == 1
 
 
 def test_t1_run_refuses_unit_paths_that_are_too_long(tmp_path, monkeypatch):

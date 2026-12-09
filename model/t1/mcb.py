@@ -36,9 +36,10 @@ class StabilityTracker:
         cur = {cid: emb[i] for i, cid in enumerate(ids)}
         r = retrieve_chunked(model, self.probes.to(model.cases.device), exclude_identical=False)
         k = min(self.k, r["weights"].shape[1])
-        top = torch.topk(r["weights"], k, dim=1).indices.cpu()
-        id_t = torch.tensor(ids)
-        nbrs = [set(id_t[row].tolist()) for row in top]
+        top = torch.topk(r["weights"], k, dim=1)
+        case_ids = model.case_ids[r["case_indices"]].cpu()
+        nbrs = [set(case_ids[index[weights > 0]].tolist())
+                for index, weights in zip(top.indices.cpu(), top.values.cpu())]
         rec: dict[str, Any] = {"step": step, "n_cases": len(ids)}
         if self._prev_emb is not None:
             common = [c for c in cur if c in self._prev_emb]
@@ -47,7 +48,7 @@ class StabilityTracker:
                 b = torch.stack([self._prev_emb[c] for c in common])
                 rec["representation_drift"] = float((a - b).norm(dim=1).mean())
         if self._prev_nbrs is not None:
-            jac = [len(x & y) / max(len(x | y), 1) for x, y in zip(nbrs, self._prev_nbrs)]
+            jac = [len(x & y) / len(x | y) if x or y else 1.0 for x, y in zip(nbrs, self._prev_nbrs)]
             rec["neighborhood_churn"] = 1.0 - sum(jac) / max(len(jac), 1)
         if kept_case_ids is not None:
             keep = set(int(c) for c in kept_case_ids)

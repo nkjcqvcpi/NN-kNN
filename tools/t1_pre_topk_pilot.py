@@ -107,15 +107,23 @@ def summarize(study, rows, out, config_path):
     unmasked = [r for r in rows if not r["masked"]]
     cap_count = sum(r["best_epoch"] == core["epochs"] for r in unmasked)
     better = sum(s["all_case_mean_error"] < s["masked_mean_error"] for s in summary)
-    lines = ["# Pre-Top-K mask comparison, October 30, 2026", "",
+    splits = study["splits"]
+    train_fraction = 1 - splits["val_frac"] - splits["test_frac"]
+    bias_rule = core.get("bias_init", "knn_mean")
+    bias_parameter = (f"bias_init_percentile={core['bias_init_percentile']}"
+                      if bias_rule == "learned_distance_percentile"
+                      else f"bias_init_k={core['bias_init_k']}" if bias_rule == "knn_mean" else "")
+    lines = ["# Pre-Top-K mask comparison", "",
              f"Exploratory retrieval-only comparison: {dataset_count} datasets, {seed_count} paired seeds "
              f"{study['seeds']}, {len(rows)} fits. "
              "No tuning, reuse adapter, retention, or confirmatory claim.", "",
-             "Only `pre_topk_mask` changes between arms. `top_k=5` sets truncation in the masked arm; "
-             "`bias_init_k=5` independently sets the nearest-neighbor bias initializer in both arms. "
+             f"Only `pre_topk_mask` changes between arms. `top_k={core['top_k']}` sets truncation in the masked arm. "
+             f"Both arms use `bias_init={bias_rule}`" + (f" with `{bias_parameter}`. " if bias_parameter else ". ") +
              "Each pair starts with exactly identical model state and bias (SHA-256 checked).", "",
-             "60% train / 20% validation / 20% test; preprocessing uses train only; training uses identity "
-             f"leave-one-out; raw features, one feature-weight set, softmax tau={core['tau']}, "
+             f"Requested fractions are {train_fraction:.0%} train / {splits['val_frac']:.0%} validation / "
+             f"{splits['test_frac']:.0%} test. Preprocessing uses train only; training uses identity "
+             f"leave-one-out, representation={core['representation']}, "
+             f"{core['glocal_fw_set_num']} feature-weight set(s), {core['case_normalizer']} tau={core['tau']}, "
              f"batch={core['batch_size']}, at most {core['epochs']} epochs, patience={core['patience']}. "
              "Each arm selects its checkpoint by validation loss. Both training and "
              "evaluation use that arm's mask setting. CPU, one torch thread, deterministic algorithms.", "",
@@ -198,8 +206,9 @@ def main():
     rows = []
     for ds in study["datasets"]:
         for seed in study["seeds"]:
-            data = data_for(ds, seed, study["splits"])
+            data = None
             initial = None
+            paired_split = None
             for masked in [True, False]:
                 cfg = CoreConfig(task_type=ds["task_type"], seed=seed, pre_topk_mask=masked, **study["core"])
                 key = records.key(args.study, ds["name"], f"s{seed}", "masked" if masked else "all_cases")
@@ -209,9 +218,19 @@ def main():
                     row = records.unordered(load_run(info.path, arrays=False).record("result"))
                     initial = initial or row["initial_state_sha256"]
                     assert row["initial_state_sha256"] == initial, "Paired initialization mismatch"
+                    split = records.split_digest(row.get("data") or {})
+                    if paired_split is not None and split is not None and split != paired_split:
+                        raise ValueError(f"Paired split mismatch for {ds['name']} seed {seed}")
+                    paired_split = paired_split or split
                     rows.append(row)
                     print(f"{ds['name']} seed={seed} masked={masked} recorded in {key.run_id}", flush=True)
                     continue
+                if data is None:
+                    data = data_for(ds, seed, study["splits"])
+                split = records.split_digest(data.describe())
+                if paired_split is not None and split is not None and split != paired_split:
+                    raise ValueError(f"Paired split mismatch for {ds['name']} seed {seed}")
+                paired_split = paired_split or split
                 model = build_model(data.X_train, data.y_train, cfg, data.num_classes)
                 digest = state_digest(model)
                 if initial is None:

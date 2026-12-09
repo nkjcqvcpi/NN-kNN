@@ -490,3 +490,18 @@ def test_pack_p2_configs_read_every_key():
             assert ("solve_tolerance" in cfg["retention"]) == reg and ("energy_margin" in cfg["retention"]) == (not reg)
         text = f.read_text()
         assert "exploratory, our choice, not a PI decision" in text
+
+
+def test_p2_pairs_only_finite_metrics_from_unique_task_seed_rows():
+    import pandas as pd
+    from tools.t1_handoff1126_p2 import paired_metric
+
+    arm = pd.DataFrame({"task": ["example"] * 3, "seed": ["s30", "s31", "s32"],
+                        "m": [0.5, float("nan"), 0.6],
+                        "n_before": [100] * 3, "target_cases": [20] * 3, "n_cases": [20] * 3})
+    ref = arm.assign(m=[0.7, 0.8, float("inf")])
+    assert paired_metric(arm, ref, "m").seed.tolist() == ["s30"]
+    assert paired_metric(arm.assign(n_cases=21), ref, "m").empty
+    assert paired_metric(arm, ref.assign(n_before=101), "m").empty
+    with pytest.raises(pd.errors.MergeError):
+        paired_metric(pd.concat([arm, arm.iloc[:1]]), ref, "m")

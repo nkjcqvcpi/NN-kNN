@@ -198,7 +198,10 @@ class ReviewerSession:
                 method(*args, **kwargs)
             elif op == "undo":
                 iid = request["intervention_id"]
-                record = next(r for r in self.log.records if r["intervention_id"] == iid)
+                record = next((r for r in self.log.records if r["intervention_id"] == iid), None)
+                if record is None:
+                    raise ValueError("Unknown intervention ID")
+                cid = record["case_id"]
                 self.log.undo_parameter_edit(self.model, iid, **kwargs)
                 if record["operation"] == "relabel":
                     self.targets[record["case_id"]] = record["before"]
@@ -217,17 +220,21 @@ class ReviewerSession:
             effect_after = after.clone()
             if op == "force":
                 effect_after[qid] = self.controlled_result["prediction"]
-            affected = torch.tensor([cid in q["case_ids"] for q in saved[7]["queries"]]) if cid is not None else torch.ones(len(before), dtype=torch.bool)
+                affected = torch.arange(len(before)) == qid
+            elif cid is not None:
+                affected = torch.tensor([cid in q["case_ids"] for q in saved[7]["queries"]])
+            else:
+                affected = torch.ones(len(before), dtype=torch.bool)
             action = {"version": self.version, "operation": op, "case_id": cid, **kwargs,
                 "expected_effect": request["expected_effect"], "confidence": confidence,
                 "target_query_id": qid, "predeclared_target_event": prior_event,
                 "elapsed_seconds": time.monotonic() - self.started,
-                "flips": flip_matrix(before, after, self.query_targets),
+                "flips": flip_matrix(before, effect_after, self.query_targets),
                 "target_decision_before": int(before[qid]), "target_decision_after": int(effect_after[qid]),
                 "target_was_correct": bool(before[qid] == self.query_targets[qid]),
                 "target_is_correct": bool(effect_after[qid] == self.query_targets[qid]),
-                "targeted_flips": flip_matrix(before[affected], after[affected], self.query_targets[affected]),
-                "collateral_flips": flip_matrix(before[~affected], after[~affected], self.query_targets[~affected])}
+                "targeted_flips": flip_matrix(before[affected], effect_after[affected], self.query_targets[affected]),
+                "collateral_flips": flip_matrix(before[~affected], effect_after[~affected], self.query_targets[~affected])}
             self.actions.append(action)
             self.snapshot["interventions"] = copy.deepcopy(self.log.records)
             self._save("M2" if op == "retrain" else "M1")

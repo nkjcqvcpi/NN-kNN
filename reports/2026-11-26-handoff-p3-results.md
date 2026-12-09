@@ -68,7 +68,7 @@ The regression mean comes almost entirely from body_fat, where Δ is +0.83 and s
 
 ### (e) omit_nominal_channel (synthetic_nominal only)
 
-All six conditions lose 0.29–0.43 accuracy. For example, nominal_residual_scores_combined scores 0.333±0.069 against 0.759±0.039. Retrieval-only accuracy is 0.370, so without Δu_q the adapters are at or below plain retrieval.
+All six conditions lose 0.29–0.43 accuracy. For example, nominal_residual_scores_combined scores 0.333±0.069 against 0.759±0.039. Retrieval-only accuracy is 0.370. Five of the six adapters without Δu_q score below it. The logit-residual diff-only arm scores 0.374.
 
 ### What these numbers show and do not show
 
@@ -76,8 +76,8 @@ All six conditions lose 0.29–0.43 accuracy. For example, nominal_residual_scor
 - On these tasks, the percentile initialiser changes the pre-top-K all-case outcome by at most about 1e-3.
 - In sync it shifts NLL more than accuracy, and pct50 reduces NLL on 8–9 of 10 tasks under the rr conditions. In regression the effect is mixed.
 - pvdist is close to neutral.
-- per_case_2022 is about equal to or slightly better than the aggregate adapter on the classification and regression tasks, apart from body_fat. It is far worse on synthetic_nominal.
-- On synthetic_nominal, removing Δu_q wipes out all of the adapter's gain over retrieval-only (0.370), and most conditions end up below it.
+- Per-case 2022 improves mean classification accuracy by 0.004. On regression, mean RMSE increases by 0.068–0.072 across all 11 tasks and decreases by 0.004–0.008 when body_fat is omitted. Accuracy drops sharply on synthetic_nominal.
+- On synthetic_nominal, removing Δu_q leaves a maximum gain of 0.004 over retrieval-only accuracy (0.370). Five of six adapters score below retrieval-only.
 
 **They do not show:**
 - Significance. With 3 seeds, b/t/w is a consistency count, not a test.

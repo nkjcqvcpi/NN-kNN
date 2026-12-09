@@ -245,3 +245,47 @@ def test_retrieval_trace_contains_actual_final_adapter_decision():
     assert rows[0]["pre_adaptation_prediction"] == 0
     assert rows[0]["final_prediction"] == 1
     assert sum(rows[0]["activations"]) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("capacity", [False, True, 0, -1, 0.0, -0.5, 2.5, "2", float("nan")])
+def test_runner_rejects_invalid_retention_capacity(capacity):
+    from tools.t1_run import resolve_K
+
+    with pytest.raises(ValueError, match="K must be a positive integer"):
+        resolve_K(capacity, 90)
+    assert resolve_K(0.5, 90) == 45
+    assert resolve_K(1.0, 90) == 90
+    assert resolve_K(1, 90) == 1
+
+
+@pytest.mark.parametrize("policy", ["full_memory", "removal_influence"])
+def test_maintenance_rejects_noninteger_capacity_before_selection(policy):
+    model, _, _ = toy()
+    with pytest.raises(ValueError, match="Capacity K must be a positive integer"):
+        run_maintenance(model, CaseStatisticsStore(), CaseArchive(), 1.5,
+                        RetentionConfig(policy=policy, min_per_cohort=1, allowed_loss_increase=0.3),
+                        SCFG, step=0, run_id="test")
+    assert model.case_count() == 4
+
+
+@pytest.mark.parametrize("policy,boundary,expected", [
+    ("random", 0.0, 0), ("provenance_only", 0.0, 0),
+    ("bias_normalized", 0.0, 0), ("kcenter", 0.0, 1),
+    ("random", 0.25, 1),
+])
+def test_maintenance_computes_distances_only_for_consumers(monkeypatch, policy, boundary, expected):
+    from model.t1 import maintenance
+
+    distance = maintenance.case_case_distance
+    calls = []
+
+    def counted(model):
+        calls.append(model.case_count())
+        return distance(model)
+
+    monkeypatch.setattr(maintenance, "case_case_distance", counted)
+    model, _, _ = toy()
+    cfg = RetentionConfig(policy=policy, min_per_cohort=1, boundary_protect_fraction=boundary)
+    result = run_maintenance(model, CaseStatisticsStore(), CaseArchive(), 2, cfg, SCFG, step=0, run_id="test")
+    assert len(calls) == expected
+    assert len(result["kept_case_ids"]) == 2

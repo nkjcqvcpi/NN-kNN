@@ -18,7 +18,7 @@ Comparisons (each p3 condition against the recorded reference of the same datase
   nodu      no_du__<cond>                              vs plan_full <cond> (with Delta_u_q)
 Per (dataset, comparison) cell: d_s = condition - reference per seed; "better" when the mean of d favours the condition
 and at least 2 of 3 seeds favour it, "worse" symmetrically, "identical" when all d_s are 0, otherwise "tie".
-With 3 seeds this is a consistency count, not a significance test. Exploratory runs, our own choices.
+Only cells with all three finite seed pairs enter the tables. This is a consistency count, not a significance test. Exploratory runs, our own choices.
 """
 
 from __future__ import annotations
@@ -136,8 +136,11 @@ def analyze(dumps: list[Path], out: Path) -> None:
             k = (r["study"], "", w["dataset"], cond, w["seed"])
         else:
             k = (r["study"], r["parts"][1], w["dataset"], w["condition"], w["seed"])
+        host = r.get("host")
+        if k in rows and (rows[k], hosts[k]) != (w, host):
+            raise ValueError(f"conflicting records for {k}")
         rows[k] = w
-        hosts[k] = r.get("host")
+        hosts[k] = host
 
     comparisons = []  # (comparison, cond key prefix, ref key prefix, metric list)
     for p in (10, 25, 50):
@@ -200,15 +203,17 @@ def analyze(dumps: list[Path], out: Path) -> None:
                     a, b = rows.get(ck[:2] + (ds, ck[2], s)), rows.get(rk[:2] + (ds, rk[2], s))
                     if a is None or b is None or a.get(m) is None or b.get(m) is None:
                         continue
+                    av, bv = float(a[m]), float(b[m])
+                    if not (math.isfinite(av) and math.isfinite(bv)):
+                        continue
                     ha, hb = hosts[ck[:2] + (ds, ck[2], s)], hosts[rk[:2] + (ds, rk[2], s)]
                     if ha != hb:
                         problems.append(f"{name} {ds} s{s}: condition host {ha} != reference host {hb}")
-                    cv.append(float(a[m]))
-                    rv.append(float(b[m]))
+                    cv.append(av)
+                    rv.append(bv)
                     sd_used.append(s)
                 if len(cv) != len(seeds):
                     problems.append(f"{name} {ds} {m}: only seeds {sd_used} paired")
-                if not cv:
                     continue
                 d = [x - y for x, y in zip(cv, rv)]
                 v = verdict(d, lower_better(m))
@@ -222,6 +227,8 @@ def analyze(dumps: list[Path], out: Path) -> None:
                                  "cond_mean": cm, "cond_sd": cs, "ref_mean": rm, "ref_sd": rs,
                                  "diff_mean": dm, "diff_sd": dsd, "diffs": d, "verdict": v,
                                  "host": hosts[ck[:2] + (ds, ck[2], sd_used[0])]})
+            if not allc:
+                continue
             overall.append({"comparison": name, "metric": m, "lower_is_better": lower_better(m), "tasks": len(allc),
                             "cond_mean_over_tasks": sum(allc) / len(allc), "ref_mean_over_tasks": sum(allr) / len(allr),
                             "mean_diff_over_tasks": (sum(allc) - sum(allr)) / len(allc),

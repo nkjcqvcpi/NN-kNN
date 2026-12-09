@@ -362,7 +362,7 @@ TabPFN (seeds 50-52, 24 of 29 tasks): TabPFN error 0.066 ± 0.002 (classificatio
 | method | cls diff vs TabPFN, TabPFN W/T/L | reg diff vs TabPFN, TabPFN W/T/L |
 |---|---|---|
 | masked F | +0.027, 11/1/1 | +0.042, 11/0/0 |
-| all-case F | +0.053, 11/0/2 | +0.035 (10 tasks), 10/0/0 |
+| all-case F | +0.053, 11/0/2 | +0.032 (11 tasks), 11/0/0 |
 | CatBoost | +0.007, 8/2/3 | +0.028, 8/0/3 |
 | TabM | +0.068, 10/1/2 | +0.036, 10/0/1 |
 | MLP | +0.081, 12/0/1 | +0.055, 11/0/0 |

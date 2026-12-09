@@ -463,3 +463,25 @@ def test_reuse_conditions_reach_reuse_config(name, modes):
     assert len(set(labels)) == len(labels)
     if name == "percase_reuse_regression.yaml":
         assert labels == ["per_case_2022_regression_diff_only", "per_case_2022_regression_combined"]
+
+
+def test_p3_summary_excludes_incomplete_metric_cells(tmp_path):
+    import csv
+    import json
+    from tools.t1_handoff1126_p3 import analyze
+
+    entries = []
+    for name in ("complete", "partial"):
+        for study in ("handoff_pct10_r760", "pretopk_expanded_r760"):
+            for seed in (70, 71, 72):
+                if name == "partial" and study == "handoff_pct10_r760" and seed == 72:
+                    continue
+                entries.append(dict(study=study, parts=[study, name], status="complete", kind="pilot",
+                                    row=dict(dataset=name, seed=seed, masked=False, test_error=0.1)))
+    source = tmp_path / "p3.jsonl"
+    source.write_text("".join(json.dumps(row) + "\n" for row in entries))
+    out = tmp_path / "out"
+    analyze([source], out)
+    with (out / "per_task.csv").open() as handle:
+        assert [row["dataset"] for row in csv.DictReader(handle)] == ["complete"]
+    assert "partial test_error: only seeds [70, 71] paired" in (out / "problems.txt").read_text()

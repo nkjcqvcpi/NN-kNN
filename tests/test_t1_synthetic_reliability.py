@@ -60,7 +60,7 @@ def test_invalid_factors_fail_before_generation(kwargs):
 
 def test_runner_routes_parameters_and_saves_safe_snapshot(tmp_path, monkeypatch):
     from tools.t1_run import load_config, REPO
-    from t1_units import study_runner
+    from t1_units import study_runner, units
     cfg = load_config(REPO / "configs/t1/alignment_revision_matched.yaml")
     runner = study_runner(cfg, tmp_path, monkeypatch)
     ds = dict(name="synthetic_zero", task_type="classification", synthetic=dict(
@@ -71,7 +71,9 @@ def test_runner_routes_parameters_and_saves_safe_snapshot(tmp_path, monkeypatch)
     runner.finish(ds=ds, seed=3, cond_label="snapshot", cond={}, data=data, model=model,
         store=None, archive=None, metrics={}, history=[], events=[], components={}, budgets={},
         maintenance={}, model_desc={"core": cc.__dict__})
-    snapshot = torch.load(runner.out / ds["name"] / "data_snapshot_s3.pt", weights_only=True)
+    unit, = units(tmp_path / "runs")
+    manifest = unit.json("run_manifest.json")
+    snapshot = torch.load(runner.out / manifest["task"]["data_snapshot"], weights_only=True)
     assert len(snapshot["y_train"]) == 360
     assert snapshot["meta"]["synthetic_parameters"]["corruption_rate"] == 0
     assert not snapshot["case_truth"]["corrupted"].any()

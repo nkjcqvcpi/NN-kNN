@@ -173,3 +173,71 @@ def test_declared_mask_and_penalty_reach_the_model_and_the_calibration():
     default, _ = calibrate_free_radius(model, s_task=0.5, snapshot_step=0, method="trained_bias_region")
     zero, _ = calibrate_free_radius(model, s_task=0.5, snapshot_step=0, method="zero")
     assert zero.tau_task == 0.0 and default.tau_task > 0.0
+
+
+def test_p1_summary_test_counts_are_scoped_and_checked():
+    from tools.t1_handoff1126_p1_summary import compare, record_test_count
+
+    task = "classification__example"
+    counts = {}
+    errors = {}
+    for scope, count in (("plan:retention", 10), ("plan:synchronization", 100)):
+        for seed in (30, 31):
+            record_test_count(counts, scope, task, seed, count)
+        errors[scope, task, "allcase"] = {30: 0.0, 31: 0.0}
+        errors[scope, task, "masked"] = {30: 0.1, 31: 0.1}
+        _, summary, _ = compare(errors, counts, scope, "allcase", "masked", (30, 31))
+        smoothing = 0.5 / count
+        assert summary["gmr"] == pytest.approx(smoothing / (0.1 + smoothing))
+
+    with pytest.raises(ValueError, match="test counts disagree"):
+        record_test_count(counts, "plan:retention", task, 30, 20)
+
+
+def test_p1_summary_rejects_equal_size_different_test_splits(tmp_path):
+    from tools.t1_handoff1126_p1_summary import load
+
+    base = {
+        "study": "handoff_allcaseF_r760", "kind": "row", "status": "complete",
+        "rel": "example", "host": "r760",
+        "row": {"task_type": "classification", "dataset_name": "example",
+                "seed": 50, "condition": "F", "test_accuracy_post": 0.8, "test_n": 10},
+    }
+    masked = dict(base, experiment="maskedF_20261126", test_indices_sha256="masked")
+    allcase = dict(base, experiment="allcaseF_20261126", test_indices_sha256="allcase")
+    dump = tmp_path / "p1.jsonl"
+    dump.write_text(json.dumps(masked) + "\n" + json.dumps(allcase) + "\n")
+    with pytest.raises(ValueError, match="test indices disagree"):
+        load(dump)
+
+
+def test_p1_summary_checks_baseline_split_digest(tmp_path):
+    from tools.t1_handoff1126_p1_dump import split_digest
+    from tools.t1_handoff1126_p1_summary import load
+    from tools.t1_grid_search import compact_row
+
+    dataset = {"split_indices": {"test": [0, 1], "train": [2, 3]}, "n_test": 2}
+    compact = compact_row({"dataset": dataset})["dataset"]
+    assert split_digest(dataset) == split_digest(compact)
+    base = {"study": "handoff_allcaseF_r760", "status": "complete", "host": "r760"}
+    row = dict(base, experiment="maskedF_20261126", kind="row", rel="masked",
+               split_indices_sha256=split_digest(dataset),
+               row={"task_type": "classification", "dataset_name": "example",
+                    "seed": 50, "condition": "F", "test_accuracy_post": 0.5, "test_n": 2})
+    trial = dict(base, experiment="classification__example", kind="trial",
+                 rel="handoff_allcaseF_r760/classification__example/knn/evaluation/candidate/s50",
+                 split_indices_sha256=split_digest(compact), n_test=2,
+                 trial={"seed": 50}, test_metrics={"accuracy": 0.5})
+    dump = tmp_path / "p1.jsonl"
+
+    def write_dump():
+        dump.write_text(json.dumps(row) + "\n" + json.dumps(trial) + "\n")
+
+    write_dump()
+    load(dump)
+    trial["split_indices_sha256"] = split_digest(
+        {"split_indices": {"test": [0, 1], "train": [2, 4]}}
+    )
+    write_dump()
+    with pytest.raises(ValueError, match="F data splits disagree"):
+        load(dump)

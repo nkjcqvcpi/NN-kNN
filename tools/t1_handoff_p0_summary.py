@@ -149,6 +149,8 @@ def comparisons():
         m = {f"rr_{k}_matched_K0.75": "alternating_rr_matched_K0.75"
              for k in ("s_task0.25", "s_task1.0", "median_radius", "shrunk_bias_radius", "clipped_bias_radius",
                        "cohortnorm_bias_radius", "tstar0_no_pretrain")}
+        if t == "regression":
+            del m["rr_cohortnorm_bias_radius_matched_K0.75"]  # classification-only arm
         m.update({f"rr_zero_radius_{k}_matched_K0.75": "rr_zero_radius_matched_K0.75" for k in ("s_task0.25", "s_task1.0")})
         out.append((f"sync_sens {t[:3]}", ("handoff_syncsens_r760", f"sync_sens__{t}"),
                     ("plan_full_r760", f"synchronization__{t}"), m, metrics))
@@ -211,10 +213,7 @@ def analyze(args):
                 counts = {"better": 0, "tie": 0, "worse": 0, "identical": 0}
                 cand_means, ref_means, diffs_all, n_ds = [], [], [], 0
                 for ds in dss:
-                    seeds = sorted({r["seed"] for r in rows if r["study"] == cs and r["experiment"] == ce
-                                    and r["dataset"] == ds and r["condition"] == cond})
-                    if not seeds:
-                        continue
+                    seeds = (70, 71, 72) if cs.startswith("handoff_bik") else (30, 31, 32)
                     pairs = []
                     for s in seeds:
                         a, b = idx.get((cs, ce, ds, cond, s)), idx.get((rs, re_, ds, rcond, s))
@@ -224,8 +223,12 @@ def analyze(args):
                         if a.get("_status") != "complete" or b.get("_status") != "complete":
                             missing.append(f"{name},{ds},{cond},{s},{m},incomplete")
                             continue
-                        pairs.append((float(a[m]), float(b[m])))
-                    if not pairs:
+                        x, y = float(a[m]), float(b[m])
+                        if not (math.isfinite(x) and math.isfinite(y)):
+                            missing.append(f"{name},{ds},{cond},{s},{m},nonfinite")
+                            continue
+                        pairs.append((x, y))
+                    if len(pairs) != len(seeds):
                         continue
                     ca, rb = [p[0] for p in pairs], [p[1] for p in pairs]
                     d = [x - y for x, y in pairs]

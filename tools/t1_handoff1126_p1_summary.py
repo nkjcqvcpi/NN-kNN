@@ -9,7 +9,7 @@ baselines use their trial's ``test_metrics`` (accuracy, rmse_standardized). Lowe
 Per comparison (condition A against reference B, paired by task and seed): per task the 3-seed mean and sd of each
 side, the mean paired difference d = e_A - e_B, and win / tie / loss of A by the sign of d (tie: |d| < 1e-9); over
 tasks the counts and the geometric mean ratio GMR = exp(mean_task mean_seed log((e_A + eps) / (e_B + eps))), eps =
-0.5 / n_test for classification, 0 for regression (as in the confirm report). Only tasks where both sides have all three
+0.5 / n_test for classification (1e-3 when any paired seed lacks a test count), 0 for regression. Only tasks where both sides have all three
 seeds are paired; the others are listed as incomplete. Exploratory: no test, no interval, no decision.
 """
 from __future__ import annotations
@@ -51,10 +51,30 @@ def task_key(r: dict) -> str:
     return f"{r['task_type']}__{name}"
 
 
+def record_test_count(counts, scope, task, seed, count):
+    if count is None:
+        return
+    count = int(count)
+    key = (scope, task, seed)
+    if count <= 0:
+        raise ValueError(f"invalid test count for {key}: {count}")
+    previous = counts.setdefault(key, count)
+    if previous != count:
+        raise ValueError(f"test counts disagree for {key}: {previous} vs {count}")
+
+
 def load(dump: Path):
     lines = [json.loads(x) for x in dump.open()]
     err = defaultdict(dict)  # (scope, task, method) -> seed -> error
     ntest = {}
+    test_splits = {}
+    f_splits = {}
+
+    def check_f_split(task, seed, digest):
+        if digest is not None and f_splits.setdefault((task, seed), digest) != digest:
+            raise ValueError(f"F data splits disagree for {task} s{seed}")
+
+
     hosts = defaultdict(set)
     units = []
     for x in lines:
@@ -77,8 +97,14 @@ def load(dump: Path):
             err[scope, t, method][s] = e
             if scope == "F" and t in REUSE_IS_F and method.endswith(":reuse"):  # its declared F is the reuse arm
                 err[scope, t, method.replace(":reuse", ":F")][s] = e
-            if r.get("test_n"):
-                ntest[t, s] = int(r["test_n"])
+            record_test_count(ntest, scope, t, s, r.get("test_n"))
+            if scope == "F":
+                check_f_split(t, s, x.get("split_indices_sha256"))
+            digest = x.get("test_indices_sha256")
+            if digest is not None:
+                split_key = (scope, t, s)
+                if test_splits.setdefault(split_key, digest) != digest:
+                    raise ValueError(f"test indices disagree for {split_key}")
             hosts[scope, t, method.split(":")[0]].add(x["host"])
         elif x["kind"] == "trial":
             parts = x["rel"].split("/")  # study/task/family/evaluation/cid/sN
@@ -91,8 +117,8 @@ def load(dump: Path):
                 raise SystemExit(f"baseline trials disagree: {t} {fam} s{s}")
             err["F", t, f"baseline:{fam}"][s] = e
             hosts["F", t, "baseline"].add(x["host"])
-            if x.get("n_test"):
-                ntest.setdefault((t, s), int(x["n_test"]))
+            record_test_count(ntest, "F", t, s, x.get("n_test"))
+            check_f_split(t, s, x.get("split_indices_sha256"))
     return err, ntest, hosts, pd.DataFrame(units)
 
 
@@ -106,8 +132,8 @@ def compare(err, ntest, scope: str, a: str, b: str, seeds, tasks=None):
             continue
         xa, xb = np.array([ea[s] for s in seeds]), np.array([eb[s] for s in seeds])
         d = xa - xb
-        eps = np.array([0.5 / ntest[t, s] if t.startswith("classification__") and (t, s) in ntest else 0.0 for s in seeds])
-        if t.startswith("classification__") and not all((t, s) in ntest for s in seeds):
+        eps = np.array([0.5 / ntest[scope, t, s] if t.startswith("classification__") and (scope, t, s) in ntest else 0.0 for s in seeds])
+        if t.startswith("classification__") and not all((scope, t, s) in ntest for s in seeds):
             eps[:] = 1e-3
         with np.errstate(divide="ignore", invalid="ignore"):
             lr = float(np.mean(np.log((xa + eps) / (xb + eps))))

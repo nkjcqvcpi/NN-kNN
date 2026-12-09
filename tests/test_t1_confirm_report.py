@@ -659,3 +659,16 @@ def test_baselines_are_read_only_from_recorded_trial_units(tmp_path, monkeypatch
     (grid / "study.json").write_text(json.dumps({"study": "nostudy"}))
     with pytest.raises(SystemExit, match="not readable as a complete unit"):
         load_baselines(Evidence(), [grid], [task], ["catboost"])
+
+
+def test_paired_evidence_rejects_different_recorded_splits():
+    from model.t1.records import split_digest
+    from tools.t1_confirm_report import Evidence
+
+    evidence = Evidence()
+    left = {"split_indices": {"train": [0, 1], "test": [2, 3]}}
+    evidence.check_split("example", 50, left)
+    evidence.check_split("example", 50, {"split_indices_sha256": split_digest(left)})
+    evidence.check_split("example", 50, {})
+    with pytest.raises(SystemExit, match="recorded data splits disagree"):
+        evidence.check_split("example", 50, {"split_indices": {"train": [0, 2], "test": [1, 3]}})

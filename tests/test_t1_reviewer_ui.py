@@ -61,7 +61,8 @@ def test_revision_is_no_gradient_and_undo_restores_target_and_parameters(session
         for key, value in state.items():
             assert torch.equal(value, session.optimizer.state_dict()["state"][idx][key])
     assert result["actions"][-1]["predeclared_target_event"]["retrieval_event_id"] == "ui-v0-q4"
-    session.act(request(session, "undo", intervention_id=session.log.records[-1]["intervention_id"]))
+    session.act(request(session, "undo", case_id=5, intervention_id=session.log.records[-1]["intervention_id"]))
+    assert session.actions[-1]["case_id"] == 4
     assert torch.equal(session.targets, session.m0_targets)
     assert all(torch.equal(v, session.model.state_dict()[k]) for k,v in original.items())
     assert len(session.actions) == 2
@@ -143,3 +144,22 @@ def test_loopback_http_requires_session_token_origin_and_valid_payload(session):
                 assert error.value.code == 403
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=5)
+
+
+def test_force_flip_is_recorded_only_on_the_controlled_query(session):
+    from model.t1.revise import flip_matrix
+
+    before = torch.tensor([q["prediction"] for q in session.snapshot["queries"]])
+    qid = 4
+    opposite = 1 - int(before[qid])
+    case_id = session.targets.tolist().index(opposite)
+    session.act(request(session, "force", query_id=qid, case_ids=[case_id], activation_floor=0.99))
+    assert session.controlled_result["prediction"] == opposite
+    assert [q["prediction"] for q in session.snapshot["queries"]] == before.tolist()
+    expected = before.clone()
+    expected[qid] = opposite
+    action = session.actions[-1]
+    target = torch.arange(len(before)) == qid
+    assert action["flips"] == flip_matrix(before, expected, session.query_targets)
+    assert action["targeted_flips"] == flip_matrix(before[target], expected[target], session.query_targets[target])
+    assert action["collateral_flips"] == flip_matrix(before[~target], before[~target], session.query_targets[~target])

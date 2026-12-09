@@ -51,7 +51,7 @@ Under clip_normalize, accuracy and NLL_T are identical in 10/10 tasks: training 
 - **Sync.** All six schedule × momentum cells are mixed in cls accuracy, from −0.014 to +0.015. In regression, 0.999 alternating_rr is +0.020 RMSE (3/1/7). Every other sync cell is |Δ| ≤ 0.007 with mixed counts.
 
 ### Rare-cohort protection (rare10)
-- **Synthetic (7 sets × 4 policies × 3 K).** 0 protected cases, and every metric is identical to synret in 252/252 pairs (accuracy, kept_fraction_rare, kept_fraction_corrupted). This confirms the declared no-op.
+- **Synthetic (7 sets × 4 policies × 3 K).** No cases were protected. Accuracy and kept_fraction_corrupted match synret in all 252 pairs. Kept_fraction_rare matches in the 216 pairs with rare training cases. It is undefined in the 36 synthetic_uncovered_rare pairs, whose generator puts no rare cases in training.
 - **Anneal (tabarena_363614).** 4.33 cases protected per unit, out of 4-5. Across the 12 policy × K cells, accuracy Δ is between −0.003 and +0.003. Five cells are identical in all seeds and the other seven are ties (corrected in the evening refresh; the morning text said six identical). This is one task, so it gives no direction.
 
 ### bias_init_k (reference k = 5, seeds 70-72, 12 tasks; test_error mixes 1−accuracy and RMSE)

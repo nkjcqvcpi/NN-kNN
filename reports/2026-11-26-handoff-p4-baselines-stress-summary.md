@@ -18,7 +18,7 @@
 | shifted kNN/MLP/CatBoost, 20 tasks × s30-32 | 180/180 | 0 |
 | shiftF (cores + retrieval_only + reuse + F) | 237/237 | 0 |
 | shift retention K0.5 (8 policies + core) | 540/540 | 0 |
-| references: maskedF 258, allcaseF F 69, grids 264+84, plan_full K0.5 504 | all complete | not checked |
+| references: maskedF 258, allcaseF F 72, grids 264+84, plan_full K0.5 504 | all complete | not checked |
 
 ### A. TabPFN vs the other methods (seeds 50-52; reference TabPFN, error 0.066 ± 0.002 cls / 0.381 ± 0.003 reg)
 
@@ -27,13 +27,13 @@
 | maskedF F | cls | 13 | 0.093 ± 0.005 | +0.027 ± 0.007 | 11/1/1 |
 | maskedF F | reg | 11 | 0.423 ± 0.013 | +0.042 ± 0.013 | 11/0/0 |
 | allcaseF F | cls | 13 | 0.119 ± 0.019 | +0.053 ± 0.017 | 11/0/2 |
-| allcaseF F | reg | 10* | 0.385 ± 0.012 | +0.035 ± 0.010 | 10/0/0 |
+| allcaseF F | reg | 11 | 0.413 ± 0.011 | +0.032 ± 0.010 | 11/0/0 |
 | CatBoost | cls / reg | 13 / 11 | 0.073 / 0.410 | +0.007 ± 0.008 / +0.028 ± 0.003 | 8/2/3, 8/0/3 |
 | TabM | cls / reg | 13 / 11 | 0.134 / 0.417 | +0.068 / +0.036 | 10/1/2, 10/0/1 |
 | MLP | cls / reg | 13 / 11 | 0.146 / 0.436 | +0.081 / +0.055 | 12/0/1, 11/0/0 |
 | kNN | cls / reg | 13 / 11 | 0.133 / 0.566 | +0.067 / +0.185 | 11/1/1, 11/0/0 |
 
-*allcaseF diabets is missing because the dump reads only `tuned__F`, and diabets' F is the reuse arm. On those 10 tasks TabPFN's error is 0.350.
+The revised regression aggregate adds the three Diabetes seeds read from their original run units to the archived export. On Diabetes, mean standardized RMSE is 0.690324 for all-case F and 0.689983 for TabPFN on matching splits.
 
 TabPFN's only loss to maskedF F is credit-g (tabarena_363626: 0.260 vs 0.246). CatBoost beats TabPFN on zebra_special (0.030 vs 0.121).
 

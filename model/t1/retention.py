@@ -171,7 +171,7 @@ def select_active_set(scores, K, cfg, dist):
     if cfg.policy.startswith("removal"):
         raise ValueError("Removal policies require sequential recomputation through run_maintenance")
     n = len(scores.case_ids)
-    if not isinstance(K, (int, np.integer)) or K < 1:
+    if isinstance(K, bool) or not isinstance(K, (int, np.integer)) or K < 1:
         raise ValueError("Capacity K must be a positive integer")
     K = n if cfg.policy == "full_memory" else min(K, n)
     protected, floors, reasons = protection_requirements(scores, cfg, dist)

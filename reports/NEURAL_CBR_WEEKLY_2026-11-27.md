@@ -7,7 +7,7 @@ Terms used throughout:
 - NN-kNN is a neural nearest-neighbour model. It retrieves stored training cases and combines their answers with learned feature weights and case weights (the case "bias"). CBR means case-based reasoning: retrieve, reuse (adapt), revise and retain.
 - Masked softmax: the prediction is a softmax-weighted average over only the top-K highest-scoring cases. All-case softmax drops that mask and weights every stored case.
 - F is the frozen final configuration: the tuned core plus a learned adapter that corrects the retrieved answer. RO (retrieval only) is the core's prediction with no adapter.
-- plan_full is the recorded masked study of the full-cycle experiments (retention, synchronisation, reuse, revision and so on). An "all-case twin" repeats a plan_full condition with only the mask switched off.
+- plan_full is the recorded masked study of the full-cycle experiments (retention, synchronisation, reuse, revision and so on). An "all-case twin" repeats a plan_full condition with the mask switched off. Tuned groups use the all-case grid winner, and untuned groups keep the original core settings.
 - Retention keeps a fraction K of the stored cases (K = 0.2 keeps 20%) and then fine-tunes 30 epochs, unless stated. provenance_only keeps the cases with the best retrieval track record; bias_current and bias_normalized keep the cases with the highest learned case weight.
 - Error: 1 − accuracy for classification; test RMSE on the standardised target for regression. Lower is better unless a table says otherwise.
 - GMR (geometric mean ratio): the geometric mean over tasks of error A ÷ error B. Below 1 favours A.
@@ -63,7 +63,7 @@ All-case F beats masked F on 18 of 29 tasks, most clearly on regression (11 of 1
 Rows: the plan_full experiment groups (revision stress is in section 3).
 Columns: counts over cells (task × condition), W = the all-case twin has the lower 3-seed mean error; GMR = all-case ÷ masked. Seeds 30-32, all complete.
 
-Over 1,660 cells the all-case twin wins 1,223, ties 20 and loses 417. It is better in most cells of every group except regression adapted retraining and classification encoder control. So the all-case core lifts nearly every downstream CBR step, mainly because the core itself starts better. The earlier all-case twin of the five synchronisation penalty variants (batch 1) points the same way: whether the core is masked or all-case decides each task (alternating_rr: classification 5/2/3, regression 5/2/4), while the penalty variants barely differ. In the all-case classification rows the free correction radius often collapses to zero (19 of 30 rows, against 4 of 30 masked), which makes three of the five variants the same run; their "no effect" there is a degenerate radius, not evidence.
+Over 1,660 cells the all-case twin wins 1,223, ties 20 and loses 417. It is better in most cells of every group except regression adapted retraining and classification encoder control. These comparisons measure downstream error under the two core setups. The tuned groups combine the mask change with grid selection, and the counts pool task-condition cells. The earlier all-case twin of the five synchronisation penalty variants (batch 1) points the same way: whether the core is masked or all-case decides each task (alternating_rr: classification 5/2/3, regression 5/2/4), while the penalty variants barely differ. In the all-case classification rows the free correction radius often collapses to zero (19 of 30 rows, against 4 of 30 masked), which makes three of the five variants the same run; their "no effect" there is a degenerate radius, not evidence.
 
 ## 3. Human-revision stress test: flagging corrupted cases (batch 1 and p1)
 
@@ -187,7 +187,7 @@ The initial-bias rule does not matter for the core. The historical per-case adap
 | method | cls error diff vs TabPFN, TabPFN W/T/L | reg error diff vs TabPFN, TabPFN W/T/L |
 |---|---|---|
 | masked F | +0.027, 11/1/1 | +0.042, 11/0/0 |
-| all-case F | +0.053, 11/0/2 | +0.035 (10 tasks), 10/0/0 |
+| all-case F | +0.053, 11/0/2 | +0.032 (11 tasks), 11/0/0 |
 | CatBoost | +0.007, 8/2/3 | +0.028, 8/0/3 |
 | TabM | +0.068, 10/1/2 | +0.036, 10/0/1 |
 | MLP | +0.081, 12/0/1 | +0.055, 11/0/0 |

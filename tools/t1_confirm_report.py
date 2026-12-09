@@ -56,7 +56,7 @@ from scipy import optimize, stats
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from model.common.tracking import load_run  # noqa: E402  (numpy and tensorboard only)
 from model.t1.records import (condition_units, grid_study, record as read_record, require_unit_tree, results_dir,  # noqa: E402
-                              rows as read_rows, trial_row, trial_unit)
+                              rows as read_rows, split_digest, trial_row, trial_unit)
 
 ALPHA = 0.05  # Holm family-wise level over {E1, E2, E3a, E3b}
 BH_Q = 0.10  # Benjamini-Hochberg level for secondary analyses
@@ -118,6 +118,7 @@ class Evidence:
     err: dict[tuple[str, str], dict[int, float]] = field(default_factory=dict)  # (task, method) -> seed -> error
     rows: dict[tuple[str, str], dict[int, dict]] = field(default_factory=dict)  # (task, condition) -> seed -> row
     n_test: dict[tuple[str, int], int] = field(default_factory=dict)
+    data_splits: dict[tuple[str, int], str] = field(default_factory=dict)
     n_test_baseline: dict[tuple[str, int], int] = field(default_factory=dict)
     devices: dict[tuple[str, str], dict[int, str]] = field(default_factory=dict)  # (task, condition) -> seed -> device type
     run_dirs: dict[tuple[str, str], dict[int, Path]] = field(default_factory=dict)  # (task, condition) -> seed -> run dir
@@ -129,6 +130,11 @@ class Evidence:
 
     def put(self, task: str, method: str, seed: int, value: float) -> None:
         self.err.setdefault((task, method), {})[seed] = value
+
+    def check_split(self, task: str, seed: int, dataset: dict) -> None:
+        digest = split_digest(dataset)
+        if digest is not None and self.data_splits.setdefault((task, seed), digest) != digest:
+            raise SystemExit(f"{task} seed {seed}: recorded data splits disagree")
 
     def eps(self, task: Task, seed: int) -> float:
         return 0.5 / self.n_test[task.key, seed] if task.task_type == "classification" else 0.0
@@ -306,6 +312,15 @@ def load_runs(ev: Evidence, dirs: list[Path], tasks: list[Task], cond: Condition
             if s not in t.seeds:
                 bad_seed.append(f"{t.key} {c} seed {s} ({shard})")
                 continue
+            try:
+                manifest = read_record(unit, "manifest")
+            except KeyError:
+                manifest = {}
+            dataset = manifest.get("task") or {}
+            ev.check_split(t.key, s, dataset)
+            for n in (row.get("test_n"), dataset.get("n_test")):
+                if n is not None and ev.n_test.setdefault((t.key, s), int(n)) != int(n):
+                    raise SystemExit(f"{t.key} seed {s}: recorded test counts disagree")
             seen = ev.rows.setdefault((t.key, c), {})
             if s in seen:  # only bitwise-identical reruns are allowed
                 counts["duplicate_rows"] += 1
@@ -324,13 +339,7 @@ def load_runs(ev: Evidence, dirs: list[Path], tasks: list[Task], cond: Condition
             ev.put(t.key, c, s, check_error(row_error(row), t, str(shard)))
             if c != cond.retrieval_only:
                 ev.put(t.key, c + PRE, s, check_error(row_error(row, "pre"), t, str(shard)))
-            if row.get("test_n") is not None:
-                if ev.n_test.setdefault((t.key, s), int(row["test_n"])) != int(row["test_n"]):
-                    raise SystemExit(f"{t.key} seed {s}: rows disagree on test_n; the splits differ")
-            try:  # tools/t1_run.py records a manifest with every run
-                run = read_record(unit, "manifest")["run"]
-            except KeyError:
-                run = None
+            run = manifest.get("run")
             device, fp = UNKNOWN_DEVICE, None
             if run is not None:
                 fp = str(run.get("source_fingerprint_sha256"))
@@ -455,9 +464,12 @@ def load_baselines(ev: Evidence, dirs: list[Path], tasks: list[Task], families: 
                         if t.key in EXTRA_METRIC_TASKS:  # where its test predictions are saved, for macro-F1
                             ev.baseline_entries.setdefault((t.key, f"baseline:{fam}"), {}).setdefault(s, []).append(
                                 (e, d / t.key / fam))
-                        n = (e.get("dataset") or {}).get("n_test")
+                        dataset = e.get("dataset") or {}
+                        ev.check_split(t.key, s, dataset)
+                        n = dataset.get("n_test")
                         if n is not None:
-                            ev.n_test_baseline[t.key, s] = int(n)
+                            if ev.n_test_baseline.setdefault((t.key, s), int(n)) != int(n):
+                                raise SystemExit(f"{t.key} seed {s}: baseline test counts disagree ({path})")
                         per_family, sha = sources.setdefault(fam, {}), str(e.get("source_sha256"))
                         per_family[sha] = per_family.get(sha, 0) + 1
         if not found:
@@ -468,7 +480,10 @@ def load_baselines(ev: Evidence, dirs: list[Path], tasks: list[Task], families: 
 
 
 def resolve_n_test(ev: Evidence, tasks: list[Task], fallback: dict) -> None:
-    """n_test per (task, seed): rows' test_n, else the baselines' split description, else the fallback map."""
+    """n_test per (task, seed): condition row or manifest, else the baselines' split description, else the fallback map."""
+    for (task, seed), count in ev.n_test.items():
+        if ev.n_test_baseline.get((task, seed), count) != count:
+            raise SystemExit(f"{task} seed {seed}: baseline and neural-CBR test counts disagree")
     counts, missing = {"rows": 0, "baselines": 0, "fallback": 0}, []
     for t in tasks:
         if t.task_type != "classification":
@@ -477,8 +492,6 @@ def resolve_n_test(ev: Evidence, tasks: list[Task], fallback: dict) -> None:
             b = ev.n_test_baseline.get((t.key, s))
             if (t.key, s) in ev.n_test:
                 counts["rows"] += 1
-                if b is not None and b != ev.n_test[t.key, s]:
-                    ev.warnings.append(f"{t.key} seed {s}: baseline n_test {b} != neural-CBR test_n {ev.n_test[t.key, s]}")
                 continue
             if b is not None:
                 ev.n_test[t.key, s] = b
@@ -1051,6 +1064,9 @@ def render_md(rep: dict) -> str:
           "Error: 1 - accuracy or train-standardized RMSE (test stream). GMR = exp(pooled mean log error ratio, "
           "eps = 0.5/n_test for classification); REML tau^2, Hartung-Knapp t(k-1). GMR < 1 favours F. "
           f"Holm over E1-E3b at {ALPHA}; secondary tests Benjamini-Hochberg at q = {BH_Q}.", ""]
+    md += ["Development and evaluation seeds are distinct. For tasks with seed-specific random splits, evaluation "
+           "test rows can also appear in development validation streams. Interpret the results under the frozen "
+           "split protocol. The confirmation report does not measure row-level separation from development.", ""]
     if rep["missing"]:
         md += [f"**Incomplete evidence** ({len(rep['missing'])} task/method pairs miss seeds); analysed with "
                "--allow-incomplete.", ""]

@@ -68,3 +68,17 @@ def test_evaluation_paths_use_chunks_above_the_budget(monkeypatch):
         assert torch.allclose(T[key], T_full[key], atol=1e-6), key
     tracker = StabilityTracker(X, k=3)
     assert tracker.snapshot(model, 0)["n_cases"] == len(X)
+
+
+def test_mcb_churn_ignores_zero_weight_padding_and_uses_retrieved_slots(monkeypatch):
+    model, X, _ = toy(n=4)
+    retrievals = iter((
+        {"case_indices": torch.tensor([0, 1, 2]), "weights": torch.tensor([[0., 1., 0.], [0., 0., 0.]])},
+        {"case_indices": torch.tensor([3, 2, 1]), "weights": torch.tensor([[0., 0., 1.], [0., 0., 0.]])},
+        {"case_indices": torch.tensor([3, 2, 1]), "weights": torch.tensor([[0., 1., 0.], [0., 0., 0.]])},
+    ))
+    monkeypatch.setattr("model.t1.mcb.retrieve_chunked", lambda *args, **kwargs: next(retrievals))
+    tracker = StabilityTracker(X[:2], k=3)
+    tracker.snapshot(model, 0)
+    assert tracker.snapshot(model, 1)["neighborhood_churn"] == 0
+    assert tracker.snapshot(model, 2)["neighborhood_churn"] == 0.5

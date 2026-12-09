@@ -148,6 +148,10 @@ class ScoreConfig:
     bias_source: str = "current"  # | "delta_from_init"
     eps: float = 1e-6
 
+    def __post_init__(self) -> None:
+        if self.bias_source not in ("current", "delta_from_init"):
+            raise ValueError(f"bias_source must be current or delta_from_init, got {self.bias_source!r}")
+
 
 @dataclass
 class CaseScores:
@@ -231,7 +235,11 @@ def score_cases(
         R[j], A[j], C[j], H[j] = st.retrieval_count, st.activation_mass, st.positive_support, st.harmful_support
         init_b[j] = st.initial_bias if st.initial_bias is not None else float(biases[j])
     Q = (C + cfg.smoothing) / (C + H + 2.0 * cfg.smoothing)
-    b_src = biases - init_b if cfg.bias_source == "delta_from_init" else biases
+    # Both normalizers are invariant to a shared offset. Subtracting it first
+    # can round distinct near-zero learned biases to the same float64 value.
+    b_src = biases
+    if cfg.bias_source == "delta_from_init" and np.any(init_b != init_b[:1]):
+        b_src = biases - init_b
     if cfg.bias_normalization == "within_cohort_percentile":
         B = within_cohort_percentile(b_src, cohorts)
     elif cfg.bias_normalization == "median_mad":

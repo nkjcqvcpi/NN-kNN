@@ -575,8 +575,8 @@ def run_tiny_runner(tmp_path, monkeypatch):
 
 
 def test_runner_records_new_metrics_flows_yaml_options_and_saves_cpu_checkpoints(tmp_path, monkeypatch):
-    # Every weight part a run records, and the data snapshot, must pass through to_cpu (a no-op on CPU,
-    # so the CPU-tensor check below cannot see the wiring by itself).
+    # Named run weights pass through to_cpu. The data snapshot is converted
+    # by records.storable and its canonical tensor digest is in the manifest.
     inputs, converted, sunk, saved = [], [], [], []
     real_to_cpu, real_save, real_sink = t1_run.to_cpu, torch.save, t1_run.RunSink.torch
 
@@ -601,7 +601,9 @@ def test_runner_records_new_metrics_flows_yaml_options_and_saves_cpu_checkpoints
         rows, manifests = run_tiny_runner(tmp_path, monkeypatch)
     assert {name for _, name in sunk} >= {"checkpoint.pt", "calibration_snapshots.pt"}
     assert all(any(obj is i for i in inputs) for obj, _ in sunk), [n for obj, n in sunk if not any(obj is i for i in inputs)]
-    assert [name for _, name in saved] == ["data_snapshot_s20.pt"] and any(saved[0][0] is c for c in converted)
+    task = manifests["raw__retrieval_only"]["task"]
+    assert [name for _, name in saved] == [Path(task["data_snapshot"]).name]
+    assert t1_run.state_digest(saved[0][0]) == task["data_snapshot_sha256"]
     base = rows["raw__retrieval_only"]["test_locality_input"]
     assert base > 0 and rows["raw__nominal_residual_scores_combined"]["test_locality_input"] == base
     for label, row in rows.items():
@@ -633,8 +635,9 @@ def assert_cpu_parts(tmp_path):
     for u in recorded:
         for name in u.states():  # no map_location: tensors come back on the device they were saved from
             assert all(t.device.type == "cpu" for t in tensors(u.torch(name))), (u.condition, name)
-    snapshot = next((tmp_path / "inputs").rglob("data_snapshot_s20.pt"))
-    assert all(t.device.type == "cpu" for t in tensors(torch.load(snapshot, weights_only=False)))
+    manifest = recorded[0].json("run_manifest.json")
+    snapshot = Path(manifest["run"]["source_snapshot"]).parent / manifest["task"]["data_snapshot"]
+    assert all(t.device.type == "cpu" for t in tensors(torch.load(snapshot, weights_only=True)))
 
 
 @pytest.fixture

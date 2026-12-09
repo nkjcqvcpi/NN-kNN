@@ -43,7 +43,7 @@ grid's and the ablation's job files (`shortlist.json`, `selection.json`, `comple
 `evaluation.json`, `results.json`, `progress.json`, `aliases.json`, `study.json`/`evaluate.json` with
 `"study": S`), the reviewer's `source_snapshot.zip`, `latest.json` and `server.json` (server plumbing), and
 `t1_run --out` (default `results/t1_pi20260920`), which holds only the inputs: the source snapshot zip and
-`<dataset>/data_snapshot_s<seed>.pt`. The job files hold the selection and the job status, not trial numbers: the
+`<dataset>/data_snapshot_s<seed>_<sha256>.pt`. New condition manifests record the relative data snapshot path and its state digest under `task`. The job files hold the selection and the job status, not trial numbers: the
 `evaluation` entries of a grid's `completed.json`/`evaluation.json` and the `trials` entries of an ablation job's
 `completed.json`/`partial.json` only name their trials (`records.pointer`: status, stage, candidate id or variant,
 seed); every number is read from the trial unit (`records.trial_row` for grid trials).

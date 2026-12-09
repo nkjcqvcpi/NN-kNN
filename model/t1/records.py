@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import json
 import re
 from collections import OrderedDict
 from pathlib import Path
@@ -77,6 +78,15 @@ def check_unit_paths(study: str, units: Any, root: Any = None) -> None:
 
 
 # ----------------------------------------------------------------------------- values
+
+
+def split_digest(task: dict) -> str | None:
+    """Compare split lists in condition manifests with compact grid trial receipts."""
+    indices = task.get("split_indices")
+    if indices is None:
+        return task.get("split_indices_sha256")
+    encoded = json.dumps(indices, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def jsonable(obj: Any) -> Any:

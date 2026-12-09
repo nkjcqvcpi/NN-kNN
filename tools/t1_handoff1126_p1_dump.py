@@ -18,6 +18,7 @@ status only. Exploratory tooling for one summary; it changes no default and no o
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -26,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from model.common.tracking import load_run, run_status  # noqa: E402
-from model.t1.records import unordered  # noqa: E402
+from model.t1.records import split_digest, unordered  # noqa: E402
 
 EMBARGO = ("sel_fresh", "held_out")
 EVAL50 = ("classification__iris", "classification__wine", "classification__zebra", "classification__zebra_special",
@@ -66,13 +67,26 @@ def one(job: tuple) -> str:
             "reason": info.reason, "host": host_of(ev), "n_event_files": len(ev)}
     if info.status == "complete" and data is not None:
         try:
-            line.update(kind="row", row=scalars(unordered(data.record("row"))))
+            row = scalars(unordered(data.record("row")))
+            try:
+                task = unordered(data.record("manifest")).get("task", {})
+            except KeyError:
+                task = {}
+            if row.get("test_n") is None and "n_test" in task:
+                row["test_n"] = task["n_test"]
+            line["split_indices_sha256"] = split_digest(task)
+            indices = task.get("split_indices", {}).get("test")
+            if indices is not None:
+                encoded = json.dumps(sorted(indices), separators=(",", ":")).encode()
+                line["test_indices_sha256"] = hashlib.sha256(encoded).hexdigest()
+            line.update(kind="row", row=row)
         except KeyError:
             try:
                 tr = unordered(data.record("trial"))
+                task = tr.get("dataset") or {}
                 line.update(kind="trial", trial={k: tr.get(k) for k in ("seed", "status", "stage", "candidate_id")},
                             test_metrics=scalars(dict(tr.get("test_metrics") or {})),
-                            n_test=(tr.get("dataset") or {}).get("n_test"))
+                            n_test=task.get("n_test"), split_indices_sha256=split_digest(task))
             except KeyError:
                 pass
     return json.dumps(line, default=str)

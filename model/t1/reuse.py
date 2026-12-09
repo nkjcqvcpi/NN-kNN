@@ -69,8 +69,8 @@ class ReuseConfig:
     # uncovered, but the aggregate adapter gets no explicit nominal channel (input [Delta_z_q, p0_q])
     omit_nominal_channel: bool = False
 
-    def validate(self) -> None:
-        from .reuse_variants import DIRECT_HEAD, VARIANT_MODES
+    def validate(self, task_type: str | None = None) -> None:
+        from .reuse_variants import DIRECT_HEAD, PER_CASE, VARIANT_MODES
         if self.adapter_design not in {"residual", "magnitude_direction"} | QUERY_AWARE_DESIGNS:
             raise ValueError(f"Unknown adapter_design: {self.adapter_design}")
         if not (math.isfinite(self.initial_scale) and self.initial_scale > 0):
@@ -109,6 +109,18 @@ class ReuseConfig:
             NominalSchema(self.nominal_fields)
             if self.nominal_fields_covered_by_representation != all(f["covered_by_representation"] for f in self.nominal_fields):
                 raise ValueError("aggregate coverage flag must agree with the explicit per-field declarations")
+
+        if task_type == "regression":
+            if self.nominal_fields:
+                raise ValueError("Regression reuse needs an explicit regression task and continuous inputs")
+            if self.score_scale != 1.0:
+                raise ValueError("score_scale applies to classification adapters only")
+            if self.dropout > 0 and self.adapter_design == "magnitude_direction":
+                raise ValueError("regression dropout is supported for residual adapters")
+            if self.output_mode == DIRECT_HEAD:
+                raise ValueError("direct_head is a classification capacity reference")
+            if self.output_mode == PER_CASE and self.dropout > 0:
+                raise ValueError("the per-case regression adapter takes no dropout")
 
 
 @torch.no_grad()
@@ -376,23 +388,17 @@ def train_regression_adapter(model, data, cfg: ReuseConfig, *, run=None, dropout
     Numeric ReuseConfig budgets/weights are shared. Classification output and
     probability modes are unused; the actual regression interface is recorded.
     """
-    cfg.validate()
+    cfg.validate("regression")
     validate_dropout_placement(dropout_placement, cfg.adapter_design)
     if run is not None and getattr(run, "run_id", None) is None:
         raise TypeError("an open recorded run is required")
-    if model.task_type != "regression" or data.task_type != "regression" or cfg.nominal_fields:
+    if model.task_type != "regression" or data.task_type != "regression":
         raise ValueError("Regression reuse needs an explicit regression task and continuous inputs")
-    if cfg.score_scale != 1.0:
-        raise ValueError("score_scale applies to classification adapters only")
-    if cfg.dropout > 0 and cfg.adapter_design == "magnitude_direction":
-        raise ValueError("regression dropout is supported for residual adapters")
-    from .reuse_variants import DIRECT_HEAD, PER_CASE, train_per_case_regression_adapter
-    if cfg.output_mode == PER_CASE:  # opt-in historical per-case adapter
-        if cfg.dropout > 0 or dropout_placement is not None or run is not None:
-            raise ValueError("the per-case regression adapter takes no dropout and no recorded epoch resume")
+    from .reuse_variants import PER_CASE, train_per_case_regression_adapter
+    if cfg.output_mode == PER_CASE:
+        if dropout_placement is not None or run is not None:
+            raise ValueError("the per-case regression adapter takes no dropout placement and no recorded epoch resume")
         return train_per_case_regression_adapter(model, data, cfg)
-    if cfg.output_mode == DIRECT_HEAD:
-        raise ValueError("direct_head is a classification capacity reference")
     device = model.cases.device
     separate = cfg.adapter_design == "magnitude_direction"
     torch.manual_seed(cfg.seed)

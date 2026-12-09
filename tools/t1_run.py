@@ -11,7 +11,7 @@ numbers), ``history`` (and its curves), ``case_statistics``, ``case_maintenance`
 one record per extra JSON part; weights as named states (``checkpoint`` and the type's parts, e.g. ``M0``,
 ``initial``, ``starting_checkpoint``; legacy_reference also ``best_retrieval``/``best_adapter``/``final`` from
 ``train_model``); ``rng``, the RNG state the run left. No per-run file, shard row or checkpoint file is written.
-``--out`` holds only the inputs: the source snapshot zip and ``<dataset>/data_snapshot_s<seed>.pt``.
+``--out`` holds only the inputs: the source snapshot zip and ``<dataset>/data_snapshot_s<seed>_<sha256>.pt``.
 
 Never retrained: training that several runs share (the trained core, a type's initial adapter, the retrained
 removal of one K, the revise ablation) is recorded as a stage unit ``.../<dataset>/_<stage>/s<seed>/`` (named states
@@ -60,8 +60,8 @@ from model.t1.revise import flagging_ablation  # noqa: E402
 from model.t1.sync import SyncConfig, train_synchronized  # noqa: E402
 from model.t1 import records  # noqa: E402
 from model.common.nominal import encoded_queries  # noqa: E402
-from model.common.tracking import (ConfigMismatchError, config_identity, load_run, load_unit, open_run,  # noqa: E402
-                                   resolve_unit, run_status)
+from model.common.tracking import (ConfigMismatchError, TrackingError, config_identity, load_run, load_unit,  # noqa: E402
+                                   open_run, resolve_unit, state_digest)
 
 
 # --------------------------------------------------------------------------- config
@@ -148,9 +148,11 @@ def score_cfg_for(cfg: dict[str, Any]) -> ScoreConfig:
 
 
 def resolve_K(k: Any, n: int) -> int:
-    if isinstance(k, float) and k <= 1.0:
-        return max(1, int(round(k * n)))
-    return int(k)
+    if isinstance(k, (int, np.integer)) and not isinstance(k, bool) and k > 0:
+        return int(k)
+    if isinstance(k, (float, np.floating)) and 0.0 < k <= 1.0:
+        return max(1, int(round(float(k) * n)))
+    raise ValueError(f"K must be a positive integer case count or a fraction in (0, 1], got {k!r}")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -233,7 +235,10 @@ def sync_maintenance_for(cond: dict[str, Any], cfg: dict[str, Any], seed: int):
     if unknown:
         raise ValueError(f"sync condition {label!r}: unknown key(s) {unknown}; a condition takes SyncConfig fields, "
                          f"RetentionConfig fields, K, maintenance_epochs or {sorted(SYNC_RUNNER_KEYS)}")
-    schedule = str({**cfg["sync"], **cond}.get("schedule", ""))
+    merged = {**cfg["sync"], **cond}
+    if type(merged.get("core_pretrain", True)) is not bool:
+        raise ValueError(f"sync condition {label!r}: core_pretrain must be a YAML boolean")
+    schedule = str(merged.get("schedule", ""))
     own = set(cond) & (retention_keys | SYNC_MAINTENANCE_KEYS)
     if own and "rrr" not in schedule:
         raise ValueError(f"sync condition {label!r}: {sorted(own)} have no effect; schedule {schedule!r} "
@@ -246,6 +251,22 @@ def sync_maintenance_for(cond: dict[str, Any], cfg: dict[str, Any], seed: int):
     retention = retention_cfg_for(cond, cfg, seed)
     retention.validate()  # a bad policy fails before any training, not at the first hook
     return retention, K, epochs
+
+
+def reuse_config_for(cond: dict[str, Any], cfg: dict[str, Any], task_type: str, seed: int) -> ReuseConfig:
+    reuse = ReuseConfig(seed=seed, **{**cfg["reuse"], **{k: v for k, v in cond.items() if k != "name"}})
+    reuse.validate(task_type)
+    return reuse
+
+
+def sync_config_for(cond: dict[str, Any], cfg: dict[str, Any], task_type: str, seed: int) -> SyncConfig:
+    merged = {**cfg["sync"], **cond}
+    merged.setdefault("output_mode", "aggregate_regression" if task_type == "regression" else "nominal_residual_scores")
+    fields = {k: tuple(v) if k == "hidden_dims" else v for k, v in merged.items()
+              if k in SyncConfig.__dataclass_fields__ and k != "seed"}
+    result = SyncConfig(seed=seed, **fields)
+    result.validate(task_type)
+    return result
 
 
 def test_metrics(model, data, prefix="test"):
@@ -468,14 +489,31 @@ class Runner:
         self.out = out_root / self.exp
         self.out.mkdir(parents=True, exist_ok=True)
         self.source_hash = source_fingerprint(REPO)
-        self.source_path = self.out / f"source_snapshot_{self.source_hash[:12]}_{os.getpid()}.zip"
-        import zipfile
-        with zipfile.ZipFile(self.source_path, "w", zipfile.ZIP_DEFLATED) as bundle:
-            for directory in ("model", "tools", "configs", "tests", "datasets"):
-                for path in sorted((REPO / directory).rglob("*")):
-                    if path.suffix in {".py", ".yaml", ".ps1"} and "__pycache__" not in path.parts:
-                        bundle.write(path, path.relative_to(REPO).as_posix())
+        self.source_path = self.out / f"source_snapshot_{self.source_hash}.zip"
+        if not self.source_path.is_file():
+            self._write_source_snapshot()
         torch.set_num_threads(int(cfg.get("torch_threads", 1)))
+
+    def _write_source_snapshot(self) -> None:
+        import hashlib
+        import tempfile
+        import zipfile
+
+        with tempfile.TemporaryDirectory(dir=self.out) as temporary:
+            pending = Path(temporary) / self.source_path.name
+            digest = hashlib.sha256()
+            with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED) as bundle:
+                for directory in ("model", "tools", "configs", "tests", "datasets"):
+                    for path in sorted((REPO / directory).rglob("*")):
+                        if path.suffix in {".py", ".yaml", ".ps1"} and "__pycache__" not in path.parts:
+                            name = path.relative_to(REPO).as_posix()
+                            content = path.read_bytes()
+                            digest.update(name.encode())
+                            digest.update(content)
+                            bundle.writestr(name, content)
+            if digest.hexdigest() != self.source_hash:
+                raise RuntimeError("Source files changed while recording the source snapshot")
+            pending.replace(self.source_path)
 
     def data_for(self, ds: dict[str, Any], seed: int):
         sp = self.cfg["splits"]
@@ -537,13 +575,17 @@ class Runner:
         expected = config_identity(expected)
         tree = records.unit_tree(self.study, self.exp, self.dataset_key(ds))
         for path in sorted(tree.glob(f"*/s{seed}")) if tree.is_dir() else ():
-            info = run_status(path)
-            if info.status != "complete":
+            try:
+                unit = load_run(path, arrays=False, allow_incomplete=True)
+            except TrackingError:
+                # Invalid units are handled by their normal condition reader.
                 continue
-            stored = dict(load_run(path, arrays=False).config or {})
+            if unit.info.status != "complete":
+                continue
+            stored = dict(unit.config or {})
             stored.pop("condition", None)
             if config_identity(stored) != expected:  # provenance keys aside (tracking.PROVENANCE_KEYS)
-                raise ConfigMismatchError(f"{info.run_id} is complete with a different config (checked before training)")
+                raise ConfigMismatchError(f"{unit.info.run_id} is complete with a different config (checked before training)")
 
     def recorded(self, key, run_cfg) -> bool:
         """True (and say so) when the unit is complete with this config; ConfigMismatchError for another config."""
@@ -608,9 +650,12 @@ class Runner:
         return self.stage(ds, seed, "core" if arm is None else f"core__{arm['name']}", units, compute)
 
     def reuse_unit(self, task_type, cond, arm=None):
-        output_mode = cond["output_mode"] if task_type == "classification" else (
-            "per_case_2022_regression" if cond.get("output_mode") == "per_case_2022" else "aggregate_regression")
-        return arm_label(arm, cond.get("name", f"{output_mode}_{cond['loss']}")), {**arm_fields(arm), **cond}
+        effective = {**self.cfg["reuse"], **cond}
+        mode = effective.get("output_mode", "nominal_residual_scores")
+        output_mode = mode if task_type == "classification" else (
+            "per_case_2022_regression" if mode == "per_case_2022" else "aggregate_regression")
+        loss = effective.get("loss", "combined")
+        return arm_label(arm, cond.get("name", f"{output_mode}_{loss}")), {**arm_fields(arm), **cond}
 
     def sync_unit(self, cond, arm=None):
         capacity_match = self.cfg.get("capacity_match")
@@ -633,6 +678,25 @@ class Runner:
         records.restore_after(saved)  # closing the unit leaves the RNG and the ID counters as the run did
         return saved
 
+    def _data_snapshot(self, data, dataset_key: str, seed: int) -> tuple[str, str]:
+        import tempfile
+
+        snapshot = {name: getattr(data, name) for name in
+                    ("X_train", "y_train", "X_val", "y_val", "X_test", "y_test",
+                     "X_maint", "y_maint", "y_scale", "meta", "nominal_train", "nominal_val", "nominal_test", "nominal_maint")}
+        snapshot.update({name: {k: torch.as_tensor(v) for k, v in getattr(data, name).items()}
+                         for name in ("case_truth", "test_groups")})
+        snapshot = records.storable(snapshot)
+        digest = state_digest(snapshot)
+        path = self.out / dataset_key / f"data_snapshot_s{seed}_{digest}.pt"
+        if not path.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=path.parent) as temporary:
+                pending = Path(temporary) / path.name
+                torch.save(snapshot, pending)
+                pending.replace(path)
+        return path.relative_to(self.out).as_posix(), digest
+
     def _finish(self, sink, *, ds, seed, cond_label, cond, data, model, store, archive, metrics, history, events, components, budgets, maintenance, model_desc, extra_files=None, prediction_adapter=None, binary_files=None, optimizer=None, adapter_optimizer_state=None, optimizer_checkpoint_epoch=None):
         dataset_key = self.dataset_key(ds)
         run_cfg = self.run_config(ds, seed, cond)
@@ -645,6 +709,8 @@ class Runner:
         man["run"]["source_changed_during_run"] = man["run"]["source_fingerprint_sha256"] != self.source_hash
         man["run"]["source_fingerprint_sha256"] = self.source_hash
         man["run"]["source_snapshot"] = str(self.source_path)
+        snapshot, digest = self._data_snapshot(data, dataset_key, seed)
+        man["task"].update(data_snapshot=snapshot, data_snapshot_sha256=digest)
         man["run"]["device"] = str(model.cases.device)
         man["run"]["deterministic"] = torch.are_deterministic_algorithms_enabled()
         sink.json("run_manifest.json", man)
@@ -665,15 +731,6 @@ class Runner:
                     "adapter_requires_grad": None if prediction_adapter is None else
                         {n: p.requires_grad for n, p in prediction_adapter.named_parameters()},
                     "model_description": model_desc})
-        data_path = self.out / dataset_key / f"data_snapshot_s{seed}.pt"
-        if not data_path.exists():
-            data_path.parent.mkdir(parents=True, exist_ok=True)  # recorded runs create no run directory
-            snapshot = {name: getattr(data, name) for name in
-                        ("X_train", "y_train", "X_val", "y_val", "X_test", "y_test",
-                         "X_maint", "y_maint", "y_scale", "meta", "nominal_train", "nominal_val", "nominal_test", "nominal_maint")}
-            snapshot.update({name: {k: torch.as_tensor(v) for k, v in getattr(data, name).items()}
-                             for name in ("case_truth", "test_groups")})
-            torch.save(to_cpu(snapshot), data_path)
         for name, obj in (extra_files or {}).items():
             sink.json(name, obj)
         if getattr(prediction_adapter, "nominal_schema", None) is not None:
@@ -727,6 +784,8 @@ class Runner:
         ``eff_*`` maintenance-overhead, lookup-latency and case-memory scalars to every policy unit; ``reliability``
         adds one ``ch_reliability`` unit per dataset and seed (C/H/Q on nested reference-query subsets), computed on
         the same trained core after every policy unit, so it changes nothing the policy units compute."""
+        for cond in self.cfg["conditions"]:
+            retention_cfg_for(cond, self.cfg, seed).validate()
         data = self.data_for(ds, seed)
         units = [(f"{cond['policy']}_K{K_spec}", {**cond, "K": K_spec}) for cond in self.cfg["conditions"] for K_spec in self.cfg["K"]]
         eff, rel = self.cfg.get("efficiency"), self.cfg.get("reliability")
@@ -743,6 +802,7 @@ class Runner:
             base, cc, tr = core["model"], core["cc"], core["tr"]
             base_metrics = test_metrics(base, data, "fullmem")
         proto = self.cfg["protocol"]
+        shared_audit = None
         for cond in self.cfg["conditions"]:
             for K_spec in self.cfg["K"]:
                 if self.skip(ds, seed, f"{cond['policy']}_K{K_spec}", {**cond, "K": K_spec}):
@@ -751,14 +811,23 @@ class Runner:
                 n = model.case_count()
                 K = resolve_K(K_spec, n)
                 label = f"{cond['policy']}_K{K_spec}"
-                store, archive = CaseStatisticsStore(data.task_type), CaseArchive()
-                if "initial_bias" in self.cfg["statistics"]:  # opt-in: b_init = the build-time bias (p0 item a)
-                    seed_initial_bias(store, model, self.cfg["statistics"]["initial_bias"], data.reg_bins)
+                archive = CaseArchive()
                 rcfg = retention_cfg_for(cond, self.cfg, seed)
                 scfg = score_cfg_for(self.cfg)
                 opt = clone_optimizer(tr.optimizer, model, cc)  # continue the core's Adam state (see clone_optimizer)
                 t_audit = time.perf_counter()
-                ainfo = audit(model, data, self.cfg, store, step=0)
+                if shared_audit is None:
+                    store = CaseStatisticsStore(data.task_type)
+                    if "initial_bias" in self.cfg["statistics"]:
+                        seed_initial_bias(store, model, self.cfg["statistics"]["initial_bias"], data.reg_bins)
+                    ainfo = audit(model, data, self.cfg, store, step=0)
+                    # Every policy starts from the same core and reference. Efficiency
+                    # experiments need the per-condition audit time, so measure each.
+                    if eff is None:
+                        shared_audit = (store.state_dict(), ainfo)
+                else:
+                    state, ainfo = shared_audit
+                    store = CaseStatisticsStore.from_state_dict(state)
                 t_select = time.perf_counter()
                 res = run_maintenance(model, store, archive, K, rcfg, scfg, step=0, run_id=label, optimizer=opt, reg_bins=data.reg_bins, reference=maintenance_reference(data, self.cfg))
                 t_done = time.perf_counter()
@@ -795,13 +864,12 @@ class Runner:
                         model_desc={"baseline_or_nnknn_variant": "t1 core", "core": cc.__dict__, "bias_init": getattr(base, "t1_bias_init", None)}, extra_files={"reliability.json": details})
 
     def run_reuse(self, ds, seed):
+        for cond in self.cfg["conditions"]:
+            reuse_config_for(cond, self.cfg, ds["task_type"], seed)
         data = self.data_for(ds, seed)
         for arm in self.arms():
             units = [self.reuse_unit(data.task_type, cond, arm) for cond in self.cfg["conditions"]]
             core = self.core_stage(ds, seed, data, units, arm)
-            if core is not None:
-                store_a = CaseStatisticsStore(data.task_type)
-                audit(core["model"], data, self.cfg, store_a, 0)
             for cond in self.cfg["conditions"]:
                 if not self.skip(ds, seed, *self.reuse_unit(data.task_type, cond, arm)):
                     self.reuse_condition(ds, seed, data, core["model"], core["cc"], core["tr"], cond, arm)
@@ -812,10 +880,10 @@ class Runner:
         An optional ``name`` labels the condition (default ``<output_mode>_<loss>``);
         every other key is a ``ReuseConfig`` field.
         """
-        rc = ReuseConfig(seed=seed, **{**self.cfg["reuse"], **{k: v for k, v in cond.items() if k != "name"}})
+        rc = reuse_config_for(cond, self.cfg, data.task_type, seed)
         if data.task_type == "classification":
             adapter, info = train_classification_adapter(model, data, rc)
-            output_mode = cond["output_mode"]
+            output_mode = rc.output_mode
         else:
             adapter, info = train_regression_adapter(model, data, rc)
             output_mode = "per_case_2022_regression" if rc.output_mode == "per_case_2022" else "aggregate_regression"
@@ -831,7 +899,7 @@ class Runner:
              "provenance_semantics": ainfo["provenance_semantics"],
              "test_locality_input": input_locality(model, data.X_test)}
         self.finish(ds=ds, seed=seed, cond_label=label, cond={**arm_fields(arm), **cond}, data=data, model=model, store=store_b, archive=None, metrics=m, history={"core": tr.history, "adapter": info["history"]}, events=[],
-                    components={"retrieve": "trained NN-kNN core (frozen)", "reuse_or_adapter": reuse_component(rc, output_mode, cond['loss']), "revise": "off", "retain": "none", "mcb": "on" if cc.mcb_enabled else "off", "component_synchronization": "off (retrieval frozen first)"},
+                    components={"retrieve": "trained NN-kNN core (frozen)", "reuse_or_adapter": reuse_component(rc, output_mode, rc.loss), "revise": "off", "retain": "none", "mcb": "on" if cc.mcb_enabled else "off", "component_synchronization": "off (retrieval frozen first)"},
                     budgets={"case_capacity": model.case_count(), "adapter_epochs_max": rc.epochs,
                              "adapter_epochs_run": info["epochs_run"], "adapter_best_epoch": info["best_epoch"]},
                     maintenance={"policy": "none"}, model_desc={"core": cc.__dict__, "adapter": rc.__dict__},
@@ -850,7 +918,10 @@ class Runner:
         (``conditions``). Arms share splits, seeds, budgets and retrieval rules.
         """
         for cond in self.cfg.get("conditions") or []:
-            sync_maintenance_for(cond, self.cfg, seed)  # refuse a bad condition before any training
+            sync_maintenance_for(cond, self.cfg, seed)
+            sync_config_for(cond, self.cfg, ds["task_type"], seed)
+        for cond in self.cfg.get("reuse_conditions", []):
+            reuse_config_for(cond, self.cfg, ds["task_type"], seed)
         data = self.data_for(ds, seed)
         for arm in self.cfg["arms"]:
             retrieval_only = (arm_label(arm, "retrieval_only"), {**arm_fields(arm), "setting": "retrieval_only"})
@@ -891,8 +962,8 @@ class Runner:
         """Optional high-cost final-output removal with actual continued adapters."""
         from model.t1.adapted_retraining import continued_adapted_trial, run_adapted_retrained_removal, matched_random_continuation
         from model.t1.retraining import reference_loss
+        rc = reuse_config_for({}, self.cfg, ds["task_type"], seed)
         data = self.data_for(ds, seed)
-        rc = ReuseConfig(seed=seed, **self.cfg["reuse"])
         from model.t1.reuse import train_regression_adapter, evaluate_regression_reuse
 
         def initial(core):  # the initial adapter is shared training too: part of the core's stage
@@ -989,10 +1060,12 @@ class Runner:
 
     def run_reuse_retention(self, ds, seed):
         """Matched maintenance with a trained frozen adapter and final-outcome evidence."""
-        data = self.data_for(ds, seed)
-        if data.task_type != "classification" or self.cfg["protocol"]["finetune_epochs"] != 0:
+        if ds["task_type"] != "classification" or self.cfg["protocol"]["finetune_epochs"] != 0:
             raise ValueError("reuse_retention requires classification and frozen parameters (no finetune)")
-        rc = ReuseConfig(seed=seed, **self.cfg["reuse"])
+        rc = reuse_config_for({}, self.cfg, ds["task_type"], seed)
+        for cond in self.cfg["conditions"]:
+            retention_cfg_for(cond, self.cfg, seed).validate()
+        data = self.data_for(ds, seed)
 
         def adapter_stage(core):
             adapter, info = train_classification_adapter(core["model"], data, rc)
@@ -1001,13 +1074,20 @@ class Runner:
         core = self.core_stage(ds, seed, data, units, extra=adapter_stage)
         if core is not None:
             base, cc, tr, adapter, info = core["model"], core["cc"], core["tr"], core["adapter"], core["info"]
+        shared_audit = None
         for cond in self.cfg["conditions"]:
             for kspec in self.cfg["K"]:
                 if self.skip(ds, seed, f"{cond['policy']}_K{kspec}", {**cond, "K": kspec}):
                     continue
                 model = copy.deepcopy(base)
-                store, archive = CaseStatisticsStore(), CaseArchive()
-                ainfo = audit(model, data, self.cfg, store, 0, adapter=adapter)
+                archive = CaseArchive()
+                if shared_audit is None:
+                    store = CaseStatisticsStore()
+                    ainfo = audit(model, data, self.cfg, store, 0, adapter=adapter)
+                    shared_audit = store.state_dict(), ainfo
+                else:
+                    state, ainfo = shared_audit
+                    store = CaseStatisticsStore.from_state_dict(state)
                 label = f"{cond['policy']}_K{kspec}"
                 res = run_maintenance(model, store, archive, resolve_K(kspec, model.case_count()),
                                       retention_cfg_for(cond, self.cfg, seed), score_cfg_for(self.cfg),
@@ -1035,8 +1115,16 @@ class Runner:
         """Full-query retrained removal plus frozen and matched-training controls."""
         from model.t1.retraining import continued_trial, reference_loss, run_retrained_removal
 
+        policies = {"full_frozen": "full_memory", "full_matched": "full_memory",
+                    "random_frozen": "random", "random_matched": "random",
+                    "removal_frozen": "removal_influence"}
+        treatments = self.cfg["treatments"]
+        unknown = set(treatments) - (policies.keys() | {"removal_retrained"})
+        if unknown:
+            raise ValueError(f"Unknown retraining treatment(s): {sorted(unknown)}")
+        needs_retrained = any(t == "removal_retrained" or t.endswith("_matched") for t in treatments)
         data = self.data_for(ds, seed)
-        units = [(f"{t}_K{kspec}", {"treatment": t, "K": kspec}) for kspec in self.cfg["K"] for t in self.cfg["treatments"]]
+        units = [(f"{t}_K{kspec}", {"treatment": t, "K": kspec}) for kspec in self.cfg["K"] for t in treatments]
         core = self.core_stage(ds, seed, data, units)
         if core is not None:
             base, cc, tr = core["model"], core["cc"], core["tr"]
@@ -1045,24 +1133,26 @@ class Runner:
         initial = "weights/starting_checkpoint.pt"
         budget = self.cfg["retraining"]
         for kspec in self.cfg["K"]:
+            matched_epochs = 0
+            removal = None
             if core is not None:
                 K = resolve_K(kspec, base.case_count())
                 ref = maintenance_reference(data, self.cfg)
                 scfg = score_cfg_for(self.cfg)
                 rcfg = retention_cfg_for({"policy": "removal_influence"}, self.cfg, seed)
-
-                def retrained():  # the retrained removal of this K: shared by its treatments, a stage of its own
-                    store = CaseStatisticsStore(data.task_type)
-                    audit(base, data, self.cfg, store, 0)
-                    model, _, archive, res = run_retrained_removal(
-                        base, tr.optimizer, data, cc, ref, store, scfg, rcfg, K,
-                        epochs=int(budget["epochs_per_candidate"]), lr_scale=float(budget["lr_scale"]),
-                        run_id=f"retrained-K{kspec}-s{seed}")
-                    return {"model": model, "archive": archive, "res": res}
-                removal = self.stage(ds, seed, f"retrained_K{kspec}", [u for u in units if u[1]["K"] == kspec], retrained)
-                if removal is not None:
-                    matched_epochs = removal["res"]["summary"]["accepted_model_training_epochs"]
-            for treatment in self.cfg["treatments"]:
+                if needs_retrained:
+                    def retrained():  # the retrained removal of this K: shared by its treatments, a stage of its own
+                        store = CaseStatisticsStore(data.task_type)
+                        audit(base, data, self.cfg, store, 0)
+                        model, _, archive, res = run_retrained_removal(
+                            base, tr.optimizer, data, cc, ref, store, scfg, rcfg, K,
+                            epochs=int(budget["epochs_per_candidate"]), lr_scale=float(budget["lr_scale"]),
+                            run_id=f"retrained-K{kspec}-s{seed}")
+                        return {"model": model, "archive": archive, "res": res}
+                    removal = self.stage(ds, seed, f"retrained_K{kspec}", [u for u in units if u[1]["K"] == kspec], retrained)
+                    if removal is not None:
+                        matched_epochs = removal["res"]["summary"]["accepted_model_training_epochs"]
+            for treatment in treatments:
                 if self.skip(ds, seed, f"{treatment}_K{kspec}", {"treatment": treatment, "K": kspec}):
                     continue
                 model = copy.deepcopy(base)
@@ -1075,11 +1165,6 @@ class Runner:
                 if treatment == "removal_retrained":
                     model, archive, res = removal["model"], removal["archive"], removal["res"]
                 else:
-                    policies = {"full_frozen": "full_memory", "full_matched": "full_memory",
-                                "random_frozen": "random", "random_matched": "random",
-                                "removal_frozen": "removal_influence"}
-                    if treatment not in policies:
-                        raise ValueError(f"Unknown retraining treatment: {treatment}")
                     t0 = time.perf_counter()
                     res = run_maintenance(model, local_store, archive, K,
                                           retention_cfg_for({"policy": policies[treatment]}, self.cfg, seed),
@@ -1124,20 +1209,29 @@ class Runner:
 
     def run_sync(self, ds, seed):
         for cond in self.cfg["conditions"]:
-            sync_maintenance_for(cond, self.cfg, seed)  # refuse a bad condition before any training
+            sync_maintenance_for(cond, self.cfg, seed)
+            sync_config_for(cond, self.cfg, ds["task_type"], seed)
         data = self.data_for(ds, seed)
+        requires_pretraining = any(
+            cond.get("core_pretrain", self.cfg["sync"].get("core_pretrain", True))
+            for cond in self.cfg["conditions"]
+        )
         for arm in self.arms():
             units = [self.sync_unit(cond, arm) for cond in self.cfg["conditions"]]
-            core = self.core_stage(ds, seed, data, units, arm)
+            core = self.core_stage(ds, seed, data, units, arm) if requires_pretraining else None
             near_scale = None if core is None else near_scale_of(core["model"])
             for cond in self.cfg["conditions"]:
                 if not self.skip(ds, seed, *self.sync_unit(cond, arm)):
-                    self.sync_condition(ds, seed, data, core["model"], core["cc"], core["tr"], cond, arm, near_scale)
+                    if core is None:
+                        cc = self.core_config(data, seed, **arm_core(arm))
+                        self.sync_condition(ds, seed, data, None, cc, None, cond, arm)
+                    else:
+                        self.sync_condition(ds, seed, data, core["model"], core["cc"], core["tr"], cond, arm, near_scale)
 
     def sync_condition(self, ds, seed, data, base, cc, tr, cond, arm=None, near_scale=None):
         """One synchronized condition continuing ``base`` or, with ``core_pretrain: false``,
         training retrieval and reuse together from the untrained initialization."""
-        fields = SyncConfig.__dataclass_fields__
+        sc = sync_config_for(cond, self.cfg, data.task_type, seed)
         rcfg, k_spec, m_epochs = sync_maintenance_for(cond, self.cfg, seed)
         merged = {**self.cfg["sync"], **cond}
         pretrained = bool(merged.get("core_pretrain", True))
@@ -1151,7 +1245,9 @@ class Runner:
         radius_method = merged.get("free_radius_method", "trained_bias_region")
         initial_bias = None
         if radius_method == "initial_bias_region":
-            initial_bias = build_model(data.X_train, data.y_train, cc, data.num_classes).biases.detach().clone()
+            # The shared core records the uniform bias assigned at build time.
+            initial_bias = torch.full_like(model.biases, float(model.t1_bias_init["value"]))
+            np.random.seed(cc.seed)  # preserve the historical build_model RNG boundary
         calibration_snapshots = []
         def calibrate(ep):
             ids = model.active_case_ids().long()
@@ -1168,8 +1264,6 @@ class Runner:
             calibration_snapshots.append(compact_calibration_snapshot(snapshot))
             return radius
         fr = calibrate(t_star)
-        merged.setdefault("output_mode", "aggregate_regression" if data.task_type == "regression" else "nominal_residual_scores")
-        sc = SyncConfig(seed=seed, **{k: (tuple(v) if k == "hidden_dims" else v) for k, v in merged.items() if k in fields and k != "seed"})
         store, archive, events = CaseStatisticsStore(data.task_type), CaseArchive(), []
         capacity_match = self.cfg.get("capacity_match")
         capacity_spec = capacity_match["K"] if capacity_match else self.cfg["sync"].get("K", 1.0)
@@ -1215,7 +1309,7 @@ class Runner:
                 "adapter_requires_grad": {n: p.requires_grad for n, p in adapter.named_parameters()},
                 "optimizer_checkpoint_epoch": {"retrieval": info["best_epoch"], "adapter": info["best_epoch"]}}
             audit(model, data, self.cfg, store, info["best_epoch"], adapter=adapter)
-            matched_K = resolve_K(capacity_match["K"], base.case_count())
+            matched_K = resolve_K(capacity_match["K"], len(data.y_train) if base is None else base.case_count())
             match_res = run_maintenance(model, store, archive, matched_K,
                 retention_cfg_for({"policy": capacity_match["policy"]}, self.cfg, seed), score_cfg_for(self.cfg),
                 step=info["best_epoch"] + 1, run_id=f"{sc.schedule}-posthoc",
@@ -1385,7 +1479,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("config")
     ap.add_argument("--out", default=str(REPO / "results" / "t1_pi20260920"),
-                    help="inputs only: the source snapshot zip and <dataset>/data_snapshot_s<seed>.pt")
+                    help="inputs only: the source snapshot zip and <dataset>/data_snapshot_s<seed>_<sha256>.pt")
     ap.add_argument("--only-dataset", default=None)
     ap.add_argument("--seeds", type=int, nargs="*", default=None)
     ap.add_argument("--study", required=True,
@@ -1401,6 +1495,20 @@ def main() -> None:
     cfg = load_config(Path(args.config))
     if args.seeds is not None:
         cfg["seeds"] = args.seeds
+    if cfg.get("statistics"):
+        try:
+            score_cfg_for(cfg)
+            statistics = cfg["statistics"]
+            if statistics.get("source") not in ("train_loo", "maintenance_split"):
+                raise ValueError("source must be train_loo or maintenance_split")
+            if statistics.get("source") == "maintenance_split" and not cfg["splits"].get("maint_frac", 0) > 0:
+                raise ValueError("maintenance_split requires a positive splits.maint_frac")
+            if statistics.get("accumulation", "per_checkpoint") not in ("per_checkpoint", "cumulative"):
+                raise ValueError("accumulation must be per_checkpoint or cumulative")
+            if type(statistics.get("counterfactual")) is not bool:
+                raise ValueError("counterfactual must be a YAML boolean")
+        except ValueError as exc:
+            ap.error(f"statistics: {exc}")
     if "initial_bias" in (cfg.get("statistics") or {}):
         from model.t1.provenance import INITIAL_BIAS_SOURCES
         if cfg["type"] != "retention":
@@ -1412,6 +1520,14 @@ def main() -> None:
         # seed: refuse the combination rather than record a unit whose config claims a rule it did not use
         if cfg.get("reliability") is not None and cfg["statistics"]["initial_bias"] != "first_audit":
             ap.error("statistics.initial_bias build_time is not implemented for the reliability unit")
+    try:
+        for k in cfg.get("K", ()):
+            resolve_K(k, 1)
+        for section in (cfg.get("sync"), cfg.get("capacity_match"), *cfg.get("conditions", ())):
+            if section and "K" in section:
+                resolve_K(section["K"], 1)
+    except (TypeError, ValueError) as exc:
+        ap.error(f"invalid capacity configuration: {exc}")
     runner = Runner(cfg, Path(args.out), args.study)
     fn = getattr(runner, f"run_{cfg['type']}")
     seeds = args.seeds if args.seeds else cfg["seeds"]

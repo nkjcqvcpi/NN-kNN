@@ -411,3 +411,27 @@ def test_pack_p4_shift_configs_differ_from_their_sources_only_in_declared_keys()
         assert cfg["splits"]["split_mode"] in data_module.SPLIT_MODES
     assert set(retention) == tasks and len(tasks) == 20
     assert not any(k.startswith("classification__synthetic") for k in retention)
+
+
+def test_p4_allcase_dump_includes_frozen_diabetes_reuse_arm(tmp_path):
+    from tools.t1_handoff_p4_summary import unit_paths
+
+    root = tmp_path / "handoff_allcaseF_r760" / "allcaseF_20261126"
+    arms = [root / "iris" / "tuned__F" / "s50",
+            root / "diabets" / "tuned__aggregate_regression_combined" / "s50",
+            root / "diabets" / "tuned__retrieval_only" / "s50"]
+    for arm in arms:
+        arm.mkdir(parents=True)
+    assert unit_paths(tmp_path, "allcaseF") == sorted(map(str, arms[:2]))
+
+
+def test_p4_rejects_different_recorded_splits_for_matched_methods():
+    from tools.t1_handoff_p4_summary import table
+
+    task = "classification__iris"
+    base = {"_set": "tabpfn", "_task": task, "seed": 50,
+            "dataset.task_type": "classification", "test_metrics.accuracy": 0.9}
+    rows = [dict(base, _m="tabpfn", _split_sha256="one"),
+            dict(base, _m="ref:knn", _split_sha256="two")]
+    with pytest.raises(ValueError, match="p4 data splits disagree"):
+        table(rows, ("tabpfn", "ref:knn"), "tabpfn", [task], [50])

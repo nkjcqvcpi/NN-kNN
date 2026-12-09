@@ -105,6 +105,21 @@ def dump(args: argparse.Namespace) -> None:
     print(len(todo), "units ->", args.out, file=sys.stderr)
 
 
+def paired_metric(policy, reference, metric):
+    """Pair finite metrics on unique task-seed keys."""
+    import numpy as np
+
+    pairs = policy.merge(reference, on=["task", "seed"], suffixes=("", "_ref"), validate="one_to_one")
+    valid = np.isfinite(pairs[metric]) & np.isfinite(pairs[metric + "_ref"])
+    valid &= (
+        (pairs["n_before"] == pairs["n_before_ref"])
+        & (pairs["target_cases"] == pairs["target_cases_ref"])
+        & (pairs["n_cases"] == pairs["target_cases"])
+        & (pairs["n_cases_ref"] == pairs["target_cases_ref"])
+    )
+    return pairs[valid].copy()
+
+
 def summarize(args: argparse.Namespace) -> None:
     import numpy as np
     import pandas as pd
@@ -183,6 +198,7 @@ def summarize(args: argparse.Namespace) -> None:
 
     both = pd.concat([new.assign(src="newpol"), old.assign(src="plan_full")], ignore_index=True)
     both = both[both.run.str.contains("_K")].copy()
+    both["target_cases"] = both["K"]
     both["policy"] = both.run.str.rsplit("_K", n=1).str[0]
     both["K"] = both.run.str.rsplit("_K", n=1).str[1]
     reg = both.task_type == "regression"
@@ -194,7 +210,7 @@ def summarize(args: argparse.Namespace) -> None:
     both["m_fullmem"] = np.where(reg, both.get("fullmem_rmse_pre", nan), both["fullmem_accuracy_pre"])
     sign = np.where(reg, -1.0, 1.0)
     both["recovery"] = sign * (both["m"] - both["m_nofinetune"])
-    both["retained"] = both["m"] / both["m_fullmem"]
+    both["retained"] = both["m"] / both["m_fullmem"].replace(0.0, np.nan)
     both.to_csv(out / "policy_units.csv", index=False)
 
     # per task x policy x K: mean, std over 3 seeds
@@ -203,6 +219,13 @@ def summarize(args: argparse.Namespace) -> None:
         n=("seed", "nunique"), **{f"{m}_mean": (m, "mean") for m in metrics},
         **{f"{m}_std": (m, "std") for m in metrics}).reset_index()
     agg.to_csv(out / "per_task_policy_K.csv", index=False)
+
+    # Only fixed-capacity pairs enter the paired comparisons.
+    off_target = both[(both.policy != "full_memory") & (both["n_cases"] != both["target_cases"])]
+    off_target[["src", "task", "seed", "run", "n_before", "target_cases", "n_cases"]].to_csv(
+        out / "off_target_capacity.csv", index=False
+    )
+    md += [f"Completed policy units missing the requested exact capacity: {len(off_target)}.", ""]
 
     # paired comparisons against references
     comp_rows, wtl_rows = [], []
@@ -214,7 +237,7 @@ def summarize(args: argparse.Namespace) -> None:
                     for K in KS:
                         a = both[(both.task_type == tt) & (both.policy == pol_name) & (both.K == K)]
                         b = both[(both.task_type == tt) & (both.policy == ref) & (both.K == K)]
-                        m = a.merge(b, on=["task", "seed"], suffixes=("", "_ref"))
+                        m = paired_metric(a, b, metric)
                         good = m.groupby("task").seed.nunique()
                         tasks = sorted(good[good == 3].index)
                         dropped = sorted((set(a.task) | set(b.task)) - set(tasks))
@@ -242,7 +265,7 @@ def summarize(args: argparse.Namespace) -> None:
     cmp_df = pd.DataFrame(comp_rows)
     cmp_df.to_csv(out / "paired_vs_reference.csv", index=False)
     pd.DataFrame(wtl_rows).to_csv(out / "paired_per_task.csv", index=False)
-    for ref in ("provenance_only", "random"):
+    for ref in cmp_df.get("reference", pd.Series(dtype=str)).unique():
         for tt in ("classification", "regression"):
             sub = cmp_df[(cmp_df.reference == ref) & (cmp_df.task_type == tt) & (cmp_df.metric == "m")]
             if sub.empty:

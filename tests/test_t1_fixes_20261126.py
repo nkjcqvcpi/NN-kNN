@@ -227,3 +227,75 @@ def test_initial_bias_key_is_refused_before_training_when_it_would_not_apply(tmp
     with pytest.raises(SystemExit):
         t1_run.main()
     assert not any(runs.rglob("*"))  # refused before anything was recorded
+
+
+def test_p0_summary_requires_every_declared_seed(tmp_path, monkeypatch):
+    import json
+    from argparse import Namespace
+    from tools import t1_handoff_p0_summary as p0
+
+    monkeypatch.setattr(p0, "comparisons", lambda: [
+        ("sweep", ("handoff_test", "exp"), ("reference", "exp"), {"test": "control"}, ["error"])
+    ])
+    dump = tmp_path / "dump.jsonl"
+    entries = [
+        {"_path": f"{study}/exp/{task}/{arm}/s{seed}", "_status": "complete",
+         "_host": "r760", "_nev": 1, "error": 0.1}
+        for task in ("partial", "complete")
+        for study, arm in (("handoff_test", "test"), ("reference", "control"))
+        for seed in (30, 31, 32)
+        if task == "complete" or seed != 32 or study != "handoff_test"
+    ]
+    dump.write_text("".join(json.dumps(row) + "\n" for row in entries))
+    out = tmp_path / "results"
+    p0.analyze(Namespace(dump=dump, out=out))
+    assert "partial" not in (out / "per_dataset.csv").read_text()
+    assert "sweep,partial,test,32,error,cand=False,ref=True" in (out / "missing_pairs.txt").read_text()
+
+
+def test_bias_source_typo_does_not_select_current_bias():
+    from model.t1.provenance import ScoreConfig
+
+    with pytest.raises(ValueError, match="bias_source must be current or delta_from_init"):
+        ScoreConfig(1., 2., .1, bias_source="delta_from_initial")
+
+
+@pytest.mark.parametrize("normalization", ["within_cohort_percentile", "median_mad"])
+def test_shared_initial_bias_preserves_near_zero_case_order(normalization):
+    from model.t1.provenance import CaseStatisticsStore, ScoreConfig, score_cases
+
+    ids = np.arange(4)
+    cohorts = ["one"] * 4
+    biases = np.array([-1e-22, -1e-25, 0.0, 1e-30], dtype=np.float32)
+    store = CaseStatisticsStore()
+    for case_id in ids:
+        store.ensure(int(case_id), initial_bias=0.05420403555035591)
+    common = dict(smoothing=1., min_retrieval_count=2, min_activation_mass=.1,
+                  bias_normalization=normalization)
+    current = score_cases(ids, cohorts, biases, store, ScoreConfig(**common))
+    delta = score_cases(ids, cohorts, biases, store, ScoreConfig(**common, bias_source="delta_from_init"))
+    np.testing.assert_array_equal(delta.B, current.B)
+
+
+@pytest.mark.parametrize("key,value,diagnostic", [
+    ("source", "train-loo", "source must be"),
+    ("source", "maintenance_split", "requires a positive splits.maint_frac"),
+    ("accumulation", "per-checkpoint", "accumulation must be"),
+    ("counterfactual", "false", "counterfactual must be a YAML boolean"),
+])
+def test_invalid_statistics_refused_before_runner(tmp_path, monkeypatch, capsys, key, value, diagnostic):
+    import sys
+    from tools import t1_run
+
+    cfg = t1_run.load_config(REPO / "configs/t1/smoke_retention.yaml")
+    cfg["statistics"][key] = value
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(cfg))
+    root = tmp_path / "runs"
+    root.mkdir()
+    monkeypatch.setenv("NNKNN_RUNS", str(root))
+    monkeypatch.setattr(sys, "argv", ["t1_run.py", str(path), "--study", "audit"])
+    monkeypatch.setattr(t1_run, "Runner", lambda *args: pytest.fail("created runner for invalid config"))
+    with pytest.raises(SystemExit) as exc:
+        t1_run.main()
+    assert exc.value.code == 2 and diagnostic in capsys.readouterr().err

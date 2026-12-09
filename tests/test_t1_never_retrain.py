@@ -108,7 +108,7 @@ class Counter:
     def __init__(self, monkeypatch):
         self.calls = {}
         for owner, name in ((Runner, "trained_core"), (Runner, "observed_core"), (Runner, "_finish"),
-                            (t1_run, "train_classification_adapter"), (t1_run, "flagging_ablation")):
+                            (t1_run, "train_classification_adapter"), (t1_run, "flagging_ablation"), (t1_run, "audit")):
             self.wrap(monkeypatch, owner, name)
         import model.t1.retraining as retraining
         self.wrap(monkeypatch, retraining, "run_retrained_removal")
@@ -252,6 +252,10 @@ def test_partly_rerun_study_trains_nothing_complete_and_equals_a_straight_run(ki
     # stages loaded: those with an incomplete run; the first EMA arm finished before the crash, so its core stays put
     loaded = 0 if kind in STAGELESS else 1 if kind == "encoder_ablation" else len(stages)
     assert trained.get("stage_loaded", 0) == loaded, (trained, stages)
+    if kind in {"retention", "reuse_retention"}:
+        assert trained["audit"] == 1
+    if kind == "reuse":
+        assert trained["audit"] == total - done_before
     if kind == "removal_retraining":  # the crash came after K's retrained removal: its stage is loaded
         assert "run_retrained_removal" not in trained
     assert trained.get("_finish") == total - done_before  # only the runs that were not complete
@@ -259,9 +263,12 @@ def test_partly_rerun_study_trains_nothing_complete_and_equals_a_straight_run(ki
     assert ("loaded, not trained again" in printed) == (kind not in STAGELESS)
     assert_units_equal(root / "a", root / "b")
 
+    snapshot_mtime = straight.source_path.stat().st_mtime_ns
     with monkeypatch.context() as m:  # a finished study: nothing is trained or loaded
         counter = Counter(m)
         again, ds = runner(kind, "a", tmp_path)
+        assert again.source_path == straight.source_path
+        assert again.source_path.stat().st_mtime_ns == snapshot_mtime
         printed = run(again, ds, kind)
     assert counter.trained() == {}, counter.trained()
     assert printed.count("complete; not trained again") == total and "loaded" not in printed
@@ -316,3 +323,76 @@ def test_runner_and_cli_require_a_study(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc, contextlib.redirect_stderr(io.StringIO()):
         t1_run.main()
     assert exc.value.code == 2
+
+
+def test_data_snapshot_separates_different_inputs_at_same_dataset_and_seed(tmp_path):
+    r, ds = runner("retention", "s", tmp_path)
+    data = r.data_for(ds, 3)
+    first, original_digest = r._data_snapshot(data, r.dataset_key(ds), 3)
+    mtime = (r.out / first).stat().st_mtime_ns
+    assert r._data_snapshot(data, r.dataset_key(ds), 3) == (first, original_digest)
+    assert (r.out / first).stat().st_mtime_ns == mtime
+    data.y_test = 1 - data.y_test
+    second, changed_digest = r._data_snapshot(data, r.dataset_key(ds), 3)
+    assert first != second
+    for path, digest in ((first, original_digest), (second, changed_digest)):
+        assert tr.state_digest(torch.load(r.out / path, weights_only=True)) == digest
+
+
+@pytest.mark.parametrize("radius_method", ["trained_bias_region", "initial_bias_region"])
+def test_scratch_sync_does_not_train_unused_core(tmp_path, monkeypatch, radius_method):
+    (tmp_path / "runs").mkdir()
+    monkeypatch.setenv("NNKNN_RUNS", str(tmp_path / "runs"))
+    cfg, ds, _ = config("sync")
+    cfg["conditions"] = [{"name": "scratch", "schedule": "alternating_rr", "core_pretrain": False,
+                          "free_radius_method": radius_method}]
+    counter = Counter(monkeypatch)
+    counter.wrap(monkeypatch, t1_run, "build_model")
+    r = Runner(cfg, tmp_path / "inputs", "scratch")
+    monkeypatch.setattr(r, "trained_core", lambda *args, **kw: pytest.fail("unused pretraining"))
+    run(r, ds, "sync")
+    conditions = units(tmp_path / "runs" / "t1" / "scratch")
+    assert len(conditions) == 1
+    manifest = records.record(conditions[0].data, "manifest")
+    assert manifest["budgets"]["core_epochs_run"] == 0
+    assert not stage_units(tmp_path / "runs" / "t1" / "scratch")
+    assert counter.calls["build_model"] == 1
+
+
+@pytest.mark.parametrize("kind", ["sync", "encoder_ablation"])
+def test_sync_rejects_invalid_training_config_before_loading_data(tmp_path, monkeypatch, kind):
+    cfg, ds, _ = config(kind)
+    cfg["conditions"] = [{"schedule": "joint_rr", "epochs": 3, "adapter_warmup_epochs": 3}]
+    r = Runner(cfg, tmp_path / "inputs", "audit")
+    monkeypatch.setattr(r, "data_for", lambda *args: pytest.fail("loaded data before validating sync config"))
+    with pytest.raises(ValueError, match="warm-up must leave joint epochs"):
+        getattr(r, f"run_{kind}")(ds, 3)
+
+
+@pytest.mark.parametrize("kind", ["reuse", "encoder_ablation"])
+def test_reuse_rejects_invalid_condition_before_loading_data(tmp_path, monkeypatch, kind):
+    cfg, ds, _ = config(kind)
+    cfg["reuse"].update(output_mode="nominal_residual_scores", loss="combined")
+    key = "conditions" if kind == "reuse" else "reuse_conditions"
+    cfg[key] = [{"name": "invalid", "dropout": 1.0}]
+    r = Runner(cfg, tmp_path / "inputs", "audit")
+    assert r.reuse_unit("classification", {})[0] == "nominal_residual_scores_combined"
+    monkeypatch.setattr(r, "data_for", lambda *args: pytest.fail("loaded data before validating reuse config"))
+    with pytest.raises(ValueError, match="dropout"):
+        getattr(r, f"run_{kind}")(ds, 3)
+
+
+def test_frozen_removal_treatments_skip_candidate_retraining(tmp_path, monkeypatch):
+    (tmp_path / "runs").mkdir()
+    monkeypatch.setenv("NNKNN_RUNS", str(tmp_path / "runs"))
+    r, ds = runner("removal_retraining", "audit", tmp_path)
+    r.cfg["treatments"] = ["full_frozen", "removal_frozen"]
+    from model.t1 import retraining
+    monkeypatch.setattr(retraining, "run_retrained_removal",
+                        lambda *args, **kwargs: pytest.fail("unrequested candidate retraining"))
+    run(r, ds, "removal_retraining")
+    root = tmp_path / "runs" / "t1" / "audit"
+    condition_units = units(root)
+    assert len(condition_units) == 2
+    for unit in condition_units:
+        assert unit.row["matched_training_epochs"] == 0

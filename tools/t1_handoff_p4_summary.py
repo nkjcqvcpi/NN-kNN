@@ -57,16 +57,24 @@ def _scalars(d: dict, prefix: str = "") -> dict:
     return out
 
 
+def unit_paths(base: Path, name: str) -> list[str]:
+    paths = glob.glob(str(base / PATTERNS[name]))
+    if name == "allcaseF":
+        paths.extend(glob.glob(str(base / "handoff_allcaseF_r760/allcaseF_20261126/diabets"
+                                   / "tuned__aggregate_regression_combined/s5[012]")))
+    return sorted(paths)
+
+
 def dump(runs: Path, out: Path) -> None:
     from model.common.tracking import load_run, run_status, verify_run  # noqa: F401
-    from model.t1.records import unordered
+    from model.t1.records import split_digest, unordered
     out.mkdir(parents=True, exist_ok=True)
     base = runs / "t1"
     tabpfn_names = {p.split("/")[-5].split("__", 1)[1] for p in glob.glob(str(base / PATTERNS["tabpfn"]))}
     n = 0
     with open(out / "units.jsonl", "w") as f:
-        for name, pat in PATTERNS.items():
-            for p in sorted(glob.glob(str(base / pat))):
+        for name in PATTERNS:
+            for p in unit_paths(base, name):
                 rel = os.path.relpath(p, base)
                 if any(w in rel.lower() for w in ("sel_fresh", "held_out")):
                     continue
@@ -88,10 +96,14 @@ def dump(runs: Path, out: Path) -> None:
                 if d is not None and rec["_status"] == "complete":
                     for key in ("row", "trial"):
                         if key in d._single:
-                            rec.update(_scalars(unordered(d.record(key))))
-                    man = d._single.get("manifest")
-                    if isinstance(man, dict):
-                        rec.update({f"manifest.{k}": v for k, v in _scalars(unordered(man)).items()
+                            metadata = unordered(d.record(key))
+                            rec.update(_scalars(metadata))
+                            if key == "trial":
+                                rec["_split_sha256"] = split_digest(metadata.get("dataset") or {})
+                    if "manifest" in d._single:
+                        manifest = unordered(d.record("manifest"))
+                        rec["_split_sha256"] = split_digest(manifest.get("task") or {})
+                        rec.update({f"manifest.{k}": v for k, v in _scalars(manifest).items()
                                     if "sha256" in k or "split" in k})
                 f.write(json.dumps(rec) + "\n")
                 n += 1
@@ -161,12 +173,19 @@ def err_of(rec: dict, group: str | None = None) -> float | None:
 def table(recs, methods, ref, tasks, seeds, group=None):
     """per (method, task): seed->err; plus paired stats vs ref."""
     E = defaultdict(dict)
+    splits = {}
     for r in recs:
         m = r["_m"]
         if m in methods and r["_task"] in tasks and r.get("seed") in seeds:
+            digest = r.get("_split_sha256")
+            split_key = (r["_task"], r["seed"])
+            if digest is not None and splits.setdefault(split_key, digest) != digest:
+                raise ValueError(f"p4 data splits disagree for {split_key}")
             e = err_of(r, group)
             if e is not None and math.isfinite(e):
-                E[(m, r["_task"])][r["seed"]] = e
+                key = (m, r["_task"])
+                if E[key].setdefault(r["seed"], e) != e:
+                    raise ValueError(f"conflicting {group or 'overall'} metrics for {key} seed {r['seed']}")
     rows, summary = [], []
     for m in methods:
         full = [t for t in tasks if len(E[(m, t)]) == len(seeds) and len(E[(ref, t)]) == len(seeds)]

@@ -133,6 +133,8 @@ def run_maintenance(
     reference=None,
 ) -> dict[str, Any]:
     retention_cfg.validate()
+    if isinstance(K, bool) or not isinstance(K, (int, np.integer)) or K < 1:
+        raise ValueError("Capacity K must be a positive integer")
     if retention_cfg.policy.startswith("removal"):
         return _sequential_removal(model, store, archive, K, retention_cfg, score_cfg,
                                    step=step, run_id=run_id, optimizer=optimizer,
@@ -143,7 +145,8 @@ def run_maintenance(
     cohorts = active_cohorts(model, reg_bins)
     biases = model.biases[:n_before].detach().cpu().numpy()
     scores = score_cases(ids, cohorts, biases, store, score_cfg)
-    dist = case_case_distance(model).cpu().numpy() if compute_distance else None
+    needs_distance = retention_cfg.policy == "kcenter" or retention_cfg.boundary_protect_fraction > 0
+    dist = case_case_distance(model).cpu().numpy() if compute_distance and needs_distance else None
     if retention_cfg.policy == "coverage_reachability":
         from .candidates import coverage_reachability
         if reference is None:
@@ -197,8 +200,6 @@ def _sequential_removal(model, store, archive, K, cfg, score_cfg, *, step, run_i
 
     if reference is None:
         raise ValueError("Removal needs designated maintenance reference queries")
-    if K < 1:
-        raise ValueError("K must be positive")
     n_before = model.case_count()
     original_ids = model.active_case_ids().cpu().numpy().copy()
     scores = score_cases(original_ids, active_cohorts(model, reg_bins),
