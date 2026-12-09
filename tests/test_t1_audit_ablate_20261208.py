@@ -884,3 +884,185 @@ def test_pilot_runner_records_validation_only_units_and_pilot_summary(monkeypatc
         assert len(g) == 3 and all(b == pytest.approx(10 * a) for a, b in zip(g, g[1:]))
     # (rendering these grids into the bc / la configs: test_configs_render_lambda_grids_and_yaml_round_trip)
     assert itc.task_config("regression__yacht")["params"]["tau"] == 0.5
+
+
+# --------------------------------------------------------------------------- phase 3: the fair test (2026-12-09)
+
+
+P3_NEW = ("ac_lb", "acg_lb", "acg_t", "entx_t", "msk_t", "all_t", "all_fin")
+
+
+def test_phase3_families_and_zero_lambda_only_in_all_fin(monkeypatch):
+    tat = _tool()
+    assert set(tat.P3_ARMS) == set(P3_NEW) | {"all_lb"}  # all_lb is the already-declared phase-3 family
+    assert all(aa.FAMILIES[tat.fam(a)]["phase"] == 3 for a in tat.P3_ARMS)
+    sw = {a: aa.family_switches(tat.fam(a)) for a in tat.P3_ARMS}
+    assert sw["ac_lb"] == aa.check_switches(aa.CONTROL) and sw["acg_lb"] == sw["acg_t"] == aa.check_switches(aa.ACG)
+    assert {k for k in aa.CONTROL if sw["entx_t"][k] != aa.CONTROL[k]} == {"normalizer"}
+    assert {k for k in aa.CONTROL if sw["msk_t"][k] != aa.CONTROL[k]} == {"pre_topk"}
+    assert sw["all_lb"] == sw["all_t"] == sw["all_fin"] == aa.check_switches(aa.ALL)
+    zero = dict(BASE, lambda_case_bias=0.0, lambda_expdist=0.0)
+    aa.check_parameters("nnknn_aa_all_fin", zero, "regression")
+    for fam in ("nnknn_aa_all", "nnknn_aa_all_t", "nnknn_aa_all_lb", "nnknn_aa_bc"):
+        with pytest.raises(ValueError, match="positive"):
+            aa.check_parameters(fam, dict(BASE, lambda_case_bias=0.0, **({"lambda_expdist": 0.1} if fam != "nnknn_aa_bc"
+                                                                          else {})), "regression")
+    with pytest.raises(ValueError):
+        aa.check_parameters("nnknn_aa_all_fin", dict(BASE, lambda_case_bias=-1.0, lambda_expdist=0.0), "regression")
+    # lambda 0 switches the term off: all_fin at (0, 0) trains exactly as ALL without the penalty and the locality
+    full = _split(monkeypatch, "regression")
+    with _quiet():
+        m0, i0 = aa.fit("nnknn_aa_all_fin", zero, _data(full), 7, 3, 2, _settings())
+        m1, i1 = aa.fit("nnknn_aa_all", dict(BASE), _data(full), 7, 3, 2, _settings(),
+                        switches=dict(aa.ALL, bias_penalty="none", locality="off"))
+    assert not i0["spec"]["bias_penalty_active"] and not i0["spec"]["locality_active"]
+    assert i0["history"][-1]["val_locality"] is None
+    assert _rel_close(aa.predict(m0, full.X_test), aa.predict(m1, full.X_test), rtol=1e-6)
+    # a positive lambda keeps the term on (the only change for every other family)
+    with _quiet():
+        _, i2 = aa.fit("nnknn_aa_all_fin", dict(BASE, lambda_case_bias=0.0, lambda_expdist=0.1), _data(full), 7, 2, 1,
+                       _settings())
+    assert i2["spec"]["locality_active"] and not i2["spec"]["bias_penalty_active"]
+
+
+def test_phase3_configs_budgets_grids_and_jobs(tmp_path, monkeypatch):
+    import yaml
+    tat = _tool()
+    sel = tat.selected_file()
+    assert len(sel) == 29
+    outs = dict((p.name, t) for p, t in tat.p3a_outputs(sel))
+    assert len(outs) == 87
+    for path, text in tat.p3a_outputs(sel):  # the committed phase-3a configs are up to date
+        assert path.read_text() == text, path.name
+    lb = yaml.safe_load(outs["regression__yacht__p3lb.yaml"])
+    assert lb["selection"] == "fixed" and (lb["refit_epochs"], lb["refit_patience"]) == (600, 60)
+    info = tat.task_info("regression__yacht")
+    assert lb["families"] == ["nnknn_aa_ac_lb", "nnknn_aa_acg_lb", "nnknn_aa_all_lb"]
+    assert {k: v[0] for k, v in lb["grids"]["nnknn_aa_ac_lb"].items()} == info["params"]
+    assert {k: v[0] for k, v in lb["grids"]["nnknn_aa_all_lb"].items()} == tat.p2_params("all", info, sel["regression__yacht"])
+    t = yaml.safe_load(outs["classification__zebra__p3t.yaml"])
+    assert (t["screen_epochs"], t["screen_patience"], t["refit_epochs"], t["refit_patience"], t["finalists"]) == (
+        60, 15, 300, 40, 3)  # the nnknn_acft re-selection settings
+    zi = tat.task_info("classification__zebra")
+    for f in ("nnknn_aa_acg_t", "nnknn_aa_entx_t", "nnknn_aa_msk_t"):
+        assert t["grids"][f]["tau"] == [f_ * zi["tau_ac"] for f_ in (0.5, 1.0, 2.0, 4.0)]
+    assert t["grids"]["nnknn_aa_msk_t"]["top_k"] == [5, 10, 20] and t["grids"]["nnknn_aa_acg_t"]["top_k"] == [10]
+    at = yaml.safe_load(outs["classification__zebra__p3at.yaml"])
+    g = at["grids"]["nnknn_aa_all_t"]
+    assert (at["refit_epochs"], at["refit_patience"], at["screen_epochs"]) == (600, 60, 60)
+    assert sel["classification__zebra"]["tau_acft"] in g["tau"] and len(g["tau"]) == 5  # tau_acft is off the x grid
+    assert g["lambda_case_bias"] == [sel["classification__zebra"]["lambda_b"]] and "lambda_expdist" not in g
+    # phase 3b at a given all_t selection: 0 is selectable, lambda_loc only on regression
+    monkeypatch.setattr(tat, "PACK", tmp_path)
+    sel3 = {k: dict(tau_all_t=2.0 * tat.task_info(k)["tau_ac"]) for k in sel}
+    outs_b = dict((p.name, t) for p, t in tat.p3b_outputs(sel, sel3))
+    assert len(outs_b) == 29
+    for name, stem, n in (("regression__yacht__p3c.yaml", "regression__yacht", 30),
+                          ("classification__iris__p3c.yaml", "classification__iris", 6)):
+        cfg = yaml.safe_load(outs_b[name])
+        gr = cfg["grids"]["nnknn_aa_all_fin"]
+        assert gr["lambda_case_bias"] == [0.0, 0.01, 0.1, 1.0, 10.0, 100.0] and gr["tau"] == [sel3[stem]["tau_all_t"]]
+        assert gr.get("lambda_expdist", None) == ([0.0, 0.001, 0.01, 0.1, 1.0] if n == 30 else None)
+        (tmp_path / name).write_text(outs_b[name])
+        cands = tat.arm_candidates_from(tmp_path / name, stem, "all_fin")
+        assert len(cands) == n
+        for p in cands.values():
+            aa.check_parameters("nnknn_aa_all_fin", p, tat.task_type_of(stem))
+        with pytest.raises(ValueError, match="budget"):  # the 600/60 config is refused for a 300/40 arm
+            tat.arm_candidates_from(tmp_path / name, stem, "all")
+    # the job lines: one training line per task and family, pair RF per task, seed and arm
+    tasks = list(tat.stems())
+    counts = {ph: len(tat.phase_jobs(ph, tasks, sel=sel)) for ph in ("3a", "3b", "rf3a", "rf3b", "summary3")}
+    assert counts == {"3a": 203, "3b": 29, "rf3a": 609, "rf3b": 87, "summary3": 1}
+    s3 = tat.phase_jobs("summary3", tasks)[0]
+    assert s3["argv"][-2:] == ["--upto", "3"] and s3["name"] == "aa_summary3"
+    j = next(x for x in tat.phase_jobs("3a", ["regression__yacht"], sel=sel) if x["name"].endswith("_all_t"))
+    assert j["argv"][2].endswith("regression__yacht__p3at.yaml") and j["argv"][4] == "nnknn_aa_all_t"
+    assert tat.p3_candidates("all_fin", info, None) == 30 and tat.p3_candidates("msk_t", info, None) == 12
+
+
+def test_compute_selected_p3_reads_the_all_t_evaluation_units(monkeypatch):
+    tat = _tool()
+    asked = []
+    monkeypatch.setattr(tat, "selected_value", lambda stem, arm, seeds, root=None, key=None:
+                        asked.append((arm, key)) or (1.0, [f"{arm}-{stem}"]))
+    out = tat.compute_selected_p3(["regression__yacht"])
+    assert asked == [("all_t", "tau")]
+    assert out["regression__yacht"]["tau_all_t"] == 1.0 and out["regression__yacht"]["ratio_to_tau_ac"] == 2.0
+
+
+def test_summarize_phase3_comparisons_by_task_type_and_p7_untestable(tmp_path, monkeypatch):
+    import csv
+    tat = _tool()
+    tasks, seeds = list(tat.stems()), list(tat.SEEDS)
+    arms = tat.expected_arms(3)
+    assert set(tat.P3_ARMS) <= set(arms)
+    cells = _fake_cells(tat, tasks, arms, seeds, np.random.default_rng(1))
+    diag = [dict(task=t, seed=s, arm=a, n_queries=50, top1_collapsed=0, tiny_true_mass_share=0.0,
+                 train_tiny_true_mass_best=0.0, train_tiny_true_mass_max=0.0, epochs_run=600, best_epoch=590,
+                 hit_budget=True)
+            for t in tasks for s in seeds for a in arms]
+    sel = {t: {"acg_t.tau": 1.0, "msk_t.tau": 0.5, "msk_t.top_k": 5, "all_fin.lambda_case_bias": 0.0,
+               "all_fin.lambda_expdist": 1.0} for t in tasks}
+    monkeypatch.setattr(tat, "collect", lambda *a, **k: (cells, diag, sel, [], []))
+    monkeypatch.setattr(tat, "ll_flags", lambda: {"regression__yacht": True})
+    monkeypatch.setattr(tat, "selected_file", lambda: {})
+    monkeypatch.setattr(tat, "pilot_table", lambda root=None: ([], "no pilot plan"))
+    monkeypatch.setattr(tat, "lambda_curves", lambda *a, **k: [])
+    out = tmp_path / "res"
+    with _quiet():
+        assert tat.summarize("aa_test", tasks, seeds, out, upto=3) == 0
+    comp = list(csv.DictReader(open(out / "comparisons.csv")))
+    prim = [r for r in comp if r["kind"] == "primary"]
+    for scope, n in (("all", 29), ("classification", 14), ("regression", 15)):
+        got = {(r["hfamily"], r["A"], r["B"]) for r in prim if r["scope"] == scope and r["pipeline"] == "ret"
+               and r["hfamily"] in ("H6", "H7", "H8")}
+        assert got == {("H6", "acg_t", "ac"), ("H6", "acg_lb", "ac_lb"), ("H7", "entx_t", "ac"), ("H7", "msk_t", "ac"),
+                       ("H8", "all_lb", "ac_lb"), ("H8", "all_fin", "ac_lb"), ("H8", "all_fin", "ac")}, scope
+        assert all(r["tasks"] == str(n) for r in prim if r["scope"] == scope and r["hfamily"] == "H8")
+    h7 = next(r for r in prim if r["A"] == "entx_t" and r["scope"] == "all" and r["pipeline"] == "ret")
+    assert h7["helps_if"] == "GMR > 1" and h7["role"] == "fair reverse"
+    refs = {(r["point"], r["A"], r["B"]) for r in comp if r["kind"] == "reference" and r["scope"] == "all"}
+    assert {("budget", "ac_lb", "ac"), ("P11", "all_t", "all_lb"), ("coef", "all_fin", "all_t")} <= refs
+    # P7: every classification unit recorded zero true-class mass below the floor -> untestable, not "no effect"
+    p7 = [r for r in prim if r["point"] == "P7"]
+    assert p7 and all(r["reading"] == tat.P7_UNTESTABLE for r in p7)
+    p7md = (out / "audit_points" / "P7-log-space-class-loss.md").read_text()
+    assert "untestable on these tasks" in p7md and "no detectable difference" not in p7md
+    assert "untestable on these tasks" in (out / "ablation_matrix.md").read_text()
+    block = (out / "audit_points" / "PHASE3-fair-test.md").read_text()
+    for needle in ("Scope all:", "Scope classification:", "Scope regression:", "| fair headline | all_fin vs ac | ret |",
+                   "| fair reverse | msk_t vs ac | rf |", "all_fin.lambda_case_bias.where", "zero: 29", "hit_budget"):
+        assert needle in block, needle
+    assert block.rstrip().endswith("Conclusion:") and block.count("Conclusion:") == 1
+    srows = list(csv.DictReader(open(out / "selected_p3.csv")))
+    assert srows[0]["msk_t.top_k"] == "5" and srows[0]["all_fin.lambda_case_bias.where"] == "zero"
+    assert next(r for r in srows if r["task"] == "regression__yacht")["all_fin.lambda_expdist.where"] == "upper edge"
+    app = (out / "audit_append.md").read_text()
+    assert app.count("Conclusion:") == len(tat.POINTS) + 2  # + the headline and the phase-3 block
+    assert "fair add-one ret" in (out / "ablation_matrix.md").read_text()
+    assert __import__("json").loads((out / "summary.json").read_text())["p7_log_space"] == "untestable"
+    # one unit with true-class mass in (0, 1e-6) on some epoch makes P7 testable: the declared reading again
+    diag[0] = dict(diag[0], task="classification__iris", train_tiny_true_mass_max=0.01)
+    with _quiet():
+        assert tat.summarize("aa_test", tasks, seeds, out, upto=3) == 0
+    comp = list(csv.DictReader(open(out / "comparisons.csv")))
+    assert not any(r["reading"].startswith("untestable") for r in comp)
+    assert tat.p7_status([]) is None
+
+
+def test_phase3_declaration_and_unit_paths(tmp_path):
+    tat = _tool()
+    text = (tat.PACK / "DECLARATION.md").read_text(encoding="utf-8")
+    for word in ("## 8. Phase 3", "2026-12-09", "nnknn_aa_all_fin", "selected_p3.json", "600/60", "{0, 0.01, 0.1, 1, 10, 100}",
+                 "{0, 0.001, 0.01, 0.1, 1}", "untestable on these tasks", "F1", "F6"):
+        assert word in text, word
+    from model.common.tracking import MAX_PATH
+    from model.t1 import records
+    from tools import t1_insert_clean as itc
+    root = tmp_path.resolve()
+    units = [(s, tat.fam(a), stage, "0" * 16, sd) for s in tat.stems() for a in tat.P3_ARMS
+             for stage, sd in (("evaluation", "s52"), ("screen", "s21"), ("refit", "s21"))]
+    units += [(itc.EXPERIMENT, s, u, "s52") for s in tat.stems() for u in tat.planned_units(tat.P3_ARMS)]
+    longest = max(records.event_path_length(tat.DEFAULT_STUDY, *u, root=root) for u in units)
+    assert longest - len(str(root)) + len("/mnt/largedata/NN-KNN/runs") < MAX_PATH - 20
