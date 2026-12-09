@@ -1,0 +1,769 @@
+{
+ "generated_by": "tools/t1_audit_ablate.py configs --phase 2",
+ "rule": {
+  "lambdas": "the grid's selection on dev seeds 20/21 (bc / la evaluation units)",
+  "ll": "MAD == 0 or |ln sigma_y^2| > ln 4, at most 5 (MAD == 0 first, then the largest |ln sigma_y^2|); sigma_y = median over the dev splits 20 / 21",
+  "tau_acft": "the recorded nnknn_acft evaluation units"
+ },
+ "status": "exploratory, our choice, not a PI decision",
+ "tasks": {
+  "classification__balance": {
+   "lambda_b": 10.0,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__balance/nnknn_acft/evaluation/d5e86f6da9c71182/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__balance/nnknn_acft/evaluation/d5e86f6da9c71182/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__balance/nnknn_acft/evaluation/d5e86f6da9c71182/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__balance/nnknn_aa_bc/evaluation/7e4678a582c44efa/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__balance/nnknn_aa_bc/evaluation/7e4678a582c44efa/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__balance/nnknn_aa_bc/evaluation/7e4678a582c44efa/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_acft": 2.0
+  },
+  "classification__breast_cancer": {
+   "lambda_b": 1.0,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__breast_cancer/nnknn_acft/evaluation/1a6eb7fe188051df/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__breast_cancer/nnknn_acft/evaluation/1a6eb7fe188051df/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__breast_cancer/nnknn_acft/evaluation/1a6eb7fe188051df/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__breast_cancer/nnknn_aa_bc/evaluation/85056fc8348df8d4/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__breast_cancer/nnknn_aa_bc/evaluation/85056fc8348df8d4/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__breast_cancer/nnknn_aa_bc/evaluation/85056fc8348df8d4/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_acft": 1.0
+  },
+  "classification__digits": {
+   "lambda_b": 1.0,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__digits/nnknn_acft/evaluation/0dafe332cc384a92/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__digits/nnknn_acft/evaluation/0dafe332cc384a92/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__digits/nnknn_acft/evaluation/0dafe332cc384a92/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__digits/nnknn_aa_bc/evaluation/94372d05d924b279/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__digits/nnknn_aa_bc/evaluation/94372d05d924b279/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__digits/nnknn_aa_bc/evaluation/94372d05d924b279/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_acft": 0.5
+  },
+  "classification__iris": {
+   "lambda_b": 0.1,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__iris/nnknn_acft/evaluation/1a6eb7fe188051df/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__iris/nnknn_acft/evaluation/1a6eb7fe188051df/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__iris/nnknn_acft/evaluation/1a6eb7fe188051df/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__iris/nnknn_aa_bc/evaluation/bfda5c0c34815090/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__iris/nnknn_aa_bc/evaluation/bfda5c0c34815090/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__iris/nnknn_aa_bc/evaluation/bfda5c0c34815090/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_acft": 1.0
+  },
+  "classification__tabarena_363614": {
+   "lambda_b": 0.1,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363614/nnknn_acft/evaluation/9d38084b1b101794/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363614/nnknn_acft/evaluation/9d38084b1b101794/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363614/nnknn_acft/evaluation/9d38084b1b101794/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363614/nnknn_aa_bc/evaluation/8c9638a60bdf32bd/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363614/nnknn_aa_bc/evaluation/8c9638a60bdf32bd/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363614/nnknn_aa_bc/evaluation/8c9638a60bdf32bd/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_acft": 0.25
+  },
+  "classification__tabarena_363623": {
+   "lambda_b": 0.1,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363623/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363623/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363623/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363623/nnknn_aa_bc/evaluation/9b80baf9a93285f4/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363623/nnknn_aa_bc/evaluation/9b80baf9a93285f4/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363623/nnknn_aa_bc/evaluation/9b80baf9a93285f4/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_acft": 1.0
+  },
+  "classification__tabarena_363626": {
+   "lambda_b": 0.1,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363626/nnknn_acft/evaluation/e5d5a755c5565fe3/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363626/nnknn_acft/evaluation/e5d5a755c5565fe3/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363626/nnknn_acft/evaluation/e5d5a755c5565fe3/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363626/nnknn_aa_bc/evaluation/d067ddbb550e7373/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363626/nnknn_aa_bc/evaluation/d067ddbb550e7373/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363626/nnknn_aa_bc/evaluation/d067ddbb550e7373/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_acft": 0.25
+  },
+  "classification__tabarena_363681": {
+   "lambda_b": 0.1,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363681/nnknn_acft/evaluation/e198ddb9621fa522/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363681/nnknn_acft/evaluation/e198ddb9621fa522/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363681/nnknn_acft/evaluation/e198ddb9621fa522/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363681/nnknn_aa_bc/evaluation/0f33bc1c8cab32d6/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363681/nnknn_aa_bc/evaluation/0f33bc1c8cab32d6/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363681/nnknn_aa_bc/evaluation/0f33bc1c8cab32d6/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_acft": 0.5
+  },
+  "classification__tabarena_363702": {
+   "lambda_b": 10.0,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363702/nnknn_acft/evaluation/e198ddb9621fa522/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363702/nnknn_acft/evaluation/e198ddb9621fa522/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363702/nnknn_acft/evaluation/e198ddb9621fa522/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363702/nnknn_aa_bc/evaluation/d446729a7766aba3/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363702/nnknn_aa_bc/evaluation/d446729a7766aba3/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363702/nnknn_aa_bc/evaluation/d446729a7766aba3/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_acft": 0.5
+  },
+  "classification__tabarena_363704": {
+   "lambda_b": 1.0,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363704/nnknn_acft/evaluation/1a6eb7fe188051df/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363704/nnknn_acft/evaluation/1a6eb7fe188051df/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363704/nnknn_acft/evaluation/1a6eb7fe188051df/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363704/nnknn_aa_bc/evaluation/b103178c7e6fcebf/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363704/nnknn_aa_bc/evaluation/b103178c7e6fcebf/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363704/nnknn_aa_bc/evaluation/b103178c7e6fcebf/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_acft": 1.0
+  },
+  "classification__tabarena_363711": {
+   "lambda_b": 10.0,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363711/nnknn_acft/evaluation/58b70c2de4ac90b7/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363711/nnknn_acft/evaluation/58b70c2de4ac90b7/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__tabarena_363711/nnknn_acft/evaluation/58b70c2de4ac90b7/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363711/nnknn_aa_bc/evaluation/048467b770f64772/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363711/nnknn_aa_bc/evaluation/048467b770f64772/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363711/nnknn_aa_bc/evaluation/048467b770f64772/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_acft": 2.0
+  },
+  "classification__wine": {
+   "lambda_b": 10.0,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__wine/nnknn_acft/evaluation/66041d0fd730901b/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__wine/nnknn_acft/evaluation/66041d0fd730901b/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__wine/nnknn_acft/evaluation/66041d0fd730901b/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__wine/nnknn_aa_bc/evaluation/7e4678a582c44efa/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__wine/nnknn_aa_bc/evaluation/7e4678a582c44efa/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__wine/nnknn_aa_bc/evaluation/7e4678a582c44efa/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_acft": 0.5
+  },
+  "classification__zebra": {
+   "lambda_b": 1.0,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__zebra/nnknn_acft/evaluation/e5d5a755c5565fe3/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__zebra/nnknn_acft/evaluation/e5d5a755c5565fe3/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__zebra/nnknn_acft/evaluation/e5d5a755c5565fe3/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra/nnknn_aa_bc/evaluation/83691c678d1bb482/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra/nnknn_aa_bc/evaluation/83691c678d1bb482/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra/nnknn_aa_bc/evaluation/83691c678d1bb482/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_acft": 0.25
+  },
+  "classification__zebra_special": {
+   "lambda_b": 10.0,
+   "lambda_loc": null,
+   "ll_flag": false,
+   "mad_zero": null,
+   "sigma_y": null,
+   "sigma_y_seeds": null,
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__zebra_special/nnknn_acft/evaluation/e5d5a755c5565fe3/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__zebra_special/nnknn_acft/evaluation/e5d5a755c5565fe3/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/classification__zebra_special/nnknn_acft/evaluation/e5d5a755c5565fe3/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra_special/nnknn_aa_bc/evaluation/df89ff8cf7aeb5d1/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra_special/nnknn_aa_bc/evaluation/df89ff8cf7aeb5d1/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra_special/nnknn_aa_bc/evaluation/df89ff8cf7aeb5d1/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_acft": 0.25
+  },
+  "regression__abalone": {
+   "lambda_b": 0.1,
+   "lambda_loc": 0.01,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 0.929656615948677,
+   "sigma_y_seeds": {
+    "20": 0.9301821072399615,
+    "21": 0.9291311246573924
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__abalone/nnknn_acft/evaluation/1a6eb7fe188051df/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__abalone/nnknn_acft/evaluation/1a6eb7fe188051df/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__abalone/nnknn_acft/evaluation/1a6eb7fe188051df/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__abalone/nnknn_aa_bc/evaluation/bfda5c0c34815090/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__abalone/nnknn_aa_bc/evaluation/bfda5c0c34815090/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__abalone/nnknn_aa_bc/evaluation/bfda5c0c34815090/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__abalone/nnknn_aa_la/evaluation/7d31f0ae1b9f4583/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__abalone/nnknn_aa_la/evaluation/7d31f0ae1b9f4583/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__abalone/nnknn_aa_la/evaluation/7d31f0ae1b9f4583/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_acft": 1.0
+  },
+  "regression__airfoil": {
+   "lambda_b": 0.1,
+   "lambda_loc": 0.1,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 1.0631617810696363,
+   "sigma_y_seeds": {
+    "20": 1.0588256494492292,
+    "21": 1.0674979126900435
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__airfoil/nnknn_acft/evaluation/6fe09c36d263e39d/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__airfoil/nnknn_acft/evaluation/6fe09c36d263e39d/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__airfoil/nnknn_acft/evaluation/6fe09c36d263e39d/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__airfoil/nnknn_aa_bc/evaluation/534de0cf2313e78a/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__airfoil/nnknn_aa_bc/evaluation/534de0cf2313e78a/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__airfoil/nnknn_aa_bc/evaluation/534de0cf2313e78a/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__airfoil/nnknn_aa_la/evaluation/6d4812fb8926fd83/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__airfoil/nnknn_aa_la/evaluation/6d4812fb8926fd83/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__airfoil/nnknn_aa_la/evaluation/6d4812fb8926fd83/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_acft": 0.5
+  },
+  "regression__body_fat": {
+   "lambda_b": 10.0,
+   "lambda_loc": 0.01,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 1.1070110693517141,
+   "sigma_y_seeds": {
+    "20": 1.1094673913871869,
+    "21": 1.1045547473162411
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__body_fat/nnknn_acft/evaluation/e198ddb9621fa522/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__body_fat/nnknn_acft/evaluation/e198ddb9621fa522/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__body_fat/nnknn_acft/evaluation/e198ddb9621fa522/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__body_fat/nnknn_aa_bc/evaluation/24cda5f5b4822a92/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__body_fat/nnknn_aa_bc/evaluation/24cda5f5b4822a92/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__body_fat/nnknn_aa_bc/evaluation/24cda5f5b4822a92/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__body_fat/nnknn_aa_la/evaluation/dfe1166497e68d4a/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__body_fat/nnknn_aa_la/evaluation/dfe1166497e68d4a/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__body_fat/nnknn_aa_la/evaluation/dfe1166497e68d4a/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_acft": 0.5
+  },
+  "regression__car": {
+   "lambda_b": 1.0,
+   "lambda_loc": 0.01,
+   "ll_flag": true,
+   "mad_zero": false,
+   "sigma_y": 0.31600184400379655,
+   "sigma_y_seeds": {
+    "20": 0.3221237313866615,
+    "21": 0.3098799566209316
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__car/nnknn_acft/evaluation/8e42112f4582e250/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__car/nnknn_acft/evaluation/8e42112f4582e250/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__car/nnknn_acft/evaluation/8e42112f4582e250/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__car/nnknn_aa_bc/evaluation/b3b5b3a30a78bcc0/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__car/nnknn_aa_bc/evaluation/b3b5b3a30a78bcc0/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__car/nnknn_aa_bc/evaluation/b3b5b3a30a78bcc0/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__car/nnknn_aa_la/evaluation/d3368e0e0fa91252/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__car/nnknn_aa_la/evaluation/d3368e0e0fa91252/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__car/nnknn_aa_la/evaluation/d3368e0e0fa91252/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_acft": 0.25
+  },
+  "regression__diabets": {
+   "lambda_b": 0.1,
+   "lambda_loc": 0.01,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 1.158133760726452,
+   "sigma_y_seeds": {
+    "20": 1.1330298977941273,
+    "21": 1.1832376236587763
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__diabets/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__diabets/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__diabets/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__diabets/nnknn_aa_bc/evaluation/8d31ef55026d1820/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__diabets/nnknn_aa_bc/evaluation/8d31ef55026d1820/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__diabets/nnknn_aa_bc/evaluation/8d31ef55026d1820/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__diabets/nnknn_aa_la/evaluation/6aa3924132ee63fd/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__diabets/nnknn_aa_la/evaluation/6aa3924132ee63fd/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__diabets/nnknn_aa_la/evaluation/6aa3924132ee63fd/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_acft": 1.0
+  },
+  "regression__energy_efficiency": {
+   "lambda_b": 10.0,
+   "lambda_loc": 1.0,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 1.2495753208369016,
+   "sigma_y_seeds": {
+    "20": 1.380325821107626,
+    "21": 1.1188248205661773
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__energy_efficiency/nnknn_acft/evaluation/e198ddb9621fa522/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__energy_efficiency/nnknn_acft/evaluation/e198ddb9621fa522/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__energy_efficiency/nnknn_acft/evaluation/e198ddb9621fa522/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__energy_efficiency/nnknn_aa_bc/evaluation/df89ff8cf7aeb5d1/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__energy_efficiency/nnknn_aa_bc/evaluation/df89ff8cf7aeb5d1/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__energy_efficiency/nnknn_aa_bc/evaluation/df89ff8cf7aeb5d1/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__energy_efficiency/nnknn_aa_la/evaluation/5bdb4cea8b51a5bb/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__energy_efficiency/nnknn_aa_la/evaluation/5bdb4cea8b51a5bb/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__energy_efficiency/nnknn_aa_la/evaluation/5bdb4cea8b51a5bb/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_acft": 0.5
+  },
+  "regression__student_performance": {
+   "lambda_b": 0.1,
+   "lambda_loc": 0.1,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 0.8975575782425701,
+   "sigma_y_seeds": {
+    "20": 0.9323420540705323,
+    "21": 0.8627731024146079
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__student_performance/nnknn_acft/evaluation/4c51e23e092310b1/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__student_performance/nnknn_acft/evaluation/4c51e23e092310b1/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__student_performance/nnknn_acft/evaluation/4c51e23e092310b1/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__student_performance/nnknn_aa_bc/evaluation/d067ddbb550e7373/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__student_performance/nnknn_aa_bc/evaluation/d067ddbb550e7373/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__student_performance/nnknn_aa_bc/evaluation/d067ddbb550e7373/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__student_performance/nnknn_aa_la/evaluation/415c3023dc57618b/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__student_performance/nnknn_aa_la/evaluation/415c3023dc57618b/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__student_performance/nnknn_aa_la/evaluation/415c3023dc57618b/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_acft": 2.0
+  },
+  "regression__tabarena_363625": {
+   "lambda_b": 0.1,
+   "lambda_loc": 0.01,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 0.9812521515883506,
+   "sigma_y_seeds": {
+    "20": 0.9852696160197257,
+    "21": 0.9772346871569753
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363625/nnknn_acft/evaluation/6fe09c36d263e39d/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363625/nnknn_acft/evaluation/6fe09c36d263e39d/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363625/nnknn_acft/evaluation/6fe09c36d263e39d/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363625/nnknn_aa_bc/evaluation/bfda5c0c34815090/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363625/nnknn_aa_bc/evaluation/bfda5c0c34815090/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363625/nnknn_aa_bc/evaluation/bfda5c0c34815090/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363625/nnknn_aa_la/evaluation/7d31f0ae1b9f4583/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363625/nnknn_aa_la/evaluation/7d31f0ae1b9f4583/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363625/nnknn_aa_la/evaluation/7d31f0ae1b9f4583/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_acft": 0.5
+  },
+  "regression__tabarena_363631": {
+   "lambda_b": 1.0,
+   "lambda_loc": 0.01,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 0.6279348751723766,
+   "sigma_y_seeds": {
+    "20": 0.615200780314207,
+    "21": 0.6406689700305461
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363631/nnknn_acft/evaluation/d5e86f6da9c71182/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363631/nnknn_acft/evaluation/d5e86f6da9c71182/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363631/nnknn_acft/evaluation/d5e86f6da9c71182/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363631/nnknn_aa_bc/evaluation/c39f55d5d65182d9/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363631/nnknn_aa_bc/evaluation/c39f55d5d65182d9/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363631/nnknn_aa_bc/evaluation/c39f55d5d65182d9/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363631/nnknn_aa_la/evaluation/f881f3d7723a9203/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363631/nnknn_aa_la/evaluation/f881f3d7723a9203/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363631/nnknn_aa_la/evaluation/f881f3d7723a9203/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_acft": 2.0
+  },
+  "regression__tabarena_363675": {
+   "lambda_b": 1.0,
+   "lambda_loc": 0.1,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 0.6184359175421297,
+   "sigma_y_seeds": {
+    "20": 0.6008789554730057,
+    "21": 0.6359928796112537
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363675/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363675/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363675/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363675/nnknn_aa_bc/evaluation/83691c678d1bb482/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363675/nnknn_aa_bc/evaluation/83691c678d1bb482/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363675/nnknn_aa_bc/evaluation/83691c678d1bb482/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363675/nnknn_aa_la/evaluation/2375423ab53a673f/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363675/nnknn_aa_la/evaluation/2375423ab53a673f/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363675/nnknn_aa_la/evaluation/2375423ab53a673f/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_acft": 1.0
+  },
+  "regression__tabarena_363686": {
+   "lambda_b": 1.0,
+   "lambda_loc": 0.01,
+   "ll_flag": true,
+   "mad_zero": false,
+   "sigma_y": 0.4285641610315157,
+   "sigma_y_seeds": {
+    "20": 0.426266667419672,
+    "21": 0.43086165464335935
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363686/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363686/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363686/nnknn_acft/evaluation/74c0f7a9f94d4a3d/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363686/nnknn_aa_bc/evaluation/83691c678d1bb482/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363686/nnknn_aa_bc/evaluation/83691c678d1bb482/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363686/nnknn_aa_bc/evaluation/83691c678d1bb482/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363686/nnknn_aa_la/evaluation/6aa3924132ee63fd/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363686/nnknn_aa_la/evaluation/6aa3924132ee63fd/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363686/nnknn_aa_la/evaluation/6aa3924132ee63fd/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_acft": 1.0
+  },
+  "regression__tabarena_363693": {
+   "lambda_b": 1.0,
+   "lambda_loc": 0.1,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 0.8189473805755376,
+   "sigma_y_seeds": {
+    "20": 0.8360394564986229,
+    "21": 0.8018553046524525
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363693/nnknn_acft/evaluation/e5d5a755c5565fe3/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363693/nnknn_acft/evaluation/e5d5a755c5565fe3/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363693/nnknn_acft/evaluation/e5d5a755c5565fe3/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363693/nnknn_aa_bc/evaluation/b3ff08c70bf684a0/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363693/nnknn_aa_bc/evaluation/b3ff08c70bf684a0/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363693/nnknn_aa_bc/evaluation/b3ff08c70bf684a0/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363693/nnknn_aa_la/evaluation/d21b0abc8eddb873/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363693/nnknn_aa_la/evaluation/d21b0abc8eddb873/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363693/nnknn_aa_la/evaluation/d21b0abc8eddb873/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_acft": 0.25
+  },
+  "regression__tabarena_363705": {
+   "lambda_b": 0.1,
+   "lambda_loc": 0.1,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 0.7213905884362757,
+   "sigma_y_seeds": {
+    "20": 0.744756553401053,
+    "21": 0.6980246234714984
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363705/nnknn_acft/evaluation/e5d5a755c5565fe3/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363705/nnknn_acft/evaluation/e5d5a755c5565fe3/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__tabarena_363705/nnknn_acft/evaluation/e5d5a755c5565fe3/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363705/nnknn_aa_bc/evaluation/9b80baf9a93285f4/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363705/nnknn_aa_bc/evaluation/9b80baf9a93285f4/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363705/nnknn_aa_bc/evaluation/9b80baf9a93285f4/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363705/nnknn_aa_la/evaluation/d21b0abc8eddb873/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363705/nnknn_aa_la/evaluation/d21b0abc8eddb873/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363705/nnknn_aa_la/evaluation/d21b0abc8eddb873/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_acft": 0.25
+  },
+  "regression__wine": {
+   "lambda_b": 10.0,
+   "lambda_loc": 1.0,
+   "ll_flag": false,
+   "mad_zero": false,
+   "sigma_y": 1.6929964974761007,
+   "sigma_y_seeds": {
+    "20": 1.7101599320501089,
+    "21": 1.6758330629020928
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__wine/nnknn_acft/evaluation/8e42112f4582e250/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__wine/nnknn_acft/evaluation/8e42112f4582e250/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__wine/nnknn_acft/evaluation/8e42112f4582e250/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__wine/nnknn_aa_bc/evaluation/b3094b30c1a9c5a8/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__wine/nnknn_aa_bc/evaluation/b3094b30c1a9c5a8/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__wine/nnknn_aa_bc/evaluation/b3094b30c1a9c5a8/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__wine/nnknn_aa_la/evaluation/ee2389bd836fd044/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__wine/nnknn_aa_la/evaluation/ee2389bd836fd044/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__wine/nnknn_aa_la/evaluation/ee2389bd836fd044/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_acft": 0.25
+  },
+  "regression__yacht": {
+   "lambda_b": 0.1,
+   "lambda_loc": 0.1,
+   "ll_flag": true,
+   "mad_zero": false,
+   "sigma_y": 0.2675547326803207,
+   "sigma_y_seeds": {
+    "20": 0.23637701137661932,
+    "21": 0.29873245398402215
+   },
+   "sources": {
+    "acft": [
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__yacht/nnknn_acft/evaluation/0dafe332cc384a92/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__yacht/nnknn_acft/evaluation/0dafe332cc384a92/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/allcase_fix_20261206_r760/regression__yacht/nnknn_acft/evaluation/0dafe332cc384a92/s52"
+    ],
+    "bc": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__yacht/nnknn_aa_bc/evaluation/e46676d6f9282835/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__yacht/nnknn_aa_bc/evaluation/e46676d6f9282835/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__yacht/nnknn_aa_bc/evaluation/e46676d6f9282835/s52"
+    ],
+    "la": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__yacht/nnknn_aa_la/evaluation/6c98e1f7ed070176/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__yacht/nnknn_aa_la/evaluation/6c98e1f7ed070176/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__yacht/nnknn_aa_la/evaluation/6c98e1f7ed070176/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_acft": 0.5
+  }
+ }
+}
