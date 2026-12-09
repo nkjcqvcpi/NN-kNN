@@ -12,22 +12,27 @@ TRAINED by tools/t1_grid_search.py with the configs this tool writes. Sub-comman
         results/t1/<pilot study>/pilot.csv. Exit 2: a pilot unit is missing; 3: no lambda reached the ratio, rerun the
         pilot with one more decade (``jobs --phase pilot --extend``) and call ``pilot-summary --extend``; 4: the
         declared extension did not reach it either (stop and ask).
-    configs --phase 1|2 [--check]
+    configs --phase 1|2|3a|3b [--check]
         phase 1: <task>__p1.yaml (fixed: idd, dloo, entx, msk, gid) from committed files only, and <task>__bc.yaml /
         <task>__la.yaml (grid over the pilot's three lambdas; needs lambda_grid.json). Phase 2: reads the bc / la
         evaluation units (selected lambdas) and the recorded nnknn_acft evaluation units (tau_acft) from runs/, the
         training targets of the dev-seed 20 / 21 splits (sigma_y for the ll flag, no training), writes selected.json
-        and <task>__p2.yaml.
-    jobs --phase pilot|1|rf1|2|rf2|summary --out FILE.jsonl
+        and <task>__p2.yaml. Phase 3a (fair test, DECLARATION section 8; committed files only): <task>__p3lb.yaml (fixed
+        ac_lb, acg_lb, all_lb at 600/60), <task>__p3t.yaml (grids: acg_t, entx_t over tau, msk_t over tau x K, at
+        300/40), <task>__p3at.yaml (grid: all_t over tau at 600/60). Phase 3b: reads the all_t evaluation units (tau
+        selected on dev seeds), writes selected_p3.json and <task>__p3c.yaml (grid: all_fin over lambda_b x lambda_loc
+        with 0 selectable, at the all_t tau, 600/60).
+    jobs --phase pilot|1|rf1|2|rf2|summary|3a|rf3a|3b|rf3b|summary3 --out FILE.jsonl
         job lines for the r760 supervisor queue (name, cwd, argv, log, est_seconds, mem_gb; no dependencies: each phase
         is its own file, appended by hand when the previous one has finished).
     pairrf --study S --tasks .. --seeds .. --arms ..
         the pair random-forest adapter on recorded evaluation units through tools/t1_insert_clean.adapter_arm unchanged
         (K = 10, Heuzi's local pair RF leaf 5 / 20, res/ren chosen on validation, test once). Nothing is retrained.
-    summarize --study S [--upto 1|2]
+    summarize --study S [--upto 1|2|3]
         reads runs/ only; writes results/t1/<study>/ (csv files, ablation_matrix.md, audit_points/<point>.md with a
         blank Conclusion line each, audit_append.md). Exit 2 when a unit is missing (completeness.csv lists them), so
-        it can run after phase 1 alone (``--upto 1`` expects phase-1 arms only).
+        it can run after phase 1 alone (``--upto 1`` expects phase-1 arms only; ``--upto 3`` adds the phase-3 arms,
+        the fair-test comparisons and audit_points/PHASE3-fair-test.md).
 """
 from __future__ import annotations
 
@@ -99,6 +104,27 @@ CONFIG_OF = {**{a: "p1" for a in P1_FIXED}, "bc": "bc", "la": "la", **{a: "p2" f
 LAMBDA_KEY = {"bc": "lambda_case_bias", "la": "lambda_expdist"}
 assert set(AA_ARMS) == {f[len("nnknn_aa_"):] for p in (1, 2) for f in aa.PHASES[p]}
 
+# phase 3 (2026-12-09, DECLARATION section 8): the fair test of the audited choices. Stage 3a needs committed files
+# only; 3b (all_fin) needs the tau that all_t selected.
+LONG = (600, 60)  # the longer budget (refit epochs, patience)
+TAU_FACTORS = (0.5, 1.0, 2.0, 4.0)  # tau grid = factor x tau_ac
+MSK_KS = (5, 10, 20)  # mask K, selected jointly with tau
+BIAS_GRID3 = (0.0, 0.01, 0.1, 1.0, 10.0, 100.0)  # lambda_case_bias inside ALL, 0 selectable
+LOC_GRID3 = (0.0, 0.001, 0.01, 0.1, 1.0)  # lambda_expdist inside ALL (regression), 0 selectable
+P3_FIXED = ("ac_lb", "acg_lb", "all_lb")
+P3_TAU = ("acg_t", "entx_t", "msk_t", "all_t")
+P3A_ARMS = P3_FIXED + P3_TAU
+P3B_ARMS = ("all_fin",)
+P3_ARMS = P3A_ARMS + P3B_ARMS
+P3_GRID = P3_TAU + P3B_ARMS
+RF3A_ARMS, RF3B_ARMS = P3A_ARMS, P3B_ARMS
+CONFIG_OF.update(ac_lb="p3lb", acg_lb="p3lb", all_lb="p3lb", acg_t="p3t", entx_t="p3t", msk_t="p3t", all_t="p3at",
+                 all_fin="p3c")
+BUDGET_OF = {a: LONG for a in ("ac_lb", "acg_lb", "all_lb", "all_t", "all_fin")}  # others: the control's 300 / 40
+P3_SELECTS = {"acg_t": ("tau",), "entx_t": ("tau",), "msk_t": ("tau", "top_k"), "all_t": ("tau",),
+              "all_fin": ("lambda_case_bias", "lambda_expdist")}
+assert all(aa.FAMILIES[fam(a)]["phase"] == 3 for a in P3_ARMS)
+
 # (n_train, input width D, r760 seconds per nnknn_ac fit, r760 eval seconds, recorded peak RSS GB) per task: the
 # insert_clean sizing of 2026-12-07 (r760-recorded fit times of allcase_fix_20261206_r760). For job estimates only.
 SIZES = {
@@ -123,7 +149,7 @@ SIZES = {
     "regression__yacht": (184, 6, 30, 2, 0.76)}
 # training-time factor of an arm against one nnknn_ac fit (margins, not measured): the exact entmax backward and the
 # first-batch split gradients cost more; locality adds a top-K pass per batch and on validation
-SLOW = {"entx": 2.0, "gid": 1.3, "bc": 1.2, "bp": 1.2, "la": 1.5, "ll": 1.5}
+SLOW = {"entx": 2.0, "gid": 1.3, "bc": 1.2, "bp": 1.2, "la": 1.5, "ll": 1.5, "entx_t": 2.0}
 SLOW_ALL = 1.6
 
 
@@ -414,12 +440,33 @@ def _fmt(v) -> str:
 
 
 PART_TITLE = {"p1": "phase 1, fixed single-change arms", "bc": "phase 1, centred bias penalty with lambda selection",
-              "la": "phase 1, audited locality with lambda selection", "p2": "phase 2, fixed arms at the selections"}
+              "la": "phase 1, audited locality with lambda selection", "p2": "phase 2, fixed arms at the selections",
+              "p3lb": "phase 3, fixed arms at the longer budget 600/60",
+              "p3t": "phase 3, temperature (and mask K) re-selection at 300/40",
+              "p3at": "phase 3, ALL with temperature re-selection at 600/60",
+              "p3c": "phase 3, final ALL with lambda re-selection inside ALL at 600/60"}
+GRID_PARTS = ("bc", "la", "p3t", "p3at", "p3c")
+
+
+def part_settings(part: str, src: dict) -> dict:
+    """Budget and selection settings of a config part. bc / la: screens at the full budget, 1 finalist (phase 1).
+    Phase-3 grids: the nnknn_acft re-selection settings (the source grid's screen budget and finalists), refit and
+    evaluation at the part's budget. Fixed parts: the part's budget (600/60 for p3lb, else the source refit)."""
+    refit = (int(src["refit_epochs"]), int(src["refit_patience"]))
+    if part in ("p3lb", "p3at", "p3c"):
+        refit = LONG
+    if part in ("bc", "la"):
+        return dict(grid=True, screen=refit, refit=refit, finalists=1)
+    if part in GRID_PARTS:
+        return dict(grid=True, screen=(int(src["screen_epochs"]), int(src["screen_patience"])), refit=refit,
+                    finalists=int(src["finalists"]))
+    return dict(grid=False, refit=refit)
 
 
 def _render(key, group, src, ds, part, families: dict, notes=()) -> str:
     from tools import t1_allcase_fix_configs as acc
-    grid = part in ("bc", "la")
+    st = part_settings(part, src)
+    grid = st["grid"]
     lines = [f"# Audit ablation 2026-12-08 ({PART_TITLE[part]}) for {key}, exploratory, our choice, not a PI decision "
              "(see DECLARATION.md).", "# Generated by tools/t1_audit_ablate.py configs; do not edit by hand.",
              *[f"# {n}" for n in notes],
@@ -428,11 +475,12 @@ def _render(key, group, src, ds, part, families: dict, notes=()) -> str:
              "status: exploratory_audit_ablate_20261208", f"experiment: audit_ablate_20261208_{key}__{part}"]
     if grid:
         lines += [f"development_seeds: {acc._seeds(DEV_SEEDS)}", f"evaluation_seeds: {acc._seeds(SEEDS)}",
-                  f"screen_epochs: {src['refit_epochs']}", f"screen_patience: {src['refit_patience']}",
-                  f"refit_epochs: {src['refit_epochs']}", f"refit_patience: {src['refit_patience']}", "finalists: 1"]
+                  f"screen_epochs: {st['screen'][0]}", f"screen_patience: {st['screen'][1]}",
+                  f"refit_epochs: {st['refit'][0]}", f"refit_patience: {st['refit'][1]}",
+                  f"finalists: {st['finalists']}"]
     else:
         lines += ["selection: fixed", "development_seeds: []", f"evaluation_seeds: {acc._seeds(SEEDS)}",
-                  f"refit_epochs: {src['refit_epochs']}", f"refit_patience: {src['refit_patience']}"]
+                  f"refit_epochs: {st['refit'][0]}", f"refit_patience: {st['refit'][1]}"]
     lines += [f"torch_threads: {src['torch_threads']}", f"splits: {acc.flow(src['splits'])}",
               f"families: [{', '.join(families)}]", "datasets:", f"- {acc.flow(ds)}", "grids:"]
     for f, params in families.items():
@@ -502,6 +550,89 @@ def p2_outputs(selected: dict):
             "ll only on the flagged regression tasks (MAD == 0 or |ln sigma_y^2| > ln 4, at most 5)."))
 
 
+def _r(x: float) -> float:
+    return float(f"{float(x):.12g}")
+
+
+def tau_grid(info: dict) -> list[float]:
+    return [_r(f * info["tau_ac"]) for f in TAU_FACTORS]
+
+
+def all_t_taus(info: dict, sel: dict) -> list[float]:
+    """all_t's tau grid: {0.5, 1, 2, 4} x tau_ac plus tau_acft (ALL's phase-2 tau, so all_lb's candidate is in it)."""
+    return sorted(set(tau_grid(info)) | {_r(sel["tau_acft"])})
+
+
+def p3_params(arm: str, info: dict, sel: dict, sel3: dict | None = None) -> dict:
+    """The phase-3 grid (lists) or candidate (scalars) of an arm. ac_lb / acg_lb: the winner; all_lb: nnknn_aa_all's
+    phase-2 candidate (tau_acft, lambda_b, lambda_loc); acg_t / entx_t: the winner with tau over TAU_FACTORS x tau_ac;
+    msk_t: also K over MSK_KS; all_t: ALL's phase-2 candidate with tau over all_t_taus; all_fin: the winner at the tau
+    all_t selected (``sel3``) with lambda_b over BIAS_GRID3 and (regression) lambda_loc over LOC_GRID3."""
+    if arm in ("ac_lb", "acg_lb"):
+        return dict(info["params"])
+    if arm == "all_lb":
+        return p2_params("all", info, sel)
+    if arm in ("acg_t", "entx_t", "msk_t"):
+        p = dict(info["params"], tau=tau_grid(info))
+        if arm == "msk_t":
+            p["top_k"] = list(MSK_KS)
+        return p
+    if arm == "all_t":
+        return dict(p2_params("all", info, sel), tau=all_t_taus(info, sel))
+    if arm == "all_fin":
+        if sel3 is None:
+            raise ValueError("all_fin needs the tau all_t selected (selected_p3.json)")
+        p = dict(info["params"], tau=_r(sel3["tau_all_t"]), lambda_case_bias=list(BIAS_GRID3))
+        if info["task_type"] == "regression":
+            p["lambda_expdist"] = list(LOC_GRID3)
+        return p
+    raise ValueError(f"{arm} is not a phase-3 arm")
+
+
+def p3a_outputs(selected: dict):
+    for key, group, src, ds, params, source in _sources():
+        info, sel = task_info(key), selected[key]
+        yield PACK / f"{key}__p3lb.yaml", _render(key, group, src, ds, "p3lb", {
+            fam(a): p3_params(a, info, sel) for a in P3_FIXED}, (
+            "selection: fixed at the longer budget 600/60 (answers F3: the 300/40 budget truncated the glocal arms):",
+            "ac_lb and acg_lb = the winner; all_lb = nnknn_aa_all's phase-2 candidate (tau_acft, lambda_b, lambda_loc).",))
+        yield PACK / f"{key}__p3t.yaml", _render(key, group, src, ds, "p3t", {
+            fam(a): p3_params(a, info, sel) for a in ("acg_t", "entx_t", "msk_t")}, (
+            "selection: grid over tau in {0.5, 1, 2, 4} x tau_ac (msk_t: jointly with K in {5, 10, 20}); the nnknn_acft",
+            "re-selection settings (screen 60/15 on dev seeds 20 / 21, 3 finalists refitted at 300/40, validation only),",
+            "the winner evaluated on 50, 51, 52 at 300/40 (answers F2 and F5)."))
+        yield PACK / f"{key}__p3at.yaml", _render(key, group, src, ds, "p3at", {
+            fam("all_t"): p3_params("all_t", info, sel)}, (
+            "selection: grid over tau in {0.5, 1, 2, 4} x tau_ac plus tau_acft, ALL at the phase-2 lambdas; screen 60/15",
+            "on dev seeds 20 / 21, 3 finalists refitted at 600/60, the winner evaluated on 50, 51, 52 at 600/60.",))
+
+
+def p3b_outputs(selected: dict, sel3: dict):
+    for key, group, src, ds, params, source in _sources():
+        info = task_info(key)
+        yield PACK / f"{key}__p3c.yaml", _render(key, group, src, ds, "p3c", {
+            fam("all_fin"): p3_params("all_fin", info, selected[key], sel3[key])}, (
+            "selection: grid over lambda_case_bias in {0, 0.01, 0.1, 1, 10, 100} x (regression) lambda_expdist in",
+            "{0, 0.001, 0.01, 0.1, 1}, inside ALL at the tau all_t selected (selected_p3.json); screen 60/15 on dev",
+            "seeds 20 / 21, 3 finalists refitted at 600/60, the winner evaluated on 50, 51, 52 at 600/60 (answers F4)."))
+
+
+def compute_selected_p3(tasks, seeds=SEEDS, root=None) -> dict:
+    """selected_p3.json: per task the tau all_t selected (its evaluation units; the grid chose it on dev seeds 20 / 21,
+    validation only), its ratio to tau_ac and the source unit paths."""
+    out = {}
+    for stem in tasks:
+        tau, paths = selected_value(stem, "all_t", seeds, root, key="tau")
+        out[stem] = dict(tau_all_t=tau, tau_ac=task_info(stem)["tau_ac"],
+                         ratio_to_tau_ac=_r(tau / task_info(stem)["tau_ac"]), sources=dict(all_t=paths))
+    return out
+
+
+def selected_p3_file() -> dict:
+    p = PACK / "selected_p3.json"
+    return json.loads(p.read_text())["tasks"] if p.is_file() else {}
+
+
 def arm_candidates_from(path: Path, stem: str, arm: str) -> dict:
     from tools import t1_grid_search as gs
     from tools import t1_insert_clean as itc
@@ -509,10 +640,12 @@ def arm_candidates_from(path: Path, stem: str, arm: str) -> dict:
     cfg = yaml.safe_load(path.read_text())
     ac = itc.task_config(stem)
     ds = cfg["datasets"][0]
+    epochs, patience = BUDGET_OF.get(arm, (ac["epochs"], ac["patience"]))
     if (len(cfg["datasets"]) != 1 or gs.task_key(ds) != stem or ds != ac["dataset"]
-            or gs.dataset_splits(cfg, ds) != ac["splits"] or int(cfg["refit_epochs"]) != ac["epochs"]
-            or int(cfg["refit_patience"]) != ac["patience"]):
-        raise ValueError(f"{path.name}: dataset entry, splits or budget differ from the nnknn_ac config")
+            or gs.dataset_splits(cfg, ds) != ac["splits"] or int(cfg["refit_epochs"]) != epochs
+            or int(cfg["refit_patience"]) != patience):
+        raise ValueError(f"{path.name}: dataset entry or splits differ from the nnknn_ac config, or the budget is not "
+                         f"{arm}'s {epochs}/{patience}")
     if fam(arm) not in cfg["families"]:
         raise FileNotFoundError(f"{path.name} has no {fam(arm)} (not applicable to {stem})")
     return {config_id(p): p for p in gs.expand_grid(cfg["grids"][fam(arm)])}
@@ -527,16 +660,17 @@ def arm_candidates(stem: str, arm: str) -> dict:
     return arm_candidates_from(path, stem, arm)
 
 
-def selected_value(stem, arm, seeds, root=None) -> tuple[float, list]:
-    """The lambda the grid selected for arm (bc / la) on stem: the parameters of its evaluation units (equal over the
-    seeds) and their paths."""
+def selected_value(stem, arm, seeds, root=None, key=None) -> tuple[float, list]:
+    """The value of ``key`` (default the lambda of bc / la) the grid selected for arm on stem: the parameters of its
+    evaluation units (equal over the seeds) and their paths."""
     vals, paths = set(), []
+    key = key or LAMBDA_KEY[arm]
     for s in seeds:
         unit, trial, cid = arm_source(stem, s, arm, DEFAULT_STUDY, root)
-        vals.add(float(trial["parameters"][LAMBDA_KEY[arm]]))
+        vals.add(float(trial["parameters"][key]))
         paths.append(str(unit.info.path))
     if len(vals) != 1:
-        raise AssertionError(f"{stem} {arm}: the evaluation seeds disagree on the selected lambda {vals}")
+        raise AssertionError(f"{stem} {arm}: the evaluation seeds disagree on the selected {key} {vals}")
     return vals.pop(), paths
 
 
@@ -589,7 +723,8 @@ def compute_selected(tasks, seeds=SEEDS, root=None, source_root=None, load=None)
 
 def cmd_configs(args) -> int:
     outs, notes, code = [], [], 0
-    if args.phase == 1:
+    sel_name = "selected.json"
+    if args.phase == "1":
         try:
             grids = lambda_grid()
         except FileNotFoundError as exc:
@@ -599,6 +734,22 @@ def cmd_configs(args) -> int:
         outs = list(p1_outputs(grids))
         pattern = ("*__p1.yaml", "*__bc.yaml", "*__la.yaml") if grids else ("*__p1.yaml",)
         sel_text = None
+    elif args.phase == "3a":
+        if not (PACK / "selected.json").is_file():
+            raise SystemExit("selected.json is missing: phase 3a needs the phase-2 selections")
+        outs = list(p3a_outputs(selected_file()))
+        pattern = ("*__p3lb.yaml", "*__p3t.yaml", "*__p3at.yaml")
+        sel_text = None
+    elif args.phase == "3b":
+        tasks = list(stems())
+        sel3 = compute_selected_p3(tasks, SEEDS, args.root)
+        outs = list(p3b_outputs(selected_file(), sel3))
+        pattern = ("*__p3c.yaml",)
+        sel_name = "selected_p3.json"
+        sel_text = json.dumps(dict(status=STATUS, generated_by="tools/t1_audit_ablate.py configs --phase 3b",
+                                   rule=dict(tau_all_t="the grid's selection on dev seeds 20/21, validation only "
+                                                       "(nnknn_aa_all_t evaluation units)"),
+                                   tasks=sel3), indent=1, sort_keys=True) + "\n"
     else:
         tasks = list(stems())
         sel = compute_selected(tasks, SEEDS, args.root, args.source_runs or args.root)
@@ -620,7 +771,7 @@ def cmd_configs(args) -> int:
             PACK.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
     if sel_text is not None:
-        sp = PACK / "selected.json"
+        sp = PACK / sel_name
         if args.check:
             if not sp.exists() or sp.read_text() != sel_text:
                 bad.append(sp.name)
@@ -689,17 +840,47 @@ def pilot_jobs(plan, study=PILOT_STUDY, extend=False):
     return out
 
 
-def phase_jobs(phase, tasks, study=DEFAULT_STUDY, flags=None, infos=None):
-    """Job lines of one phase: '1' / '2' training (one line per task and family), 'rf1' / 'rf2' pair RF (one line
-    per task, seed and arm), 'summary'."""
+def p3_candidates(arm: str, info: dict, sel: dict | None) -> int:
+    """Number of grid candidates of a phase-3 arm (1 for the fixed arms)."""
+    if arm in P3_FIXED:
+        return 1
+    if arm in ("acg_t", "entx_t"):
+        return len(TAU_FACTORS)
+    if arm == "msk_t":
+        return len(TAU_FACTORS) * len(MSK_KS)
+    if arm == "all_t":
+        return len(all_t_taus(info, sel))
+    return len(BIAS_GRID3) * (len(LOC_GRID3) if info["task_type"] == "regression" else 1)
+
+
+def p3_fits(arm: str, info: dict, sel: dict | None, finalists: int = 3) -> float:
+    """Fit equivalents of one phase-3 training line (one nnknn_ac fit at 300/40 = 1; a 60/15 screen counted as 0.2;
+    600/60 as 2): screens on 2 dev seeds, finalists refitted on 2 dev seeds, 3 evaluation seeds."""
+    b = LONG[0] / 300 if arm in BUDGET_OF else 1.0
+    n = p3_candidates(arm, info, sel)
+    if arm in P3_FIXED:
+        return 3 * b
+    return n * len(DEV_SEEDS) * 0.2 + (min(n, finalists) * len(DEV_SEEDS) + len(SEEDS)) * b
+
+
+def phase_jobs(phase, tasks, study=DEFAULT_STUDY, flags=None, infos=None, sel=None):
+    """Job lines of one phase: '1' / '2' / '3a' / '3b' training (one line per task and family), 'rf1' / 'rf2' /
+    'rf3a' / 'rf3b' pair RF (one line per task, seed and arm), 'summary' / 'summary3' (``--upto 3``). ``sel``: the
+    phase-2 selections (selected.json tasks; phase 3a, for all_t's tau grid size)."""
     flags = flags or {}
     infos = infos or {t: task_info(t) for t in tasks}
     out = []
-    if phase == "summary":
+    if phase in ("summary", "summary3"):
         py, cwd, logs = R760["python"], R760["cwd"], R760["logs"]
-        return [dict(name="aa_summary", cwd=cwd, argv=[py, "tools/t1_audit_ablate.py", "summarize", "--study", study],
-                     log=f"{logs}/{study}/summary.log", est_seconds=3600, mem_gb=6)]
-    arms = {"1": P1_ARMS, "2": P2_ARMS, "rf1": RF1_ARMS, "rf2": RF2_ARMS}[phase]
+        three = phase == "summary3"
+        return [dict(name="aa_summary3" if three else "aa_summary", cwd=cwd,
+                     argv=[py, "tools/t1_audit_ablate.py", "summarize", "--study", study] + (["--upto", "3"] if three
+                                                                                            else []),
+                     log=f"{logs}/{study}/summary{'3' if three else ''}.log", est_seconds=3600, mem_gb=6)]
+    arms = {"1": P1_ARMS, "2": P2_ARMS, "rf1": RF1_ARMS, "rf2": RF2_ARMS, "3a": P3A_ARMS, "3b": P3B_ARMS,
+            "rf3a": RF3A_ARMS, "rf3b": RF3B_ARMS}[phase]
+    if phase == "3a" and sel is None:
+        sel = selected_file()
     for stem in tasks:
         info = infos[stem]
         for arm in arms:
@@ -707,6 +888,8 @@ def phase_jobs(phase, tasks, study=DEFAULT_STUDY, flags=None, infos=None):
                 continue
             if phase in ("1", "2"):
                 out.append(train_job(stem, arm, study, info, 11 if arm in P1_GRID else 3))
+            elif phase in ("3a", "3b"):
+                out.append(train_job(stem, arm, study, info, p3_fits(arm, info, (sel or {}).get(stem))))
             else:
                 out += [rf_job(stem, arm, s, study, info) for s in SEEDS]
     out.sort(key=lambda j: (-j["est_seconds"], j["name"]))
@@ -727,12 +910,12 @@ def cmd_jobs(args) -> int:
         lines = pilot_jobs(plan, args.study or PILOT_STUDY, args.extend)
     else:
         flags = {}
-        if args.phase in ("2", "rf2"):
+        if args.phase in ("2", "rf2", "3a"):
             if not (PACK / "selected.json").is_file():
                 raise SystemExit("selected.json is missing: run `configs --phase 2` first")
             flags = ll_flags()
         lines = phase_jobs(args.phase, tasks, args.study or DEFAULT_STUDY, flags)
-        if args.phase in ("1", "2"):
+        if args.phase in ("1", "2", "3a", "3b"):
             lost = sorted({j["argv"][2] for j in lines if not (REPO / j["argv"][2]).is_file()})
             if lost:
                 raise SystemExit(f"configs not written yet: {lost[:3]}... (run `configs --phase {args.phase}`)")
@@ -857,9 +1040,10 @@ def cmd_pairrf(args) -> int:
     from tools import t1_insert_clean as itc
     tasks = list(dict.fromkeys(resolve_task(t) for t in args.tasks))
     arms = tuple(args.arms) if args.arms else RF1_ARMS
-    unknown = [a for a in arms if a not in RF1_ARMS + RF2_ARMS]
+    known = RF1_ARMS + RF2_ARMS + RF3A_ARMS + RF3B_ARMS
+    unknown = [a for a in arms if a not in known]
     if unknown:
-        raise SystemExit(f"unknown arm(s) {unknown}; arms are {', '.join(RF1_ARMS + RF2_ARMS)}")
+        raise SystemExit(f"unknown arm(s) {unknown}; arms are {', '.join(known)}")
     records.check_study(args.study, args.root)
     records.check_unit_paths(args.study, [(itc.EXPERIMENT, t, u, f"s{s}") for t in tasks for u in planned_units(arms)
                                           for s in args.seeds], args.root)
@@ -883,9 +1067,23 @@ COMPARISONS = (
     ("H3", "P5", "leave-one-out", "all_i", "all"), ("H3", "P8", "leave-one-out", "all_b", "all"),
     ("H3", "P6", "leave-one-out", "all_c", "all"), ("H3", "P2", "leave-one-out", "all_m", "all"),
     ("H4", "P8", "form", "bp", "bc"), ("H4", "P6", "form", "ll", "la"),
-    ("H5", "ALL", "headline", "all", "ac"), ("H5", "ALL", "headline", "all", "acft"))
-HELPS = {"H1": "<", "H5": "<", "H2": ">", "H3": ">", "H4": ">"}  # GMR side on which the audited choice helps
-REFERENCES = (("ref", "acr", "ac"), ("P11", "acf", "acft"), ("P5", "acf", "acg"))
+    ("H5", "ALL", "headline", "all", "ac"), ("H5", "ALL", "headline", "all", "acft"),
+    # phase 3, the fair test (DECLARATION section 8): every arm at a re-selected tau or at the longer budget
+    ("H6", "P4a", "fair add-one", "acg_t", "ac"), ("H6", "P4a", "fair add-one", "acg_lb", "ac_lb"),
+    ("H7", "P1", "fair reverse", "entx_t", "ac"), ("H7", "P2", "fair reverse", "msk_t", "ac"),
+    ("H8", "ALL", "fair headline", "all_lb", "ac_lb"), ("H8", "ALL", "fair headline", "all_fin", "ac_lb"),
+    ("H8", "ALL", "fair headline", "all_fin", "ac"))
+HFAMILIES = ("H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8")
+HELPS = {"H1": "<", "H5": "<", "H2": ">", "H3": ">", "H4": ">", "H6": "<", "H7": ">", "H8": "<"}  # GMR side on
+# which the audited choice helps
+REFERENCES = (("ref", "acr", "ac"), ("P11", "acf", "acft"), ("P5", "acf", "acg"),
+              # phase 3: the budget (F3), the tau re-selection (F2, F5) and the coefficient re-selection (F4) alone
+              ("budget", "ac_lb", "ac"), ("budget", "acg_lb", "acg"), ("budget", "all_lb", "all"),
+              ("P11", "acg_t", "acg"), ("P11", "entx_t", "entx"), ("P11", "msk_t", "msk"), ("P11", "all_t", "all_lb"),
+              ("coef", "all_fin", "all_t"), ("coef", "all_fin", "all_lb"))
+P3_PAIRS = tuple((a, b) for h, *_, a, b in COMPARISONS if h in ("H6", "H7", "H8")) + tuple(
+    (a, b) for _, a, b in REFERENCES[3:])
+P7_UNTESTABLE = "untestable on these tasks (no unit has true-class mass below the floor, P_t < 1e-6)"
 INTERACTIONS = (("P4a", ("all_g", "all"), ("ac", "acg")), ("P5", ("all_i", "all"), ("ac", "idd")),
                 ("P2", ("all_m", "all"), ("msk", "ac")))
 POINTS = (
@@ -960,7 +1158,7 @@ def scopes_of(tasks, infos) -> dict[str, list[str]]:
 
 def expected_arms(upto: int) -> tuple:
     base = ("ac", "acg", "acl", "acr", "acf", "acft")
-    return base + (P1_ARMS if upto == 1 else AA_ARMS)
+    return base + (P1_ARMS if upto == 1 else AA_ARMS if upto == 2 else AA_ARMS + P3_ARMS)
 
 
 def has_rf(arm: str) -> bool:
@@ -1023,6 +1221,8 @@ def unit_diag(trial, unit) -> dict:
                hit_budget=bool(budget) and info.get("epochs_run") is not None and int(info["epochs_run"]) >= int(budget),
                train_zero_true_mass_best=hb.get("train_zero_true_mass"),
                train_tiny_true_mass_best=hb.get("train_tiny_true_mass"),
+               train_tiny_true_mass_max=max((float(h["train_tiny_true_mass"]) for h in hist
+                                             if h.get("train_tiny_true_mass") is not None), default=None),
                train_left_out_best=hb.get("train_queries_left_out"),
                train_distance_excluded_best=hb.get("train_distance_excluded_pairs"),
                train_self_retained_best=hb.get("train_self_retained_pairs"),
@@ -1068,6 +1268,9 @@ def collect(study, tasks, seeds, arms, root=None, source_root=None, ins_root=Non
                     sel.setdefault(stem, {})[LAMBDA_KEY[arm]] = (trial.get("parameters") or {}).get(LAMBDA_KEY[arm])
                 if arm == "acft":
                     sel.setdefault(stem, {})["tau_acft"] = (trial.get("parameters") or {}).get("tau")
+                for k in P3_SELECTS.get(arm, ()):  # phase 3: what the arm's grid selected (dev seeds, validation)
+                    if k in (trial.get("parameters") or {}):
+                        sel.setdefault(stem, {})[f"{arm}.{k}"] = trial["parameters"][k]
                 if not has_rf(arm):
                     continue
                 st, rarm = rf_study(arm, study)
@@ -1108,7 +1311,7 @@ def comparisons(cells, tasks, seeds, infos, flags, arms):
     rows = []
     for scope, st in scopes_of(tasks, infos).items():
         for pipe in PIPES:
-            for hf in ("H1", "H2", "H3", "H4", "H5"):
+            for hf in HFAMILIES:
                 block = []
                 for h, point, role, a, b in COMPARISONS:
                     if h != hf or a not in arms or b not in arms or (pipe == "rf" and not (has_rf(a) and has_rf(b))):
@@ -1267,20 +1470,30 @@ def _cell(r):
     if r is None:
         return "-"
     p = "descr." if r["descriptive"] else _f(r["p_holm"], 3)
-    return f"{r['A']} vs {r['B']}: {r['wtl']}, GMR {_f(r['gmr'], 3)}, Holm p {p}"
+    head = f"{r['A']} vs {r['B']}: "
+    if str(r.get("reading", "")).startswith("untestable"):
+        head += "untestable on these tasks, "
+    return f"{head}{r['wtl']}, GMR {_f(r['gmr'], 3)}, Holm p {p}"
+
+
+MATRIX_ROLES = ("add-one", "reverse", "leave-one-out", "form", "fair add-one", "fair reverse")
+
+
+def _rk(role: str) -> str:
+    return role.replace(" ", "_")
 
 
 def ablation_matrix(comp):
-    """One row per audit point: add-one / reverse / leave-one-out / form effects (scope all), ret and rf; untrained
-    points carry the reason and their unit test."""
+    """One row per audit point: add-one / reverse / leave-one-out / form effects and the phase-3 fair add-one / fair
+    reverse effects (scope all), ret and rf; untrained points carry the reason and their unit test."""
     prim = [r for r in comp if r["kind"] == "primary" and r["scope"] == "all"]
     out = []
     for pid, short, title, untrained in POINTS:
         row = dict(point=pid, decision=title)
-        for role in ("add-one", "reverse", "leave-one-out", "form"):
+        for role in MATRIX_ROLES:
             for pipe in PIPES:
                 hits = [r for r in prim if r["point"] == short and r["role"] == role and r["pipeline"] == pipe]
-                row[f"{role}_{pipe}"] = "; ".join(_cell(r) for r in hits) if hits else ""
+                row[f"{_rk(role)}_{pipe}"] = "; ".join(_cell(r) for r in hits) if hits else ""
         if untrained:
             row["not_trained"] = untrained[1]
             row["unit_test"] = f"{TEST_FILE}::{untrained[0]}" if untrained[0] else ""
@@ -1315,6 +1528,10 @@ def point_block(pid, short, title, untrained, comp, dg, inter, study):
           "p = two-sided Wilcoxon over per-task mean log ratios; Holm within (family, scope, pipeline); 'descr.' = a "
           "descriptive row (n < 10 or scope S1 / repr_mlp), never corrected. ret = retrieval only, rf = + pair RF.", ""]
     rows = [r for r in comp if r["point"] == short]
+    if short == "P7" and any(str(r.get("reading", "")).startswith("untestable") for r in rows):
+        md += [f"Reading: {P7_UNTESTABLE}. The floored and the log-space losses differ only on queries whose true-class "
+               "mass is positive and below 1e-6; no training epoch and no test query of any classification unit had "
+               "one, so these rows cannot show an effect of the loss either way.", ""]
     if untrained and not rows:
         test = f"`{TEST_FILE}::{untrained[0]}`" if untrained[0] else "none"
         md += ["No trained arm.", "", "| point | evidence | unit test | reason |", "|---|---|---|---|",
@@ -1334,6 +1551,87 @@ def point_block(pid, short, title, untrained, comp, dg, inter, study):
     if arms:
         md += ["Diagnostics (means over the arm's units; counts summed):", ""]
         md += _diag_table(dg, arms, POINT_DIAG.get(short, ())) + [""]
+    md += ["Conclusion:", ""]
+    return "\n".join(md) + "\n"
+
+
+def p7_status(diag) -> str | None:
+    """'testable' when some classification unit had true-class mass in (0, 1e-6) on a training epoch (any epoch) or a
+    test query, 'untestable' when every recorded value is 0, None when no unit recorded it."""
+    vals = []
+    for d in diag:
+        if task_type_of(d["task"]) != "classification":
+            continue
+        for k in ("tiny_true_mass_share", "train_tiny_true_mass_best", "train_tiny_true_mass_max"):
+            v = d.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)):
+                vals.append(float(v))
+    if not vals:
+        return None
+    return "testable" if any(v > 0 for v in vals) else "untestable"
+
+
+def selection_rows(sel, tasks, infos) -> list[dict]:
+    """Phase 3: what each grid selected per task (dev seeds 20 / 21, validation only), tau as a multiple of tau_ac,
+    and where a selected lambda sits in its grid (zero / lower edge / interior / upper edge)."""
+    out = []
+    for t in tasks:
+        row = dict(task=t, task_type=task_type_of(t), tau_ac=infos[t]["tau_ac"])
+        for arm, keys in P3_SELECTS.items():
+            for k in keys:
+                v = sel.get(t, {}).get(f"{arm}.{k}")
+                row[f"{arm}.{k}"] = v
+                if k == "tau" and v is not None:
+                    row[f"{arm}.tau_over_tau_ac"] = _r(float(v) / infos[t]["tau_ac"])
+                if k.startswith("lambda") and v is not None:
+                    grid = BIAS_GRID3 if k == "lambda_case_bias" else LOC_GRID3
+                    v = float(v)
+                    row[f"{arm}.{k}.where"] = ("zero" if v == 0 else "lower edge" if v == grid[1] else
+                                               "upper edge" if v == grid[-1] else "interior")
+        out.append(row)
+    return out
+
+
+def _counts(rows, key) -> str:
+    vals = [r.get(key) for r in rows if r.get(key) is not None]
+    if not vals:
+        return "-"
+    c = {}
+    for v in vals:
+        c[v] = c.get(v, 0) + 1
+    return ", ".join(f"{k}: {n}" for k, n in sorted(c.items(), key=lambda kv: str(kv[0])))
+
+
+def phase3_block(comp, dg, srows, study, p7):
+    """audit_points/PHASE3-fair-test.md: the phase-3 comparisons pooled and split by task type, both pipelines; what
+    the grids selected; the budget diagnostics; a blank Conclusion line."""
+    md = ["### PHASE3-fair-test", "",
+          "Fair test of the audited choices (DECLARATION section 8): the arms re-select their temperature (acg_t, entx_t, "
+          "msk_t with K, all_t), ALL re-selects its coefficients inside ALL with 0 selectable (all_fin, at all_t's tau), "
+          "and the budget is raised to 600/60 (ac_lb, acg_lb, all_lb, all_t, all_fin). Every selection uses dev seeds 20 "
+          "/ 21 and validation data only.", "",
+          f"Study {study}, {STATUS}. Same statistics as every block (GMR of A / B, > 1 = A worse; Wilcoxon over tasks; "
+          "Holm within (family, scope, pipeline): H6 fair add-one and H8 fair headline help if GMR < 1, H7 fair reverse "
+          "helps if GMR > 1; reference rows are not corrected).", ""]
+    for scope in ("all", "classification", "regression"):
+        rows = [r for r in comp if r["scope"] == scope and r["pipeline"] in PIPES and (r["A"], r["B"]) in P3_PAIRS]
+        rows.sort(key=lambda r: (r["kind"] != "primary", r["hfamily"], r["pipeline"], r["A"], r["B"]))
+        md += [f"Scope {scope}:", ""] + (_comp_table(rows) if rows else ["(no phase-3 rows)"]) + [""]
+    if p7:
+        what = P7_UNTESTABLE if p7 == "untestable" else "testable (some unit has true-class mass below the floor)"
+        md += [f"Log-space class loss (P7): {what}.", ""]
+    md += ["Selections (tasks per selected value; tau as a multiple of tau_ac):", "", "| selection | all tasks | "
+           "classification | regression |", "|---|---|---|---|"]
+    keys = [f"{a}.tau_over_tau_ac" for a in ("acg_t", "entx_t", "msk_t", "all_t", "all_fin")] + [
+        "msk_t.top_k", "all_fin.lambda_case_bias", "all_fin.lambda_case_bias.where", "all_fin.lambda_expdist",
+        "all_fin.lambda_expdist.where"]
+    for k in keys:
+        cls = [r for r in srows if r["task_type"] == "classification"]
+        reg = [r for r in srows if r["task_type"] == "regression"]
+        md.append(f"| {k} | {_counts(srows, k)} | {_counts(cls, k)} | {_counts(reg, k)} |")
+    md += ["", "Budget diagnostics (hit_budget = units that ran to the last epoch):", ""]
+    md += _diag_table(dg, ("ac", "ac_lb", "acg", "acg_lb", "acg_t", "entx", "entx_t", "msk", "msk_t", "all", "all_lb",
+                           "all_t", "all_fin"), ("tau", "test_neff_median", "single_case_share")) + [""]
     md += ["Conclusion:", ""]
     return "\n".join(md) + "\n"
 
@@ -1360,6 +1658,11 @@ def summarize(study, tasks, seeds, out_dir=None, root=None, source_root=None, in
     cells, diag, sel, missing, unavailable = collect(study, tasks, seeds, arms, root, source_root, ins_root,
                                                      fixrf_root, flags)
     comp = comparisons(cells, tasks, seeds, infos, flags, arms)
+    p7 = p7_status(diag)
+    if p7 == "untestable":
+        for r in comp:
+            if r["point"] == "P7" and r["kind"] == "primary":
+                r["reading"] = P7_UNTESTABLE
     inter = interactions(cells, tasks, seeds, infos, flags, arms)
     dg = diag_rows(diag, arms)
     matrix = ablation_matrix(comp)
@@ -1377,6 +1680,12 @@ def summarize(study, tasks, seeds, out_dir=None, root=None, source_root=None, in
     write_csv(out / "selected.csv", selected)
     write_csv(out / "pilot.csv", pilot)
     write_csv(out / "lambda_curves.csv", lambda_curves(study, tasks, root))
+    p3_text = None
+    if upto >= 3:
+        srows = selection_rows(sel, tasks, infos)
+        write_csv(out / "selected_p3.csv", srows)
+        p3_text = phase3_block(comp, dg, srows, study, p7)
+        (out / "audit_points" / "PHASE3-fair-test.md").write_text(p3_text)
     write_csv(out / "completeness.csv", [dict(item=m, status="missing") for m in missing]
               + [dict(item=m, status="unavailable (recorded; task drops from that pipeline)") for m in unavailable])
     blocks = {}
@@ -1386,13 +1695,13 @@ def summarize(study, tasks, seeds, out_dir=None, root=None, source_root=None, in
     head = point_block("ALL-headline", "ALL", "All audited choices together (H5: all vs ac, all vs acft).", None, comp,
                        dg, inter, study)
     (out / "audit_points" / "ALL-headline.md").write_text(head)
-    mx = ["| point | add-one ret | add-one rf | reverse ret | reverse rf | leave-one-out ret | leave-one-out rf | form ret "
-          "| form rf | not trained (unit test) |", "|---|---|---|---|---|---|---|---|---|---|"]
+    roles = MATRIX_ROLES if upto >= 3 else MATRIX_ROLES[:4]
+    mx = ["| point | " + " | ".join(f"{role} {p}" for role in roles for p in PIPES) + " | not trained (unit test) |",
+          "|---|" + "---|" * (len(roles) * len(PIPES) + 1)]
     for r in matrix:
         nt = f"{r.get('not_trained', '')} ({r.get('unit_test') or 'no test'})" if r.get("not_trained") else ""
-        mx.append(f"| {r['point']} | " + " | ".join(r[f"{role}_{p}"] or "-" for role in ("add-one", "reverse",
-                                                                                         "leave-one-out", "form")
-                                                    for p in PIPES) + f" | {nt} |")
+        mx.append(f"| {r['point']} | " + " | ".join(r[f"{_rk(role)}_{p}"] or "-" for role in roles for p in PIPES)
+                  + f" | {nt} |")
     (out / "ablation_matrix.md").write_text("\n".join(mx) + "\n")
     incomplete = f" INCOMPLETE STUDY ({len(missing)} unit(s) missing): numbers are partial." if missing else ""
     app = [f"## Audit ablation results ({study})", "",
@@ -1404,10 +1713,13 @@ def summarize(study, tasks, seeds, out_dir=None, root=None, source_root=None, in
            "### Ablation matrix (scope all)", ""] + mx + ["", "### Headline", ""] + head.split("\n")[2:]
     for pid, *_ in POINTS:
         app += [blocks[pid]]
+    if p3_text:
+        app += [p3_text]
     if pilot_note:
         app += ["", f"Pilot: {pilot_note}."]
     (out / "audit_append.md").write_text("\n".join(app) + "\n")
     summary = dict(study=study, status=STATUS, seeds=list(seeds), tasks=len(tasks), upto=upto, missing=len(missing),
+                   p7_log_space=p7 or "no true-mass record",
                    unavailable=unavailable, pilot=pilot_note, generated=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str) + "\n")
     print(f"wrote {out} ({len(missing)} missing)", flush=True)
@@ -1442,12 +1754,13 @@ def main(argv=None) -> int:
     p.add_argument("--root", default=None)
     p.add_argument("--out", default=None, help="default results/t1/<pilot study>")
     p = sub.add_parser("configs")
-    p.add_argument("--phase", type=int, choices=(1, 2), required=True)
+    p.add_argument("--phase", choices=("1", "2", "3a", "3b"), required=True)
     p.add_argument("--check", action="store_true")
-    p.add_argument("--root", default=None, help="phase 2: run root of this study (default $NNKNN_RUNS)")
+    p.add_argument("--root", default=None, help="phase 2 / 3b: run root of this study (default $NNKNN_RUNS)")
     p.add_argument("--source-runs", default=None, help=f"phase 2: run root holding {SOURCE_STUDY} (default --root)")
     p = sub.add_parser("jobs")
-    p.add_argument("--phase", choices=("pilot", "1", "rf1", "2", "rf2", "summary"), required=True)
+    p.add_argument("--phase", choices=("pilot", "1", "rf1", "2", "rf2", "summary", "3a", "rf3a", "3b", "rf3b",
+                                       "summary3"), required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--study", default=None, help=f"default {DEFAULT_STUDY} ({PILOT_STUDY} for the pilot)")
     p.add_argument("--tasks", nargs="+", default=None)
@@ -1466,7 +1779,8 @@ def main(argv=None) -> int:
             p.add_argument("--ins-runs", default=None, help=f"run root holding {INS_STUDY} (default: --root)")
             p.add_argument("--fixrf-runs", default=None, help=f"run root holding {FIXRF_STUDY} (default: --root)")
             p.add_argument("--pilot-runs", default=None, help=f"run root holding {PILOT_STUDY} (default: --root)")
-            p.add_argument("--upto", type=int, choices=(1, 2), default=2, help="expect phase-1 arms only (1) or all")
+            p.add_argument("--upto", type=int, choices=(1, 2, 3), default=2,
+                           help="expect phase-1 arms only (1), phases 1-2 (2) or also the phase-3 fair test (3)")
             p.add_argument("--out", default=None, help="summary directory (default: results/t1/<study>)")
     args = parser.parse_args(argv)
     if args.cmd == "pilot":
