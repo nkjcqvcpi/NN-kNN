@@ -107,7 +107,8 @@ Pair RF (adapter only, `tools/t1_insert_clean.adapter_arm` unchanged: K = 10, He
 res/ren chosen on validation, test once) on every new evaluation unit and on the reused acg units. A reloaded unit must
 reproduce its recorded test error (1e-9 classification, 1e-5 relative regression) and the context's retrieval error
 must equal the unit's. Phase 3 (entmax15_core as it was, ALL + entmax15_exact, mskl, all_l, identical-init variants,
-scale-matched acg, glocal_fix with a per-case scale, ALL at 600 / 60) is optional and runs only if asked.
+scale-matched acg, glocal_fix with a per-case scale, ALL at 600 / 60) is optional and runs only if asked; the phase 3
+that was run, the fair test of 2026-12-09, is section 8.
 
 Not trained, with the evidence used instead: P3 (selection rule; unit test 11), P9 (T1 already flattens targets; unit
 test 9), P10 (sync.py already runs the adapter phase in eval mode with explicit IDs; unit test 10), P12 (diagnostics on
@@ -128,7 +129,7 @@ every unit), P13 (not on the T1 path; the core bugs cannot be fixed here because
 single finalist (2 units per task), a declared redundancy of `t1_grid_search.py`. Ranking by `validation_error`
 (standardised RMSE or 1 - accuracy). 0 is not in the grid.
 
-**Temperature:** never re-selected here. Leaky arms use tau_ac; ALL and its leave-one-outs use tau_acft, except
+**Temperature:** never re-selected in phases 1 and 2 (phase 3 re-selects it, section 8). Leaky arms use tau_ac; ALL and its leave-one-outs use tau_acft, except
 all_tac. K = 10.
 
 **Checkpoint:** the best epoch is chosen on the arm's early-stopping criterion (MSE + lambda L when locality is on).
@@ -195,3 +196,92 @@ acg), `configs --phase 2` (commit `selected.json` and the configs), `2` (at most
   jobs on r760, peak about 7 GB per job).
 - **Unchanged pipelines:** F and the default T1 families keep the pre-audit behaviour.
 - **records.py** has uncommitted edits by another author; only its committed API is used.
+
+## 8. Phase 3: a fair test of the audited choices (declared 2026-12-09)
+
+Status: exploratory, our choice, not a PI decision. Declared 2026-12-09 after phases 1 and 2 had finished and been
+summarised, so it is not blind to their results; it was written in answer to a method review of those results (two
+independent passes), not to chase a particular outcome. Same study (`audit_ablate_20261208_r760`), same 29 tasks,
+evaluation seeds 50, 51, 52; every selection on development seeds 20 and 21 with validation data only; the test stream
+is scored once, by the evaluation units. Nothing finished is retrained: every arm below is a new family.
+
+**Why.** The review found that phases 1-2 did not give the audited choices a fair test:
+
+- F1: no variant re-selected anything; every arm ran at the control's grid-winner settings (tau, lr, representation, S).
+- F2: the softplus mean-one glocal form fixes the distance scale (every W row has mean 1), so it depends on tau more
+  than the LeakyReLU form; acg and gid ran at tau_ac. Re-selecting tau alone is worth GMR about 1.065 (all_tac vs all;
+  acf vs acft).
+- F3: the 300 / 40 budget truncated 28-31 of 87 units of the glocal-fix arms against 13 of 87 for ac; ALL's regression
+  deficit sits in the late-stopping tasks.
+- F4: ALL reused lambda_b and lambda_loc selected in the leaky / tau_ac context, and the lambda grids excluded 0 and did
+  not bracket the selections (bias picked an edge on 20 of 29 tasks, locality the lower edge on 7 of 15).
+- F5: entx ran at the softmax tau and msk with a K that was never selected (both are reverse arms: softmax and no mask
+  are the audited choices).
+- F6: the optional phase-3 families of section 3 were never run. They stay declared and unrun, except `nnknn_aa_all_lb`,
+  which phase 3 uses.
+
+**Arms** (code `model/t1/audit_ablate.py`, configs and selections `tools/t1_audit_ablate.py configs --phase 3a|3b`):
+
+| family | definition | budget | selection (dev seeds 20 / 21, validation) | answers |
+|---|---|---|---|---|
+| nnknn_aa_ac_lb | C (the control) | 600/60 | none (the winner) | F3 |
+| nnknn_aa_acg_lb | acg | 600/60 | none (the winner) | F3 |
+| nnknn_aa_all_lb | ALL at its phase-2 candidate (tau_acft, lambda_b, lambda_loc) | 600/60 | none | F3 |
+| nnknn_aa_acg_t | acg | 300/40 | tau in {0.5, 1, 2, 4} x tau_ac | F2 |
+| nnknn_aa_entx_t | C + entmax15_exact | 300/40 | tau in {0.5, 1, 2, 4} x tau_ac | F5 |
+| nnknn_aa_msk_t | C + pre-top-k mask K | 300/40 | tau in {0.5, 1, 2, 4} x tau_ac jointly with K in {5, 10, 20} | F5 |
+| nnknn_aa_all_t | ALL at the phase-2 lambdas | 600/60 | tau in {0.5, 1, 2, 4} x tau_ac plus tau_acft | F2, F1 |
+| nnknn_aa_all_fin | ALL at all_t's tau (final arm) | 600/60 | lambda_case_bias in {0, 0.01, 0.1, 1, 10, 100}; regression jointly with lambda_expdist in {0, 0.001, 0.01, 0.1, 1} | F4, F1 |
+
+The other keys of every candidate are the task's control winner (representation, S, lr_case, top_k 10 except msk_t).
+all_t's grid adds tau_acft so that all_lb's candidate is one of its candidates. all_fin is the only family that accepts
+lambda = 0; a zero lambda switches its term off (`bias_penalty_active` / `locality_active` false), so 0 is a real grid
+value; the grids span five (locality) and six (bias) decades so that the selection can sit inside them. On
+classification locality is inert, so all_fin's grid is lambda_case_bias alone (6 candidates; regression 30).
+
+**Selection machinery.** The grid's own screen / refit / select in `tools/t1_grid_search.py` with the nnknn_acft
+re-selection settings of `configs/t1/allcase_fix_20261206/<task>__acft.yaml`: every candidate screened at 60 / 15 on
+dev seeds 20 and 21, 3 finalists refitted at the arm's budget on both dev seeds, the lowest mean validation error wins
+(standardised RMSE or 1 - accuracy), then the winner is evaluated on 50, 51, 52 at the arm's budget. The bc / la
+lambdas of phase 1 were screened at the full budget instead; phase 3 screens short because all_fin has 30 candidates
+on regression (a full-budget screen would cost about 90 CPU-h on the largest task alone). The order is one coordinate
+pass, declared: all_t selects tau at the phase-2 lambdas (stage A), then all_fin selects the lambdas inside ALL at
+that tau (stage B; `configs --phase 3b` reads tau from the all_t evaluation units and writes `selected_p3.json`). tau is
+not re-selected again after the lambdas. The control itself is not re-selected: ac at 300/40 and ac_lb at 600/60 are
+the comparators.
+
+**Comparisons** (same statistics as section 5; Holm within (family, scope, pipeline); scopes as section 5, and the
+phase-3 block reports all, classification and regression side by side, ret and rf):
+
+| family | comparisons (A vs B) | the audited choice helps when |
+|---|---|---|
+| H6 fair add-one | acg_t vs ac (P4a at its own tau); acg_lb vs ac_lb (P4a at 600/60) | GMR < 1 |
+| H7 fair reverse | entx_t vs ac (P1, entmax at its own tau); msk_t vs ac (P2, K and tau selected) | GMR > 1 |
+| H8 fair headline | all_lb vs ac_lb; all_fin vs ac_lb (final, same budget); all_fin vs ac (final against the control at 300/40) | GMR < 1 |
+
+Reference rows (uncorrected): the budget alone (ac_lb vs ac, acg_lb vs acg, all_lb vs all), tau re-selection alone
+(acg_t vs acg, entx_t vs entx, msk_t vs msk, all_t vs all_lb), lambda re-selection alone (all_fin vs all_t, all_fin vs
+all_lb). The summary also lists what each grid selected per task (`selected_p3.csv`: tau as a multiple of tau_ac, K,
+lambda and whether it is 0, an edge or interior) and how many units ran to the last epoch per arm.
+
+**P7 (log-space class loss).** The floored and the log-space losses differ only on queries whose true-class mass is
+positive and below 1e-6. When no classification unit recorded such a query, on any training epoch or test query, the
+P7 rows read "untestable on these tasks (no unit has true-class mass below the floor, P_t < 1e-6)" instead of a
+difference / no-difference reading.
+
+**Pair RF.** Every phase-3 evaluation unit gets the same pair-RF adapter run as phases 1-2 (K = 10).
+
+**Stages and units** (the r760 queue is append-only and has no dependencies; each stage is appended after the previous
+one finished):
+
+| stage | step | lines | trial units |
+|---|---|---|---|
+| A | `jobs --phase 3a` (configs committed) | 203 | ac_lb, acg_lb, all_lb 87 each; acg_t, entx_t 493 each (17 per task); msk_t 957 (33 per task); all_t 499 |
+| B | `configs --phase 3b` on r760 (commit `selected_p3.json` and the p3c configs), then `jobs --phase 3b` and `jobs --phase rf3a` | 29 + 609 | all_fin 1329 (21 per classification task, 69 per regression task) |
+| C | `jobs --phase rf3b` | 87 | |
+| D | `jobs --phase summary3` (`summarize --upto 3`) | 1 | |
+
+**Risks.** Short screens (60 / 15) can rank late-starting candidates low; 3 finalists at the full budget soften it. One
+coordinate pass (tau, then lambdas) can miss a joint optimum. The control is not re-selected at 600/60 either, so the
+600/60 comparisons hold the control's own selection fixed as before. Phase 3 is declared after phase 1-2 results were
+seen. With 3 seeds every result stays exploratory.
