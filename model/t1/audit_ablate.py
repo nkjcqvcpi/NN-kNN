@@ -48,6 +48,9 @@ locality        off, legacy, audited (regression, + ``lambda_expdist``)  off    
 
 Every family switches on one documented change relative to the control (``nnknn_ac`` of allcase_fix, reused) or to
 ALL; see ``FAMILIES``. Temperatures and lambdas come from the configs (the grid); this module never selects them.
+Phase 3 (2026-12-09) adds the fair-test families ac_lb, acg_lb, acg_t, entx_t, msk_t, all_t, all_fin (budget and
+selection live in their configs). Only ``nnknn_aa_all_fin`` (``zero_lambda``) accepts lambda = 0: the penalty or the
+locality term is then inactive (``bias_penalty_active`` / ``locality_active`` false), so 0 is a selectable grid value.
 """
 from __future__ import annotations
 
@@ -126,6 +129,18 @@ FAMILIES = {
     "nnknn_aa_gsc": _family(3, ACG, "all", "glocal_fix with a per-case scale exp(2 rho)",
                             weighting="glocal_fix_scale"),
     "nnknn_aa_all_lb": _family(3, ALL, "all", "ALL at the longer budget (the config sets 600/60)"),
+    # phase 3, fair test of the audited choices (DECLARATION section 8, 2026-12-09): the remaining phase-3 families
+    # above stay declared and unrun
+    "nnknn_aa_ac_lb": _family(3, CONTROL, "all", "C at the longer budget (the config sets 600/60)"),
+    "nnknn_aa_acg_lb": _family(3, ACG, "all", "acg at the longer budget (the config sets 600/60)"),
+    "nnknn_aa_acg_t": _family(3, ACG, "all", "acg with tau re-selected on the dev seeds ({0.5,1,2,4} x tau_ac)"),
+    "nnknn_aa_entx_t": _family(3, CONTROL, "all", "reverse P1 with tau re-selected: C + entmax15_exact",
+                               normalizer="entmax15_exact"),
+    "nnknn_aa_msk_t": _family(3, CONTROL, "all", "reverse P2 with K and tau re-selected: C + pre-top-k mask K",
+                              pre_topk=TOPK),
+    "nnknn_aa_all_t": _family(3, ALL, "all", "ALL with tau re-selected at the phase-2 lambdas (600/60)"),
+    "nnknn_aa_all_fin": dict(_family(3, ALL, "all", "final ALL: tau of all_t, lambda_b and lambda_loc re-selected "
+                                     "inside ALL with 0 selectable (600/60)"), zero_lambda=True),
 }
 PHASES = {p: tuple(f for f, v in FAMILIES.items() if v["phase"] == p) for p in (1, 2, 3)}
 
@@ -179,9 +194,12 @@ def check_parameters(family: str, params: dict, task: str, switches: dict | None
         raise ValueError(f"{family} parameters on {task} must be exactly {sorted(want)}, got {sorted(params)}")
     core = {k: v for k, v in params.items() if k != "lambda_expdist"}
     acf.check_parameters(acf.CONTROL, {k: core[k] for k in acf.BASE_PARAMETERS})
+    zero_ok = bool(FAMILIES.get(family, {}).get("zero_lambda"))  # only the declared phase-3 selection family
     for key in ("lambda_case_bias", "lambda_expdist"):
-        if key in params and not (math.isfinite(float(params[key])) and float(params[key]) > 0):
-            raise ValueError(f"{key} must be finite and positive (0 is not in the grid; use the family without it)")
+        if key in params and not (math.isfinite(float(params[key])) and
+                                  (float(params[key]) >= 0 if zero_ok else float(params[key]) > 0)):
+            raise ValueError(f"{key} must be finite and positive (0 is not in the grid; use the family without it)"
+                             if not zero_ok else f"{key} must be finite and >= 0")
     if sw["pre_topk"] != 0 and int(params["top_k"]) < 1:
         raise ValueError("the pre-top-k mask needs K > 0")
     audit = {"lambda_expdist": float(params["lambda_expdist"])} if "lambda_expdist" in params else {}
@@ -585,7 +603,8 @@ def make_spec(family: str, switches: dict, params: dict, audit: dict, cc: CoreCo
                 lambda_case_bias=float(cc.lambda_case_bias),
                 bias_penalty_active=sw["bias_penalty"] != "none" and bool(cc.lambda_case_bias),
                 lambda_expdist=float(audit.get("lambda_expdist", 0.0)),
-                locality_active=sw["locality"] != "off" and task == "regression",
+                locality_active=(sw["locality"] != "off" and task == "regression"
+                                 and float(audit.get("lambda_expdist", 0.0)) > 0),  # lambda 0: only all_fin
                 loss_active=task == "classification" and sw["loss"] != "class_mass_floor",
                 pre_topk_active=bool(sw["pre_topk"]),
                 pattern_init_active=sw["pattern_init"] == "identical", loo_active=sw["loo"] != "id",
