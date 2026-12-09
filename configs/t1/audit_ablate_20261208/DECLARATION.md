@@ -265,9 +265,10 @@ all_lb). The summary also lists what each grid selected per task (`selected_p3.c
 lambda and whether it is 0, an edge or interior) and how many units ran to the last epoch per arm.
 
 **P7 (log-space class loss).** The floored and the log-space losses differ only on queries whose true-class mass is
-positive and below 1e-6. When no classification unit recorded such a query, on any training epoch or test query, the
-P7 rows read "untestable on these tasks (no unit has true-class mass below the floor, P_t < 1e-6)" instead of a
-difference / no-difference reading.
+positive and below 1e-6. When no recorded nnknn_aa_* classification unit had such a query, on any training epoch or
+test query, the P7 rows read "untestable on these tasks (no recorded nnknn_aa_* classification unit has true-class
+mass below the floor, ...)" instead of a difference / no-difference reading. The reused ac and acl units that P7
+compares record no true-class mass, so the reading rests on the audit units (trained at the same winners) and says so.
 
 **Pair RF.** Every phase-3 evaluation unit gets the same pair-RF adapter run as phases 1-2 (K = 10).
 

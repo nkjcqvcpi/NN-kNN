@@ -1083,7 +1083,8 @@ REFERENCES = (("ref", "acr", "ac"), ("P11", "acf", "acft"), ("P5", "acf", "acg")
               ("coef", "all_fin", "all_t"), ("coef", "all_fin", "all_lb"))
 P3_PAIRS = tuple((a, b) for h, *_, a, b in COMPARISONS if h in ("H6", "H7", "H8")) + tuple(
     (a, b) for _, a, b in REFERENCES[3:])
-P7_UNTESTABLE = "untestable on these tasks (no unit has true-class mass below the floor, P_t < 1e-6)"
+P7_UNTESTABLE = ("untestable on these tasks (no recorded nnknn_aa_* classification unit has true-class mass below the "
+                 "floor, P_t < 1e-6; the reused ac / acl units that P7 compares carry no true-mass record)")
 INTERACTIONS = (("P4a", ("all_g", "all"), ("ac", "acg")), ("P5", ("all_i", "all"), ("ac", "idd")),
                 ("P2", ("all_m", "all"), ("msk", "ac")))
 POINTS = (
@@ -1530,8 +1531,10 @@ def point_block(pid, short, title, untrained, comp, dg, inter, study):
     rows = [r for r in comp if r["point"] == short]
     if short == "P7" and any(str(r.get("reading", "")).startswith("untestable") for r in rows):
         md += [f"Reading: {P7_UNTESTABLE}. The floored and the log-space losses differ only on queries whose true-class "
-               "mass is positive and below 1e-6; no training epoch and no test query of any classification unit had "
-               "one, so these rows cannot show an effect of the loss either way.", ""]
+               "mass is positive and below 1e-6; no training epoch and no test query of any recorded nnknn_aa_* "
+               "classification unit had one (the reused ac / acl units compared here record no true-class mass, so "
+               "this is read from the audit units trained at the same winners), so these rows cannot show an effect "
+               "of the loss either way.", ""]
     if untrained and not rows:
         test = f"`{TEST_FILE}::{untrained[0]}`" if untrained[0] else "none"
         md += ["No trained arm.", "", "| point | evidence | unit test | reason |", "|---|---|---|---|",
