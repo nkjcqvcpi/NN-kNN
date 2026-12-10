@@ -889,7 +889,7 @@ def test_pilot_runner_records_validation_only_units_and_pilot_summary(monkeypatc
 # --------------------------------------------------------------------------- phase 3: the fair test (2026-12-09)
 
 
-P3_NEW = ("ac_lb", "acg_lb", "acg_t", "entx_t", "msk_t", "all_t", "all_fin")
+P3_NEW = ("ac_lb", "acg_lb", "acg_t", "entx_t", "msk_t", "all_t", "all_fin", "entx_tw")
 
 
 def test_phase3_families_and_zero_lambda_only_in_all_fin(monkeypatch):
@@ -899,6 +899,7 @@ def test_phase3_families_and_zero_lambda_only_in_all_fin(monkeypatch):
     sw = {a: aa.family_switches(tat.fam(a)) for a in tat.P3_ARMS}
     assert sw["ac_lb"] == aa.check_switches(aa.CONTROL) and sw["acg_lb"] == sw["acg_t"] == aa.check_switches(aa.ACG)
     assert {k for k in aa.CONTROL if sw["entx_t"][k] != aa.CONTROL[k]} == {"normalizer"}
+    assert sw["entx_tw"] == sw["entx_t"] == aa.family_switches("nnknn_aa_entx")  # stage 3c: only the tau grid differs
     assert {k for k in aa.CONTROL if sw["msk_t"][k] != aa.CONTROL[k]} == {"pre_topk"}
     assert sw["all_lb"] == sw["all_t"] == sw["all_fin"] == aa.check_switches(aa.ALL)
     zero = dict(BASE, lambda_case_bias=0.0, lambda_expdist=0.0)
@@ -1077,7 +1078,9 @@ def test_summarize_phase3_comparisons_by_task_type_and_p7_untestable(tmp_path, m
                  hit_budget=True)
             for t in tasks for s in seeds for a in arms]
     sel = {t: {"acg_t.tau": 1.0, "msk_t.tau": 0.5, "msk_t.top_k": 5, "all_fin.lambda_case_bias": 0.0,
-               "all_fin.lambda_expdist": 1.0} for t in tasks}
+               "all_fin.lambda_expdist": 1.0, "entx_tw.tau": 8 * tat.task_info(t)["tau_ac"]} for t in tasks}
+    sel["regression__yacht"]["entx_tw.tau"] = 32 * tat.task_info("regression__yacht")["tau_ac"]
+    sel["classification__iris"]["entx_tw.tau"] = 2 * tat.task_info("classification__iris")["tau_ac"]
     monkeypatch.setattr(tat, "collect", lambda *a, **k: (cells, diag, sel, [], []))
     monkeypatch.setattr(tat, "ll_flags", lambda: {"regression__yacht": True})
     monkeypatch.setattr(tat, "selected_file", lambda: {})
@@ -1092,7 +1095,12 @@ def test_summarize_phase3_comparisons_by_task_type_and_p7_untestable(tmp_path, m
         got = {(r["hfamily"], r["A"], r["B"]) for r in prim if r["scope"] == scope and r["pipeline"] == "ret"
                and r["hfamily"] in ("H6", "H7", "H8")}
         assert got == {("H6", "acg_t", "ac"), ("H6", "acg_lb", "ac_lb"), ("H7", "entx_t", "ac"), ("H7", "msk_t", "ac"),
-                       ("H8", "all_lb", "ac_lb"), ("H8", "all_fin", "ac_lb"), ("H8", "all_fin", "ac")}, scope
+                       ("H7", "entx_tw", "ac"), ("H8", "all_lb", "ac_lb"), ("H8", "all_fin", "ac_lb"),
+                       ("H8", "all_fin", "ac")}, scope
+        # stage 3c: entx_tw vs ac shares H7's Holm family with entx_t vs ac and msk_t vs ac
+        assert {r["holm_family_size"] for r in prim if r["scope"] == scope and r["hfamily"] == "H7"} == {"3"}
+        refs3 = {(r["A"], r["B"], r["pipeline"]) for r in comp if r["kind"] == "reference" and r["scope"] == scope}
+        assert {(a, b, pp) for a in ("entx_tw",) for b in ("entx_t", "entx") for pp in tat.PIPES} <= refs3
         assert all(r["tasks"] == str(n) for r in prim if r["scope"] == scope and r["hfamily"] == "H8")
     h7 = next(r for r in prim if r["A"] == "entx_t" and r["scope"] == "all" and r["pipeline"] == "ret")
     assert h7["helps_if"] == "GMR > 1" and h7["role"] == "fair reverse"
@@ -1106,12 +1114,19 @@ def test_summarize_phase3_comparisons_by_task_type_and_p7_untestable(tmp_path, m
     assert "untestable on these tasks" in (out / "ablation_matrix.md").read_text()
     block = (out / "audit_points" / "PHASE3-fair-test.md").read_text()
     for needle in ("Scope all:", "Scope classification:", "Scope regression:", "| fair headline | all_fin vs ac | ret |",
-                   "| fair reverse | msk_t vs ac | rf |", "all_fin.lambda_case_bias.where", "zero: 29", "hit_budget"):
+                   "| fair reverse | msk_t vs ac | rf |", "all_fin.lambda_case_bias.where", "zero: 29", "hit_budget",
+                   "| fair reverse | entx_tw vs ac | ret |", "| reference | entx_tw vs entx_t | rf |",
+                   "| reference | entx_tw vs entx | ret |", "| entx_tw.tau.where | interior: 27, lower edge (2x): 1, "
+                   "upper edge (32x): 1 | interior: 13, lower edge (2x): 1 | interior: 14, upper edge (32x): 1 |",
+                   "| entx_tw.tau_over_tau_ac | 2.0: 1, 32.0: 1, 8.0: 27 |", "| entx_tw |"):
         assert needle in block, needle
     assert block.rstrip().endswith("Conclusion:") and block.count("Conclusion:") == 1
     srows = list(csv.DictReader(open(out / "selected_p3.csv")))
     assert srows[0]["msk_t.top_k"] == "5" and srows[0]["all_fin.lambda_case_bias.where"] == "zero"
     assert next(r for r in srows if r["task"] == "regression__yacht")["all_fin.lambda_expdist.where"] == "upper edge"
+    where = {r["task"]: r["entx_tw.tau.where"] for r in srows}
+    assert where["regression__yacht"] == "upper edge (32x)" and where["classification__iris"] == "lower edge (2x)"
+    assert where["regression__airfoil"] == "interior" and "entx_t.tau.where" not in srows[0]
     app = (out / "audit_append.md").read_text()
     assert app.count("Conclusion:") == len(tat.POINTS) + 2  # + the headline and the phase-3 block
     assert "fair add-one ret" in (out / "ablation_matrix.md").read_text()
@@ -1129,7 +1144,8 @@ def test_phase3_declaration_and_unit_paths(tmp_path):
     tat = _tool()
     text = (tat.PACK / "DECLARATION.md").read_text(encoding="utf-8")
     for word in ("## 8. Phase 3", "2026-12-09", "nnknn_aa_all_fin", "selected_p3.json", "600/60", "{0, 0.01, 0.1, 1, 10, 100}",
-                 "{0, 0.001, 0.01, 0.1, 1}", "untestable on these tasks", "F1", "F6"):
+                 "{0, 0.001, 0.01, 0.1, 1}", "untestable on these tasks", "F1", "F6", "Stage 3c", "2026-12-10",
+                 "nnknn_aa_entx_tw", "{2, 4, 8, 16, 32} x tau_ac", "22 of 29", "exploratory", "jobs --phase rf3c"):
         assert word in text, word
     from model.common.tracking import MAX_PATH
     from model.t1 import records
@@ -1140,3 +1156,105 @@ def test_phase3_declaration_and_unit_paths(tmp_path):
     units += [(itc.EXPERIMENT, s, u, "s52") for s in tat.stems() for u in tat.planned_units(tat.P3_ARMS)]
     longest = max(records.event_path_length(tat.DEFAULT_STUDY, *u, root=root) for u in units)
     assert longest - len(str(root)) + len("/mnt/largedata/NN-KNN/runs") < MAX_PATH - 20
+
+
+# --------------------------------------------------------------------------- stage 3c: entx_tw (2026-12-10)
+
+
+def test_phase3c_entx_tw_configs_grid_and_jobs(tmp_path, monkeypatch):
+    """p3w configs: committed and up to date, entx_t's p3t entry with only tau widened to {2, 4, 8, 16, 32} x tau_ac,
+    written from committed files only (no selected.json / runs needed); jobs 3c / rf3c."""
+    import yaml
+    tat = _tool()
+    outs = dict((p.name, t) for p, t in tat.p3w_outputs())
+    assert len(outs) == 29 and all(n.endswith("__p3w.yaml") for n in outs)
+    for name, text in outs.items():  # the committed stage-3c configs are up to date
+        assert (tat.PACK / name).read_text() == text, name
+    for stem in tat.stems():
+        w = yaml.safe_load(outs[f"{stem}__p3w.yaml"])
+        t = yaml.safe_load((tat.PACK / f"{stem}__p3t.yaml").read_text())
+        assert w["families"] == ["nnknn_aa_entx_tw"]
+        keys = ("development_seeds", "evaluation_seeds", "screen_epochs", "screen_patience", "refit_epochs",
+                "refit_patience", "finalists", "torch_threads", "splits", "datasets")
+        assert {k: w[k] for k in keys} == {k: t[k] for k in keys}, stem  # entx_t's settings
+        gw, gt = w["grids"]["nnknn_aa_entx_tw"], t["grids"]["nnknn_aa_entx_t"]
+        assert {k: v for k, v in gw.items() if k != "tau"} == {k: v for k, v in gt.items() if k != "tau"}
+        tau_ac = tat.task_info(stem)["tau_ac"]
+        assert gw["tau"] == [pytest.approx(f * tau_ac, rel=1e-12) for f in (2.0, 4.0, 8.0, 16.0, 32.0)]
+        assert gt["tau"][-2:] == gw["tau"][:2]  # the two grids overlap at 2x and 4x
+        cands = tat.arm_candidates_from(tat.PACK / f"{stem}__p3w.yaml", stem, "entx_tw")
+        assert len(cands) == 5 == tat.p3_candidates("entx_tw", tat.task_info(stem), None)
+        for p in cands.values():
+            aa.check_parameters("nnknn_aa_entx_tw", p, tat.task_type_of(stem))
+    # committed files only: no selected.json and no run root are read
+    monkeypatch.setattr(tat, "selected_file", lambda: (_ for _ in ()).throw(AssertionError("selected.json read")))
+    monkeypatch.setattr(tat, "arm_source", lambda *a, **k: (_ for _ in ()).throw(AssertionError("runs read")))
+    with _quiet():
+        assert tat.main(["configs", "--phase", "3c", "--check"]) == 0
+    repo = tmp_path / "repo"
+    pack = repo / "configs" / "t1" / "audit_ablate_20261208"
+    monkeypatch.setattr(tat, "REPO", repo)
+    monkeypatch.setattr(tat, "PACK", pack)
+    with _quiet():
+        assert tat.main(["configs", "--phase", "3c", "--check"]) == 1  # not written yet
+        with pytest.raises(SystemExit, match="configs not written yet"):
+            tat.main(["jobs", "--phase", "3c", "--out", str(tmp_path / "j.jsonl")])
+        assert tat.main(["configs", "--phase", "3c"]) == 0
+        assert tat.main(["configs", "--phase", "3c", "--check"]) == 0
+    assert {f.name: f.read_text() for f in pack.iterdir()} == outs
+    (pack / "regression__yacht__p3w.yaml").write_text("stale\n")
+    with _quiet():
+        assert tat.main(["configs", "--phase", "3c", "--check"]) == 1
+    # jobs: one training line per task (the p3w config, family entx_tw), pair RF per task and seed
+    tasks = list(tat.stems())
+    jobs = tat.phase_jobs("3c", tasks)
+    assert len(jobs) == 29 and len(tat.phase_jobs("rf3c", tasks)) == 87
+    j = next(x for x in jobs if x["name"] == "aa_train_regression__yacht_entx_tw")
+    assert j["argv"][2].endswith("regression__yacht__p3w.yaml") and j["argv"][4] == "nnknn_aa_entx_tw"
+    rf = tat.phase_jobs("rf3c", ["regression__yacht"])
+    assert [x["argv"][-1] for x in rf] == ["entx_tw"] * 3
+    info = tat.task_info("regression__yacht")
+    assert tat.p3_fits("entx_tw", info, None) == pytest.approx(5 * 2 * 0.2 + 3 * 2 + 3)
+    assert "entx_tw" in tat.RF3C_ARMS and tat.CONFIG_OF["entx_tw"] == "p3w"
+
+
+def test_summarize_upto3_with_entx_tw_absent_treats_it_as_missing(tmp_path, monkeypatch):
+    """entx_tw units not recorded yet: collect lists them as missing (configs present or not), summarize --upto 3
+    still writes every file, the entx_tw rows are not computable and the other phase-3 rows are unchanged; exit 2."""
+    import csv
+    tat = _tool()
+    tasks, seeds = list(tat.stems()), list(tat.SEEDS)
+    # the real collect: no p3w config (arm_candidates raises) and committed configs with an empty run root
+    empty = tmp_path / "runs"
+    empty.mkdir()
+    for pack in (tmp_path / "nopack", tat.PACK):
+        monkeypatch.setattr(tat, "PACK", pack)
+        tat.arm_candidates.cache_clear()
+        cells, diag, sel, missing, unavailable = tat.collect(tat.DEFAULT_STUDY, ["regression__yacht"], seeds,
+                                                             ("entx_tw",), empty, empty, empty, empty, {})
+        assert cells == {} and diag == [] and unavailable == []
+        assert missing == [f"regression__yacht s{s} entx_tw_ret (nnknn_aa_entx_tw evaluation unit)" for s in seeds]
+    tat.arm_candidates.cache_clear()
+    # summarize with every other arm present
+    arms = [a for a in tat.expected_arms(3) if a != "entx_tw"]
+    cells = _fake_cells(tat, tasks, arms, seeds, np.random.default_rng(2))
+    lost = [f"{t} s{s} entx_tw_ret (nnknn_aa_entx_tw evaluation unit)" for t in tasks for s in seeds]
+    monkeypatch.setattr(tat, "collect", lambda *a, **k: (cells, [], {}, list(lost), []))
+    monkeypatch.setattr(tat, "ll_flags", lambda: {"regression__yacht": True})
+    monkeypatch.setattr(tat, "selected_file", lambda: {})
+    monkeypatch.setattr(tat, "pilot_table", lambda root=None: ([], "no pilot plan"))
+    monkeypatch.setattr(tat, "lambda_curves", lambda *a, **k: [])
+    out = tmp_path / "res"
+    with _quiet():
+        assert tat.summarize("aa_test", tasks, seeds, out, upto=3) == 2
+    comp = list(csv.DictReader(open(out / "comparisons.csv")))
+    tw = [r for r in comp if "entx_tw" in (r["A"], r["B"]) and r["pipeline"] in tat.PIPES]
+    assert tw and all(r["tasks"] == "0" and r["reading"] in ("not computable", "reference, not corrected") for r in tw)
+    h7 = [r for r in comp if r["hfamily"] == "H7" and r["scope"] == "all" and r["pipeline"] == "ret"]
+    assert {r["A"] for r in h7} == {"entx_t", "msk_t", "entx_tw"}
+    assert all(r["holm_family_size"] == "2" for r in h7)  # only the computable rows are corrected
+    assert all(r["tasks"] == "29" for r in h7 if r["A"] != "entx_tw")
+    done = list(csv.DictReader(open(out / "completeness.csv")))
+    assert len(done) == 87 and all("entx_tw" in r["item"] and r["status"] == "missing" for r in done)
+    assert "INCOMPLETE STUDY (87 unit(s) missing)" in (out / "audit_append.md").read_text()
+    assert (out / "audit_points" / "PHASE3-fair-test.md").is_file() and (out / "selected_p3.csv").is_file()

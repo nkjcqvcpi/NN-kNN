@@ -289,3 +289,18 @@ Each task's tau comes from its own all_t units either way, so per-task generatio
 coordinate pass (tau, then lambdas) can miss a joint optimum. The control is not re-selected at 600/60 either, so the
 600/60 comparisons hold the control's own selection fixed as before. Phase 3 is declared after phase 1-2 results were
 seen. With 3 seeds every result stays exploratory.
+
+**Stage 3c: entx_tw, Entmax15 on a wider tau grid (declared 2026-12-10).** Status: exploratory, our choice, not a PI
+decision; declared after the entx_t selections had been seen. Why: entx_t picked the upper edge of its grid, 4 x tau_ac,
+on 22 of 29 tasks, so the grid {0.5, 1, 2, 4} x tau_ac does not bracket Entmax15's optimum and "entx_t vs ac" (GMR
+0.969, no detectable difference) is still not a fair test of P1. One new family, `nnknn_aa_entx_tw`, identical to
+`nnknn_aa_entx_t` (C + entmax15_exact, the control winner's other keys, 300/40, the same screen 60 / 15 on dev seeds 20
+and 21, 3 finalists refitted at 300/40, validation only, evaluated on 50, 51, 52) except that tau ranges over
+{2, 4, 8, 16, 32} x tau_ac. Configs `<task>__p3w.yaml` (29 tasks, committed files only: `configs --phase 3c`); jobs
+`jobs --phase 3c` (29 lines, 551 trial units: 19 per task) then `jobs --phase rf3c` (87 pair-RF lines). Comparisons:
+entx_tw vs ac joins H7 (fair reverse, helps if GMR > 1), so H7 has three rows per (scope, pipeline) and its Holm
+correction now covers entx_t vs ac, msk_t vs ac and entx_tw vs ac; reference rows (uncorrected) entx_tw vs entx_t and
+entx_tw vs entx. All are reported pooled and by task type, ret and rf. `selected_p3.csv` lists entx_tw's tau as a
+multiple of tau_ac and flags it as the lower edge (2x), interior or upper edge (32x), and the phase-3 block counts
+them; many selections at an edge would mean that this grid does not bracket the optimum either. Nothing finished is retrained; entx_t stays as
+it is and is still reported.

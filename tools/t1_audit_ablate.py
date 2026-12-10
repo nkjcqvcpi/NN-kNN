@@ -12,7 +12,7 @@ TRAINED by tools/t1_grid_search.py with the configs this tool writes. Sub-comman
         results/t1/<pilot study>/pilot.csv. Exit 2: a pilot unit is missing; 3: no lambda reached the ratio, rerun the
         pilot with one more decade (``jobs --phase pilot --extend``) and call ``pilot-summary --extend``; 4: the
         declared extension did not reach it either (stop and ask).
-    configs --phase 1|2|3a|3b [--check] | configs --phase 3b --tasks TASK [TASK ...]
+    configs --phase 1|2|3a|3b|3c [--check] | configs --phase 3b --tasks TASK [TASK ...]
         phase 1: <task>__p1.yaml (fixed: idd, dloo, entx, msk, gid) from committed files only, and <task>__bc.yaml /
         <task>__la.yaml (grid over the pilot's three lambdas; needs lambda_grid.json). Phase 2: reads the bc / la
         evaluation units (selected lambdas) and the recorded nnknn_acft evaluation units (tau_acft) from runs/, the
@@ -23,8 +23,9 @@ TRAINED by tools/t1_grid_search.py with the configs this tool writes. Sub-comman
         selected on dev seeds), writes selected_p3.json and <task>__p3c.yaml (grid: all_fin over lambda_b x lambda_loc
         with 0 selectable, at the all_t tau, 600/60). ``--tasks`` (3b only, not with --check): only the named tasks, as
         their all_t units finish; their entries are merged into selected_p3.json (others kept), so the files end up the
-        same as one run over all 29.
-    jobs --phase pilot|1|rf1|2|rf2|summary|3a|rf3a|3b|rf3b|summary3 --out FILE.jsonl
+        same as one run over all 29. Phase 3c (committed files only, declared 2026-12-10): <task>__p3w.yaml (grid:
+        entx_tw over tau in {2, 4, 8, 16, 32} x tau_ac at 300/40, entx_t's settings on a wider grid).
+    jobs --phase pilot|1|rf1|2|rf2|summary|3a|rf3a|3b|rf3b|3c|rf3c|summary3 --out FILE.jsonl
         job lines for the r760 supervisor queue (name, cwd, argv, log, est_seconds, mem_gb; no dependencies: each phase
         is its own file, appended by hand when the previous one has finished).
     pairrf --study S --tasks .. --seeds .. --arms ..
@@ -117,14 +118,18 @@ P3_FIXED = ("ac_lb", "acg_lb", "all_lb")
 P3_TAU = ("acg_t", "entx_t", "msk_t", "all_t")
 P3A_ARMS = P3_FIXED + P3_TAU
 P3B_ARMS = ("all_fin",)
-P3_ARMS = P3A_ARMS + P3B_ARMS
-P3_GRID = P3_TAU + P3B_ARMS
-RF3A_ARMS, RF3B_ARMS = P3A_ARMS, P3B_ARMS
+# stage 3c (2026-12-10, DECLARATION section 8, exploratory): entx_t picked the upper edge 4x on 22 of 29 tasks, so
+# entx_tw repeats it on a wider grid (committed files only; same screen / refit / selection settings as entx_t)
+TAU_FACTORS_W = (2.0, 4.0, 8.0, 16.0, 32.0)
+P3C_ARMS = ("entx_tw",)
+P3_ARMS = P3A_ARMS + P3B_ARMS + P3C_ARMS
+P3_GRID = P3_TAU + P3B_ARMS + P3C_ARMS
+RF3A_ARMS, RF3B_ARMS, RF3C_ARMS = P3A_ARMS, P3B_ARMS, P3C_ARMS
 CONFIG_OF.update(ac_lb="p3lb", acg_lb="p3lb", all_lb="p3lb", acg_t="p3t", entx_t="p3t", msk_t="p3t", all_t="p3at",
-                 all_fin="p3c")
+                 all_fin="p3c", entx_tw="p3w")
 BUDGET_OF = {a: LONG for a in ("ac_lb", "acg_lb", "all_lb", "all_t", "all_fin")}  # others: the control's 300 / 40
 P3_SELECTS = {"acg_t": ("tau",), "entx_t": ("tau",), "msk_t": ("tau", "top_k"), "all_t": ("tau",),
-              "all_fin": ("lambda_case_bias", "lambda_expdist")}
+              "all_fin": ("lambda_case_bias", "lambda_expdist"), "entx_tw": ("tau",)}
 assert all(aa.FAMILIES[fam(a)]["phase"] == 3 for a in P3_ARMS)
 
 # (n_train, input width D, r760 seconds per nnknn_ac fit, r760 eval seconds, recorded peak RSS GB) per task: the
@@ -151,7 +156,7 @@ SIZES = {
     "regression__yacht": (184, 6, 30, 2, 0.76)}
 # training-time factor of an arm against one nnknn_ac fit (margins, not measured): the exact entmax backward and the
 # first-batch split gradients cost more; locality adds a top-K pass per batch and on validation
-SLOW = {"entx": 2.0, "gid": 1.3, "bc": 1.2, "bp": 1.2, "la": 1.5, "ll": 1.5, "entx_t": 2.0}
+SLOW = {"entx": 2.0, "gid": 1.3, "bc": 1.2, "bp": 1.2, "la": 1.5, "ll": 1.5, "entx_t": 2.0, "entx_tw": 2.0}
 SLOW_ALL = 1.6
 
 
@@ -446,8 +451,9 @@ PART_TITLE = {"p1": "phase 1, fixed single-change arms", "bc": "phase 1, centred
               "p3lb": "phase 3, fixed arms at the longer budget 600/60",
               "p3t": "phase 3, temperature (and mask K) re-selection at 300/40",
               "p3at": "phase 3, ALL with temperature re-selection at 600/60",
-              "p3c": "phase 3, final ALL with lambda re-selection inside ALL at 600/60"}
-GRID_PARTS = ("bc", "la", "p3t", "p3at", "p3c")
+              "p3c": "phase 3, final ALL with lambda re-selection inside ALL at 600/60",
+              "p3w": "phase 3c, Entmax15 with temperature re-selection on a wider grid at 300/40"}
+GRID_PARTS = ("bc", "la", "p3t", "p3at", "p3c", "p3w")
 
 
 def part_settings(part: str, src: dict) -> dict:
@@ -556,8 +562,8 @@ def _r(x: float) -> float:
     return float(f"{float(x):.12g}")
 
 
-def tau_grid(info: dict) -> list[float]:
-    return [_r(f * info["tau_ac"]) for f in TAU_FACTORS]
+def tau_grid(info: dict, factors=TAU_FACTORS) -> list[float]:
+    return [_r(f * info["tau_ac"]) for f in factors]
 
 
 def all_t_taus(info: dict, sel: dict) -> list[float]:
@@ -569,7 +575,8 @@ def p3_params(arm: str, info: dict, sel: dict, sel3: dict | None = None) -> dict
     """The phase-3 grid (lists) or candidate (scalars) of an arm. ac_lb / acg_lb: the winner; all_lb: nnknn_aa_all's
     phase-2 candidate (tau_acft, lambda_b, lambda_loc); acg_t / entx_t: the winner with tau over TAU_FACTORS x tau_ac;
     msk_t: also K over MSK_KS; all_t: ALL's phase-2 candidate with tau over all_t_taus; all_fin: the winner at the tau
-    all_t selected (``sel3``) with lambda_b over BIAS_GRID3 and (regression) lambda_loc over LOC_GRID3."""
+    all_t selected (``sel3``) with lambda_b over BIAS_GRID3 and (regression) lambda_loc over LOC_GRID3; entx_tw: the
+    winner with tau over TAU_FACTORS_W x tau_ac."""
     if arm in ("ac_lb", "acg_lb"):
         return dict(info["params"])
     if arm == "all_lb":
@@ -579,6 +586,8 @@ def p3_params(arm: str, info: dict, sel: dict, sel3: dict | None = None) -> dict
         if arm == "msk_t":
             p["top_k"] = list(MSK_KS)
         return p
+    if arm == "entx_tw":
+        return dict(info["params"], tau=tau_grid(info, TAU_FACTORS_W))
     if arm == "all_t":
         return dict(p2_params("all", info, sel), tau=all_t_taus(info, sel))
     if arm == "all_fin":
@@ -621,6 +630,18 @@ def p3b_outputs(selected: dict, sel3: dict, tasks=None):
             "selection: grid over lambda_case_bias in {0, 0.01, 0.1, 1, 10, 100} x (regression) lambda_expdist in",
             "{0, 0.001, 0.01, 0.1, 1}, inside ALL at the tau all_t selected (selected_p3.json); screen 60/15 on dev",
             "seeds 20 / 21, 3 finalists refitted at 600/60, the winner evaluated on 50, 51, 52 at 600/60 (answers F4)."))
+
+
+def p3w_outputs():
+    """The <task>__p3w.yaml configs (stage 3c, committed files only): entx_tw over the wider tau grid."""
+    for key, group, src, ds, params, source in _sources():
+        info = task_info(key)
+        yield PACK / f"{key}__p3w.yaml", _render(key, group, src, ds, "p3w", {
+            fam("entx_tw"): p3_params("entx_tw", info, {})}, (
+            "selection: grid over tau in {2, 4, 8, 16, 32} x tau_ac (entx_t's grid {0.5, 1, 2, 4} x tau_ac did",
+            "not bracket the optimum: upper edge 4x on 22 of 29 tasks; declared 2026-12-10 after seeing those",
+            "selections); entx_t's settings (screen 60/15 on dev seeds 20 / 21, 3 finalists refitted at 300/40,",
+            "validation only), the winner evaluated on 50, 51, 52 at 300/40."))
 
 
 def compute_selected_p3(tasks, seeds=SEEDS, root=None) -> dict:
@@ -750,6 +771,10 @@ def cmd_configs(args) -> int:
         outs = list(p3a_outputs(selected_file()))
         pattern = ("*__p3lb.yaml", "*__p3t.yaml", "*__p3at.yaml")
         sel_text = None
+    elif args.phase == "3c":
+        outs = list(p3w_outputs())
+        pattern = ("*__p3w.yaml",)
+        sel_text = None
     elif args.phase == "3b":
         named = list(dict.fromkeys(resolve_task(t) for t in args.tasks)) if args.tasks else None
         sel3 = compute_selected_p3(named or list(stems()), SEEDS, args.root)
@@ -860,6 +885,8 @@ def p3_candidates(arm: str, info: dict, sel: dict | None) -> int:
         return 1
     if arm in ("acg_t", "entx_t"):
         return len(TAU_FACTORS)
+    if arm == "entx_tw":
+        return len(TAU_FACTORS_W)
     if arm == "msk_t":
         return len(TAU_FACTORS) * len(MSK_KS)
     if arm == "all_t":
@@ -878,9 +905,9 @@ def p3_fits(arm: str, info: dict, sel: dict | None, finalists: int = 3) -> float
 
 
 def phase_jobs(phase, tasks, study=DEFAULT_STUDY, flags=None, infos=None, sel=None):
-    """Job lines of one phase: '1' / '2' / '3a' / '3b' training (one line per task and family), 'rf1' / 'rf2' /
-    'rf3a' / 'rf3b' pair RF (one line per task, seed and arm), 'summary' / 'summary3' (``--upto 3``). ``sel``: the
-    phase-2 selections (selected.json tasks; phase 3a, for all_t's tau grid size)."""
+    """Job lines of one phase: '1' / '2' / '3a' / '3b' / '3c' training (one line per task and family), 'rf1' / 'rf2'
+    / 'rf3a' / 'rf3b' / 'rf3c' pair RF (one line per task, seed and arm), 'summary' / 'summary3' (``--upto 3``).
+    ``sel``: the phase-2 selections (selected.json tasks; phase 3a, for all_t's tau grid size)."""
     flags = flags or {}
     infos = infos or {t: task_info(t) for t in tasks}
     out = []
@@ -892,7 +919,7 @@ def phase_jobs(phase, tasks, study=DEFAULT_STUDY, flags=None, infos=None, sel=No
                                                                                             else []),
                      log=f"{logs}/{study}/summary{'3' if three else ''}.log", est_seconds=3600, mem_gb=6)]
     arms = {"1": P1_ARMS, "2": P2_ARMS, "rf1": RF1_ARMS, "rf2": RF2_ARMS, "3a": P3A_ARMS, "3b": P3B_ARMS,
-            "rf3a": RF3A_ARMS, "rf3b": RF3B_ARMS}[phase]
+            "3c": P3C_ARMS, "rf3a": RF3A_ARMS, "rf3b": RF3B_ARMS, "rf3c": RF3C_ARMS}[phase]
     if phase == "3a" and sel is None:
         sel = selected_file()
     for stem in tasks:
@@ -902,7 +929,7 @@ def phase_jobs(phase, tasks, study=DEFAULT_STUDY, flags=None, infos=None, sel=No
                 continue
             if phase in ("1", "2"):
                 out.append(train_job(stem, arm, study, info, 11 if arm in P1_GRID else 3))
-            elif phase in ("3a", "3b"):
+            elif phase in ("3a", "3b", "3c"):
                 out.append(train_job(stem, arm, study, info, p3_fits(arm, info, (sel or {}).get(stem))))
             else:
                 out += [rf_job(stem, arm, s, study, info) for s in SEEDS]
@@ -929,7 +956,7 @@ def cmd_jobs(args) -> int:
                 raise SystemExit("selected.json is missing: run `configs --phase 2` first")
             flags = ll_flags()
         lines = phase_jobs(args.phase, tasks, args.study or DEFAULT_STUDY, flags)
-        if args.phase in ("1", "2", "3a", "3b"):
+        if args.phase in ("1", "2", "3a", "3b", "3c"):
             lost = sorted({j["argv"][2] for j in lines if not (REPO / j["argv"][2]).is_file()})
             if lost:
                 raise SystemExit(f"configs not written yet: {lost[:3]}... (run `configs --phase {args.phase}`)")
@@ -1054,7 +1081,7 @@ def cmd_pairrf(args) -> int:
     from tools import t1_insert_clean as itc
     tasks = list(dict.fromkeys(resolve_task(t) for t in args.tasks))
     arms = tuple(args.arms) if args.arms else RF1_ARMS
-    known = RF1_ARMS + RF2_ARMS + RF3A_ARMS + RF3B_ARMS
+    known = RF1_ARMS + RF2_ARMS + RF3A_ARMS + RF3B_ARMS + RF3C_ARMS
     unknown = [a for a in arms if a not in known]
     if unknown:
         raise SystemExit(f"unknown arm(s) {unknown}; arms are {', '.join(known)}")
@@ -1085,6 +1112,7 @@ COMPARISONS = (
     # phase 3, the fair test (DECLARATION section 8): every arm at a re-selected tau or at the longer budget
     ("H6", "P4a", "fair add-one", "acg_t", "ac"), ("H6", "P4a", "fair add-one", "acg_lb", "ac_lb"),
     ("H7", "P1", "fair reverse", "entx_t", "ac"), ("H7", "P2", "fair reverse", "msk_t", "ac"),
+    ("H7", "P1", "fair reverse", "entx_tw", "ac"),  # stage 3c (2026-12-10): entx at a tau grid that brackets it
     ("H8", "ALL", "fair headline", "all_lb", "ac_lb"), ("H8", "ALL", "fair headline", "all_fin", "ac_lb"),
     ("H8", "ALL", "fair headline", "all_fin", "ac"))
 HFAMILIES = ("H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8")
@@ -1094,7 +1122,9 @@ REFERENCES = (("ref", "acr", "ac"), ("P11", "acf", "acft"), ("P5", "acf", "acg")
               # phase 3: the budget (F3), the tau re-selection (F2, F5) and the coefficient re-selection (F4) alone
               ("budget", "ac_lb", "ac"), ("budget", "acg_lb", "acg"), ("budget", "all_lb", "all"),
               ("P11", "acg_t", "acg"), ("P11", "entx_t", "entx"), ("P11", "msk_t", "msk"), ("P11", "all_t", "all_lb"),
-              ("coef", "all_fin", "all_t"), ("coef", "all_fin", "all_lb"))
+              ("coef", "all_fin", "all_t"), ("coef", "all_fin", "all_lb"),
+              # stage 3c: the wider tau grid against the narrow one and against entx at tau_ac
+              ("P11", "entx_tw", "entx_t"), ("P11", "entx_tw", "entx"))
 P3_PAIRS = tuple((a, b) for h, *_, a, b in COMPARISONS if h in ("H6", "H7", "H8")) + tuple(
     (a, b) for _, a, b in REFERENCES[3:])
 P7_UNTESTABLE = ("untestable on these tasks (no recorded nnknn_aa_* classification unit has true-class mass below the "
@@ -1588,6 +1618,9 @@ def p7_status(diag) -> str | None:
     return "testable" if any(v > 0 for v in vals) else "untestable"
 
 
+TAU_EDGE = {"entx_tw": TAU_FACTORS_W}  # arms whose selected tau is flagged as lower edge / interior / upper edge
+
+
 def selection_rows(sel, tasks, infos) -> list[dict]:
     """Phase 3: what each grid selected per task (dev seeds 20 / 21, validation only), tau as a multiple of tau_ac,
     and where a selected lambda sits in its grid (zero / lower edge / interior / upper edge)."""
@@ -1600,6 +1633,11 @@ def selection_rows(sel, tasks, infos) -> list[dict]:
                 row[f"{arm}.{k}"] = v
                 if k == "tau" and v is not None:
                     row[f"{arm}.tau_over_tau_ac"] = _r(float(v) / infos[t]["tau_ac"])
+                    if arm in TAU_EDGE:  # where the selected tau sits in the arm's own factor grid
+                        lo, hi = TAU_EDGE[arm][0], TAU_EDGE[arm][-1]
+                        f = row[f"{arm}.tau_over_tau_ac"]
+                        row[f"{arm}.tau.where"] = (f"lower edge ({lo:g}x)" if math.isclose(f, lo) else
+                                                   f"upper edge ({hi:g}x)" if math.isclose(f, hi) else "interior")
                 if k.startswith("lambda") and v is not None:
                     grid = BIAS_GRID3 if k == "lambda_case_bias" else LOC_GRID3
                     v = float(v)
@@ -1625,8 +1663,10 @@ def phase3_block(comp, dg, srows, study, p7):
     md = ["### PHASE3-fair-test", "",
           "Fair test of the audited choices (DECLARATION section 8): the arms re-select their temperature (acg_t, entx_t, "
           "msk_t with K, all_t), ALL re-selects its coefficients inside ALL with 0 selectable (all_fin, at all_t's tau), "
-          "and the budget is raised to 600/60 (ac_lb, acg_lb, all_lb, all_t, all_fin). Every selection uses dev seeds 20 "
-          "/ 21 and validation data only.", "",
+          "and the budget is raised to 600/60 (ac_lb, acg_lb, all_lb, all_t, all_fin). Stage 3c (declared 2026-12-10 "
+          "after entx_t picked its upper grid edge 4x on 22 of 29 tasks; exploratory): entx_tw re-selects tau over "
+          "{2, 4, 8, 16, 32} x tau_ac (H7 with entx_t). Every selection uses dev seeds 20 / 21 and validation data "
+          "only.", "",
           f"Study {study}, {STATUS}. Same statistics as every block (GMR of A / B, > 1 = A worse; Wilcoxon over tasks; "
           "Holm within (family, scope, pipeline): H6 fair add-one and H8 fair headline help if GMR < 1, H7 fair reverse "
           "helps if GMR > 1; reference rows are not corrected).", ""]
@@ -1639,16 +1679,16 @@ def phase3_block(comp, dg, srows, study, p7):
         md += [f"Log-space class loss (P7): {what}.", ""]
     md += ["Selections (tasks per selected value; tau as a multiple of tau_ac):", "", "| selection | all tasks | "
            "classification | regression |", "|---|---|---|---|"]
-    keys = [f"{a}.tau_over_tau_ac" for a in ("acg_t", "entx_t", "msk_t", "all_t", "all_fin")] + [
-        "msk_t.top_k", "all_fin.lambda_case_bias", "all_fin.lambda_case_bias.where", "all_fin.lambda_expdist",
-        "all_fin.lambda_expdist.where"]
+    keys = [f"{a}.tau_over_tau_ac" for a in ("acg_t", "entx_t", "msk_t", "all_t", "all_fin", "entx_tw")] + [
+        "entx_tw.tau.where", "msk_t.top_k", "all_fin.lambda_case_bias", "all_fin.lambda_case_bias.where",
+        "all_fin.lambda_expdist", "all_fin.lambda_expdist.where"]
     for k in keys:
         cls = [r for r in srows if r["task_type"] == "classification"]
         reg = [r for r in srows if r["task_type"] == "regression"]
         md.append(f"| {k} | {_counts(srows, k)} | {_counts(cls, k)} | {_counts(reg, k)} |")
     md += ["", "Budget diagnostics (hit_budget = units that ran to the last epoch):", ""]
-    md += _diag_table(dg, ("ac", "ac_lb", "acg", "acg_lb", "acg_t", "entx", "entx_t", "msk", "msk_t", "all", "all_lb",
-                           "all_t", "all_fin"), ("tau", "test_neff_median", "single_case_share")) + [""]
+    md += _diag_table(dg, ("ac", "ac_lb", "acg", "acg_lb", "acg_t", "entx", "entx_t", "entx_tw", "msk", "msk_t", "all",
+                           "all_lb", "all_t", "all_fin"), ("tau", "test_neff_median", "single_case_share")) + [""]
     md += ["Conclusion:", ""]
     return "\n".join(md) + "\n"
 
@@ -1771,7 +1811,7 @@ def main(argv=None) -> int:
     p.add_argument("--root", default=None)
     p.add_argument("--out", default=None, help="default results/t1/<pilot study>")
     p = sub.add_parser("configs")
-    p.add_argument("--phase", choices=("1", "2", "3a", "3b"), required=True)
+    p.add_argument("--phase", choices=("1", "2", "3a", "3b", "3c"), required=True)
     p.add_argument("--check", action="store_true")
     p.add_argument("--root", default=None, help="phase 2 / 3b: run root of this study (default $NNKNN_RUNS)")
     p.add_argument("--source-runs", default=None, help=f"phase 2: run root holding {SOURCE_STUDY} (default --root)")
@@ -1779,8 +1819,8 @@ def main(argv=None) -> int:
                    help="phase 3b only: write the p3c configs of these tasks (config stems or bare dataset names) and "
                         "merge their entries into selected_p3.json, keeping the other tasks' entries (default: all 29)")
     p = sub.add_parser("jobs")
-    p.add_argument("--phase", choices=("pilot", "1", "rf1", "2", "rf2", "summary", "3a", "rf3a", "3b", "rf3b",
-                                       "summary3"), required=True)
+    p.add_argument("--phase", choices=("pilot", "1", "rf1", "2", "rf2", "summary", "3a", "rf3a", "3b", "rf3b", "3c",
+                                       "rf3c", "summary3"), required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--study", default=None, help=f"default {DEFAULT_STUDY} ({PILOT_STUDY} for the pilot)")
     p.add_argument("--tasks", nargs="+", default=None)

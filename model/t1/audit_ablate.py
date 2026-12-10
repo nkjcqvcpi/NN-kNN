@@ -49,8 +49,9 @@ locality        off, legacy, audited (regression, + ``lambda_expdist``)  off    
 Every family switches on one documented change relative to the control (``nnknn_ac`` of allcase_fix, reused) or to
 ALL; see ``FAMILIES``. Temperatures and lambdas come from the configs (the grid); this module never selects them.
 Phase 3 (2026-12-09) adds the fair-test families ac_lb, acg_lb, acg_t, entx_t, msk_t, all_t, all_fin (budget and
-selection live in their configs). Only ``nnknn_aa_all_fin`` (``zero_lambda``) accepts lambda = 0: the penalty or the
-locality term is then inactive (``bias_penalty_active`` / ``locality_active`` false), so 0 is a selectable grid value.
+selection live in their configs); phase 3c (2026-12-10) adds entx_tw (entx_t on a wider tau grid). Only
+``nnknn_aa_all_fin`` (``zero_lambda``) accepts lambda = 0: the penalty or the locality term is then inactive
+(``bias_penalty_active`` / ``locality_active`` false), so 0 is a selectable grid value.
 """
 from __future__ import annotations
 
@@ -138,6 +139,9 @@ FAMILIES = {
                                normalizer="entmax15_exact"),
     "nnknn_aa_msk_t": _family(3, CONTROL, "all", "reverse P2 with K and tau re-selected: C + pre-top-k mask K",
                               pre_topk=TOPK),
+    # phase 3c (DECLARATION section 8, 2026-12-10): entx_t picked the upper grid edge 4x on 22 of 29 tasks
+    "nnknn_aa_entx_tw": _family(3, CONTROL, "all", "reverse P1 with tau re-selected on a wider grid ({2,4,8,16,32} x "
+                                "tau_ac): C + entmax15_exact", normalizer="entmax15_exact"),
     "nnknn_aa_all_t": _family(3, ALL, "all", "ALL with tau re-selected at the phase-2 lambdas (600/60)"),
     "nnknn_aa_all_fin": dict(_family(3, ALL, "all", "final ALL: tau of all_t, lambda_b and lambda_loc re-selected "
                                      "inside ALL with 0 selectable (600/60)"), zero_lambda=True),
