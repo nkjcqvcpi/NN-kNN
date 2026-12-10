@@ -2,6 +2,18 @@
 
 Discussion notes from December 3, 2026. See the [NN-kNN mathematics and gradient audit](nnknn_math_gradient_audit_2026-12-03.md) for the full findings and verification.
 
+> **Caveat on the ablation results below (added December 9, 2026).** A method review found that the "Ablation result" blocks do not give the audited choices a fair test, so their conclusions are provisional until phase 3 of the same study finishes.
+>
+> - Every variant ran at settings selected for the control (temperature, learning rate, representation, mask size); the control is the winner of a 32-candidate grid.
+> - The softplus mean-one glocal form fixes the distance scale, so it depends on the temperature more than the LeakyReLU form, and it ran at the control's temperature.
+> - The 300-epoch budget stopped the glocal-fix arms and the full combination at the cap on 28 to 31 of 87 units, against 13 of 87 for the control.
+> - The coefficient grids exclude 0 and do not bracket the optimum, and the full combination reused coefficients selected in another setting.
+> - The pooled headline hides opposite signs: the full combination is better on classification (GMR 0.912) and worse on regression (GMR 1.104).
+> - The log-space class loss is untestable on these tasks, because it differs from the floored loss only when the true-class mass is below 1e-6, which no recorded unit shows. "Tied" there does not mean "no effect".
+> - Softmax and no pre-top-k mask are the audited choices and the control already has them; the Entmax15 and mask arms are reverse arms, and they ran with an unselected temperature and mask size.
+>
+> Phase 3 re-selects the temperature, mask size and coefficients per arm and adds a 600-epoch budget.
+
 ## Retrieval and attention
 
 ### Decisions
