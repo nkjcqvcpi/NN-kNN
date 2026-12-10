@@ -12,7 +12,7 @@ TRAINED by tools/t1_grid_search.py with the configs this tool writes. Sub-comman
         results/t1/<pilot study>/pilot.csv. Exit 2: a pilot unit is missing; 3: no lambda reached the ratio, rerun the
         pilot with one more decade (``jobs --phase pilot --extend``) and call ``pilot-summary --extend``; 4: the
         declared extension did not reach it either (stop and ask).
-    configs --phase 1|2|3a|3b [--check]
+    configs --phase 1|2|3a|3b [--check] | configs --phase 3b --tasks TASK [TASK ...]
         phase 1: <task>__p1.yaml (fixed: idd, dloo, entx, msk, gid) from committed files only, and <task>__bc.yaml /
         <task>__la.yaml (grid over the pilot's three lambdas; needs lambda_grid.json). Phase 2: reads the bc / la
         evaluation units (selected lambdas) and the recorded nnknn_acft evaluation units (tau_acft) from runs/, the
@@ -21,7 +21,9 @@ TRAINED by tools/t1_grid_search.py with the configs this tool writes. Sub-comman
         ac_lb, acg_lb, all_lb at 600/60), <task>__p3t.yaml (grids: acg_t, entx_t over tau, msk_t over tau x K, at
         300/40), <task>__p3at.yaml (grid: all_t over tau at 600/60). Phase 3b: reads the all_t evaluation units (tau
         selected on dev seeds), writes selected_p3.json and <task>__p3c.yaml (grid: all_fin over lambda_b x lambda_loc
-        with 0 selectable, at the all_t tau, 600/60).
+        with 0 selectable, at the all_t tau, 600/60). ``--tasks`` (3b only, not with --check): only the named tasks, as
+        their all_t units finish; their entries are merged into selected_p3.json (others kept), so the files end up the
+        same as one run over all 29.
     jobs --phase pilot|1|rf1|2|rf2|summary|3a|rf3a|3b|rf3b|summary3 --out FILE.jsonl
         job lines for the r760 supervisor queue (name, cwd, argv, log, est_seconds, mem_gb; no dependencies: each phase
         is its own file, appended by hand when the previous one has finished).
@@ -607,8 +609,12 @@ def p3a_outputs(selected: dict):
             "on dev seeds 20 / 21, 3 finalists refitted at 600/60, the winner evaluated on 50, 51, 52 at 600/60.",))
 
 
-def p3b_outputs(selected: dict, sel3: dict):
+def p3b_outputs(selected: dict, sel3: dict, tasks=None):
+    """The <task>__p3c.yaml configs (``tasks``: only these stems; default all 29). A task's config depends on its own
+    selections only, so writing it per task gives the same file as writing all 29 at once."""
     for key, group, src, ds, params, source in _sources():
+        if tasks is not None and key not in tasks:
+            continue
         info = task_info(key)
         yield PACK / f"{key}__p3c.yaml", _render(key, group, src, ds, "p3c", {
             fam("all_fin"): p3_params("all_fin", info, selected[key], sel3[key])}, (
@@ -724,6 +730,10 @@ def compute_selected(tasks, seeds=SEEDS, root=None, source_root=None, load=None)
 def cmd_configs(args) -> int:
     outs, notes, code = [], [], 0
     sel_name = "selected.json"
+    if args.tasks and args.phase != "3b":
+        raise SystemExit("--tasks is only for --phase 3b")
+    if args.tasks and args.check:
+        raise SystemExit("--check checks the complete set: run it without --tasks")
     if args.phase == "1":
         try:
             grids = lambda_grid()
@@ -741,9 +751,11 @@ def cmd_configs(args) -> int:
         pattern = ("*__p3lb.yaml", "*__p3t.yaml", "*__p3at.yaml")
         sel_text = None
     elif args.phase == "3b":
-        tasks = list(stems())
-        sel3 = compute_selected_p3(tasks, SEEDS, args.root)
-        outs = list(p3b_outputs(selected_file(), sel3))
+        named = list(dict.fromkeys(resolve_task(t) for t in args.tasks)) if args.tasks else None
+        sel3 = compute_selected_p3(named or list(stems()), SEEDS, args.root)
+        outs = list(p3b_outputs(selected_file(), sel3, named))
+        if named:  # per task as the all_t units finish: merge into selected_p3.json, other tasks' entries are kept
+            sel3 = {**selected_p3_file(), **sel3}
         pattern = ("*__p3c.yaml",)
         sel_name = "selected_p3.json"
         sel_text = json.dumps(dict(status=STATUS, generated_by="tools/t1_audit_ablate.py configs --phase 3b",
@@ -776,7 +788,9 @@ def cmd_configs(args) -> int:
             if not sp.exists() or sp.read_text() != sel_text:
                 bad.append(sp.name)
         else:
-            sp.write_text(sel_text)
+            tmp = sp.with_name(sp.name + ".tmp")
+            tmp.write_text(sel_text)
+            os.replace(tmp, sp)
     if args.check and PACK.is_dir():
         bad += sorted(p.name for pat in pattern for p in PACK.glob(pat) if p.name not in names)
     for n in notes:
@@ -1761,6 +1775,9 @@ def main(argv=None) -> int:
     p.add_argument("--check", action="store_true")
     p.add_argument("--root", default=None, help="phase 2 / 3b: run root of this study (default $NNKNN_RUNS)")
     p.add_argument("--source-runs", default=None, help=f"phase 2: run root holding {SOURCE_STUDY} (default --root)")
+    p.add_argument("--tasks", nargs="+", default=None,
+                   help="phase 3b only: write the p3c configs of these tasks (config stems or bare dataset names) and "
+                        "merge their entries into selected_p3.json, keeping the other tasks' entries (default: all 29)")
     p = sub.add_parser("jobs")
     p.add_argument("--phase", choices=("pilot", "1", "rf1", "2", "rf2", "summary", "3a", "rf3a", "3b", "rf3b",
                                        "summary3"), required=True)

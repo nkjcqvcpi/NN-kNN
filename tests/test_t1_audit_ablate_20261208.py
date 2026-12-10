@@ -991,6 +991,80 @@ def test_compute_selected_p3_reads_the_all_t_evaluation_units(monkeypatch):
     assert out["regression__yacht"]["tau_all_t"] == 1.0 and out["regression__yacht"]["ratio_to_tau_ac"] == 2.0
 
 
+def test_configs_3b_per_task_then_complete_equals_one_shot(tmp_path, monkeypatch):
+    """configs --phase 3b --tasks: a task whose all_t units are missing blocks only itself; writing the ready tasks
+    first and the last one later gives the same selected_p3.json and p3c configs as one run over all 29."""
+    import json
+    tat = _tool()
+    real_selected = (tat.PACK / "selected.json").read_text()
+    tasks = list(tat.stems())
+    late = "regression__tabarena_363705"
+    assert late in tasks
+    missing = {late}
+
+    def selected_value(stem, arm, seeds, root=None, key=None):
+        assert (arm, key) == ("all_t", "tau")
+        if stem in missing:
+            raise FileNotFoundError(f"{stem}: nnknn_aa_all_t evaluation unit not recorded")
+        return 2.0 * tat.task_info(stem)["tau_ac"], [f"runs/{stem}/all_t/s{s}" for s in seeds]
+
+    monkeypatch.setattr(tat, "selected_value", selected_value)
+
+    def pack(name):
+        repo = tmp_path / name
+        p = repo / "configs" / "t1" / "audit_ablate_20261208"
+        p.mkdir(parents=True)
+        (p / "selected.json").write_text(real_selected)
+        monkeypatch.setattr(tat, "REPO", repo)
+        monkeypatch.setattr(tat, "PACK", p)
+        return p
+
+    def files(p):
+        return {f.name: f.read_text() for f in sorted(p.iterdir()) if f.name != "selected.json"}
+
+    def run(*argv):
+        with _quiet():
+            return tat.main(list(argv))
+
+    # one shot, all 29 ready
+    missing.clear()
+    one = pack("one")
+    assert run("configs", "--phase", "3b") == 0
+    want = files(one)
+    assert len([n for n in want if n.endswith("__p3c.yaml")]) == 29 and "selected_p3.json" in want
+    assert not any(n.endswith(".tmp") for n in want)
+    # incremental: the one-shot run refuses while a task is missing, the named ready tasks go through
+    missing.add(late)
+    inc = pack("inc")
+    with pytest.raises(FileNotFoundError, match=late):
+        run("configs", "--phase", "3b")
+    assert files(inc) == {}
+    ready = [t for t in tasks if t != late]
+    assert run("configs", "--phase", "3b", "--tasks", *ready[:10]) == 0
+    assert run("configs", "--phase", "3b", "--tasks", *ready[10:]) == 0  # merged, first ten kept
+    part = files(inc)
+    assert sorted(json.loads(part["selected_p3.json"])["tasks"]) == sorted(ready)
+    assert {n: t for n, t in part.items() if n.endswith("__p3c.yaml")} == {
+        n: t for n, t in want.items() if n.endswith("__p3c.yaml") and not n.startswith(late)}
+    # jobs: the named tasks need only their own p3c configs; all 29 still need all 29
+    out = tmp_path / "jobs.jsonl"
+    assert run("jobs", "--phase", "3b", "--out", str(out), "--tasks", *ready) == 0
+    assert len(out.read_text().splitlines()) == 28
+    with pytest.raises(SystemExit, match="configs not written yet"):
+        run("jobs", "--phase", "3b", "--out", str(out))
+    with pytest.raises(SystemExit, match="--check"):
+        run("configs", "--phase", "3b", "--check", "--tasks", late)
+    with pytest.raises(SystemExit, match="only for --phase 3b"):
+        run("configs", "--phase", "2", "--tasks", late)
+    # the late task finishes (named by its bare dataset name): same files as the one-shot run
+    missing.clear()
+    assert run("configs", "--phase", "3b", "--tasks", "tabarena_363705") == 0
+    assert files(inc) == want
+    assert run("configs", "--phase", "3b", "--check") == 0
+    assert run("configs", "--phase", "3b") == 0  # a later full run changes nothing
+    assert files(inc) == want
+
+
 def test_summarize_phase3_comparisons_by_task_type_and_p7_untestable(tmp_path, monkeypatch):
     import csv
     tat = _tool()

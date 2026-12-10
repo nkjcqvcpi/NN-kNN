@@ -282,6 +282,9 @@ one finished):
 | C | `jobs --phase rf3b` | 87 | |
 | D | `jobs --phase summary3` (`summarize --upto 3`) | 1 | |
 
+Stage B may run per task as each task's all_t evaluation units finish (`configs --phase 3b --tasks ...`, then `jobs --phase 3b --tasks ...`).
+Each task's tau comes from its own all_t units either way, so per-task generation changes no selection, config or `selected_p3.json` entry.
+
 **Risks.** Short screens (60 / 15) can rank late-starting candidates low; 3 finalists at the full budget soften it. One
 coordinate pass (tau, then lambdas) can miss a joint optimum. The control is not re-selected at 600/60 either, so the
 600/60 comparisons hold the control's own selection fixed as before. Phase 3 is declared after phase 1-2 results were
