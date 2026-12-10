@@ -1,0 +1,357 @@
+{
+ "generated_by": "tools/t1_audit_ablate.py configs --phase 3b",
+ "rule": {
+  "tau_all_t": "the grid's selection on dev seeds 20/21, validation only (nnknn_aa_all_t evaluation units)"
+ },
+ "status": "exploratory, our choice, not a PI decision",
+ "tasks": {
+  "classification__balance": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__balance/nnknn_aa_all_t/evaluation/7e4678a582c44efa/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__balance/nnknn_aa_all_t/evaluation/7e4678a582c44efa/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__balance/nnknn_aa_all_t/evaluation/7e4678a582c44efa/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_all_t": 1.0
+  },
+  "classification__breast_cancer": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__breast_cancer/nnknn_aa_all_t/evaluation/0e828d23bd7be38c/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__breast_cancer/nnknn_aa_all_t/evaluation/0e828d23bd7be38c/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__breast_cancer/nnknn_aa_all_t/evaluation/0e828d23bd7be38c/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_all_t": 1.0
+  },
+  "classification__digits": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__digits/nnknn_aa_all_t/evaluation/94372d05d924b279/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__digits/nnknn_aa_all_t/evaluation/94372d05d924b279/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__digits/nnknn_aa_all_t/evaluation/94372d05d924b279/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_all_t": 1.0
+  },
+  "classification__iris": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__iris/nnknn_aa_all_t/evaluation/23481562120ec562/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__iris/nnknn_aa_all_t/evaluation/23481562120ec562/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__iris/nnknn_aa_all_t/evaluation/23481562120ec562/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_all_t": 1.0
+  },
+  "classification__tabarena_363614": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363614/nnknn_aa_all_t/evaluation/8c9638a60bdf32bd/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363614/nnknn_aa_all_t/evaluation/8c9638a60bdf32bd/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363614/nnknn_aa_all_t/evaluation/8c9638a60bdf32bd/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_all_t": 0.25
+  },
+  "classification__tabarena_363623": {
+   "ratio_to_tau_ac": 2.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363623/nnknn_aa_all_t/evaluation/8d31ef55026d1820/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363623/nnknn_aa_all_t/evaluation/8d31ef55026d1820/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363623/nnknn_aa_all_t/evaluation/8d31ef55026d1820/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_all_t": 1.0
+  },
+  "classification__tabarena_363626": {
+   "ratio_to_tau_ac": 0.125,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363626/nnknn_aa_all_t/evaluation/0f33bc1c8cab32d6/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363626/nnknn_aa_all_t/evaluation/0f33bc1c8cab32d6/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363626/nnknn_aa_all_t/evaluation/0f33bc1c8cab32d6/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_all_t": 0.25
+  },
+  "classification__tabarena_363681": {
+   "ratio_to_tau_ac": 2.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363681/nnknn_aa_all_t/evaluation/9b80baf9a93285f4/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363681/nnknn_aa_all_t/evaluation/9b80baf9a93285f4/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363681/nnknn_aa_all_t/evaluation/9b80baf9a93285f4/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_all_t": 0.5
+  },
+  "classification__tabarena_363702": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363702/nnknn_aa_all_t/evaluation/24cda5f5b4822a92/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363702/nnknn_aa_all_t/evaluation/24cda5f5b4822a92/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363702/nnknn_aa_all_t/evaluation/24cda5f5b4822a92/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_all_t": 0.5
+  },
+  "classification__tabarena_363704": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363704/nnknn_aa_all_t/evaluation/86fa67a992884448/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363704/nnknn_aa_all_t/evaluation/86fa67a992884448/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363704/nnknn_aa_all_t/evaluation/86fa67a992884448/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_all_t": 0.25
+  },
+  "classification__tabarena_363711": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363711/nnknn_aa_all_t/evaluation/048467b770f64772/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363711/nnknn_aa_all_t/evaluation/048467b770f64772/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__tabarena_363711/nnknn_aa_all_t/evaluation/048467b770f64772/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_all_t": 1.0
+  },
+  "classification__wine": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__wine/nnknn_aa_all_t/evaluation/fc02db66cd25d2ef/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__wine/nnknn_aa_all_t/evaluation/fc02db66cd25d2ef/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__wine/nnknn_aa_all_t/evaluation/fc02db66cd25d2ef/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_all_t": 0.5
+  },
+  "classification__zebra": {
+   "ratio_to_tau_ac": 0.25,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra/nnknn_aa_all_t/evaluation/285079e3b9339cb2/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra/nnknn_aa_all_t/evaluation/285079e3b9339cb2/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra/nnknn_aa_all_t/evaluation/285079e3b9339cb2/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_all_t": 0.25
+  },
+  "classification__zebra_special": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra_special/nnknn_aa_all_t/evaluation/de6948501d1b03be/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra_special/nnknn_aa_all_t/evaluation/de6948501d1b03be/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/classification__zebra_special/nnknn_aa_all_t/evaluation/de6948501d1b03be/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_all_t": 0.125
+  },
+  "regression__abalone": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__abalone/nnknn_aa_all_t/evaluation/6d4ba0e44fcdf6b7/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__abalone/nnknn_aa_all_t/evaluation/6d4ba0e44fcdf6b7/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__abalone/nnknn_aa_all_t/evaluation/6d4ba0e44fcdf6b7/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_all_t": 2.0
+  },
+  "regression__airfoil": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__airfoil/nnknn_aa_all_t/evaluation/cfde95c32fcb9400/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__airfoil/nnknn_aa_all_t/evaluation/cfde95c32fcb9400/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__airfoil/nnknn_aa_all_t/evaluation/cfde95c32fcb9400/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_all_t": 0.5
+  },
+  "regression__body_fat": {
+   "ratio_to_tau_ac": 2.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__body_fat/nnknn_aa_all_t/evaluation/e6723918058505f7/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__body_fat/nnknn_aa_all_t/evaluation/e6723918058505f7/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__body_fat/nnknn_aa_all_t/evaluation/e6723918058505f7/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_all_t": 1.0
+  },
+  "regression__car": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__car/nnknn_aa_all_t/evaluation/e6f254779ff67a99/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__car/nnknn_aa_all_t/evaluation/e6f254779ff67a99/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__car/nnknn_aa_all_t/evaluation/e6f254779ff67a99/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_all_t": 0.125
+  },
+  "regression__diabets": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__diabets/nnknn_aa_all_t/evaluation/38ddb197ba0d584f/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__diabets/nnknn_aa_all_t/evaluation/38ddb197ba0d584f/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__diabets/nnknn_aa_all_t/evaluation/38ddb197ba0d584f/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_all_t": 1.0
+  },
+  "regression__energy_efficiency": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__energy_efficiency/nnknn_aa_all_t/evaluation/e57c8e70f56260ca/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__energy_efficiency/nnknn_aa_all_t/evaluation/e57c8e70f56260ca/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__energy_efficiency/nnknn_aa_all_t/evaluation/e57c8e70f56260ca/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_all_t": 0.125
+  },
+  "regression__student_performance": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__student_performance/nnknn_aa_all_t/evaluation/a43c9272f3940c47/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__student_performance/nnknn_aa_all_t/evaluation/a43c9272f3940c47/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__student_performance/nnknn_aa_all_t/evaluation/a43c9272f3940c47/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_all_t": 1.0
+  },
+  "regression__tabarena_363625": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363625/nnknn_aa_all_t/evaluation/6d4ba0e44fcdf6b7/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363625/nnknn_aa_all_t/evaluation/6d4ba0e44fcdf6b7/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363625/nnknn_aa_all_t/evaluation/6d4ba0e44fcdf6b7/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_all_t": 2.0
+  },
+  "regression__tabarena_363631": {
+   "ratio_to_tau_ac": 2.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363631/nnknn_aa_all_t/evaluation/144985e6860c89a2/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363631/nnknn_aa_all_t/evaluation/144985e6860c89a2/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363631/nnknn_aa_all_t/evaluation/144985e6860c89a2/s52"
+    ]
+   },
+   "tau_ac": 2.0,
+   "tau_all_t": 4.0
+  },
+  "regression__tabarena_363675": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363675/nnknn_aa_all_t/evaluation/12baadc7690cbb1b/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363675/nnknn_aa_all_t/evaluation/12baadc7690cbb1b/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363675/nnknn_aa_all_t/evaluation/12baadc7690cbb1b/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_all_t": 0.5
+  },
+  "regression__tabarena_363686": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363686/nnknn_aa_all_t/evaluation/cec2f786a60d2f80/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363686/nnknn_aa_all_t/evaluation/cec2f786a60d2f80/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363686/nnknn_aa_all_t/evaluation/cec2f786a60d2f80/s52"
+    ]
+   },
+   "tau_ac": 1.0,
+   "tau_all_t": 0.5
+  },
+  "regression__tabarena_363693": {
+   "ratio_to_tau_ac": 0.5,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363693/nnknn_aa_all_t/evaluation/f06f9cc92fa4de88/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363693/nnknn_aa_all_t/evaluation/f06f9cc92fa4de88/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363693/nnknn_aa_all_t/evaluation/f06f9cc92fa4de88/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_all_t": 0.25
+  },
+  "regression__tabarena_363705": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363705/nnknn_aa_all_t/evaluation/76aa07b7948f3fe4/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363705/nnknn_aa_all_t/evaluation/76aa07b7948f3fe4/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__tabarena_363705/nnknn_aa_all_t/evaluation/76aa07b7948f3fe4/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_all_t": 0.5
+  },
+  "regression__wine": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__wine/nnknn_aa_all_t/evaluation/c446e635b7a1708c/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__wine/nnknn_aa_all_t/evaluation/c446e635b7a1708c/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__wine/nnknn_aa_all_t/evaluation/c446e635b7a1708c/s52"
+    ]
+   },
+   "tau_ac": 0.25,
+   "tau_all_t": 0.25
+  },
+  "regression__yacht": {
+   "ratio_to_tau_ac": 1.0,
+   "sources": {
+    "all_t": [
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__yacht/nnknn_aa_all_t/evaluation/2a342dcb1480d114/s50",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__yacht/nnknn_aa_all_t/evaluation/2a342dcb1480d114/s51",
+     "/mnt/largedata/NN-KNN/runs/t1/audit_ablate_20261208_r760/regression__yacht/nnknn_aa_all_t/evaluation/2a342dcb1480d114/s52"
+    ]
+   },
+   "tau_ac": 0.5,
+   "tau_all_t": 0.5
+  }
+ }
+}
