@@ -3,8 +3,8 @@ revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 supported-markers = [
@@ -256,7 +256,7 @@ name = "cuda-bindings"
 version = "13.5.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "(sys_platform != 'win32' and extra != 'extra-5-nnknn-cpu') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
+    { name = "cuda-pathfinder", marker = "(python_full_version < '3.15' and sys_platform != 'win32' and extra != 'extra-5-nnknn-cpu') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a2/d2/552682a6999bd5d9f0593e80a27bb8537315d902a43931362089f10a7388/cuda_bindings-13.5.1-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:8a427799890c94b94ad919d9d752ada2228a33f939bb89314616219b07aee80d", size = 8428951, upload-time = "2026-12-08T01:03:43.982Z" },
@@ -425,11 +425,11 @@ name = "cupti-python"
 version = "13.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-bindings", marker = "(sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
-    { name = "cuda-pathfinder", marker = "(sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
-    { name = "numpy", marker = "(sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
-    { name = "nvidia-cuda-cupti", version = "13.4.58", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
-    { name = "pyelftools", marker = "(sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
+    { name = "cuda-bindings", marker = "(python_full_version < '3.15' and sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
+    { name = "cuda-pathfinder", marker = "(python_full_version < '3.15' and sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
+    { name = "numpy", marker = "(python_full_version < '3.15' and sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
+    { name = "nvidia-cuda-cupti", version = "13.4.58", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.15' and sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
+    { name = "pyelftools", marker = "(python_full_version < '3.15' and sys_platform != 'win32' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu130') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cpu' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu132') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu130' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-cu134') or (extra == 'extra-5-nnknn-cu132' and extra == 'extra-5-nnknn-xpu') or (extra == 'extra-5-nnknn-cu134' and extra == 'extra-5-nnknn-xpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8a/41/c807f422d0011c7e88f2b28a3a443a6eed61e0e0d1a2b6f61610d129fd69/cupti_python-13.4.0-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:38caff8baa9bafcebc82d1b04a6af58d2c0194208f86f6af13f4a498f58ff269", size = 5991068, upload-time = "2026-09-10T08:35:50.734Z" },
@@ -1278,7 +1278,7 @@ requires-dist = [
     { name = "openml" },
     { name = "pandas" },
     { name = "pyyaml" },
-    { name = "scikit-learn" },
+    { name = "scikit-learn", specifier = "<1.10" },
     { name = "scipy" },
     { name = "tabm" },
     { name = "tabpfn" },
@@ -2411,7 +2411,7 @@ wheels = [
 
 [[package]]
 name = "scikit-learn"
-version = "1.10.0"
+version = "1.9.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "joblib" },
@@ -2420,16 +2420,16 @@ dependencies = [
     { name = "scipy" },
     { name = "threadpoolctl" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/da/b51443e5b14fa8958d7b48adf27efd7f81b6086a30531ba38b04d03d36ef/scikit_learn-1.10.0.tar.gz", hash = "sha256:e69db5781da26e02a7b626538ca35738036431239ca29b45ce7c37a9bdc2c219", size = 7933939, upload-time = "2026-12-09T17:59:13.168Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d2/eb/eaf5e07fcc0da7149b0e084f24e54edd7441b9a89ce7e034032ae97fe3a0/scikit_learn-1.9.1.tar.gz", hash = "sha256:629cada3e33e2b9bf376cdc7614a47a4140b8aedc1d836579e359736fbd82977", size = 7786908, upload-time = "2026-09-10T18:34:04.679Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0f/f5/8098acf84118e929ba84346bfc5976bd39ed6a784ddca164bb5095fbb34c/scikit_learn-1.10.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:529afc9746ace0f4d21b65f2cb7b152eae873ac5f8ff193cbc04cd81357e9e10", size = 9560350, upload-time = "2026-12-09T17:58:21.904Z" },
-    { url = "https://files.pythonhosted.org/packages/71/ea/7f6f3bb4153220e08f915be3356957edb7bdef43329a04e3b40ecbb90293/scikit_learn-1.10.0-cp314-cp314-win_amd64.whl", hash = "sha256:65590732e6a5b046c3fd4ff46f3f09e3cd3503ec1da4ab494e7ae3e52203d7d5", size = 8697032, upload-time = "2026-12-09T17:58:24.271Z" },
-    { url = "https://files.pythonhosted.org/packages/ec/37/21f1b87620e67bd11adba7ef61688874eac4dadb985170b540a6793994f4/scikit_learn-1.10.0-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e8c97ec972097c232c9949c6b616905f545f9ac830d322d25363422a8cd28294", size = 9551899, upload-time = "2026-12-09T17:58:35.217Z" },
-    { url = "https://files.pythonhosted.org/packages/7c/af/8b1b4ab2f4e6a0d0ba7a8b416e39fc53327ad05df03060880180407aa86c/scikit_learn-1.10.0-cp314-cp314t-win_amd64.whl", hash = "sha256:55cb87926c4acebbf96e469f93fb6f74325fa7ef557e0f62b9922ad9cea38472", size = 9029074, upload-time = "2026-12-09T17:58:37.531Z" },
-    { url = "https://files.pythonhosted.org/packages/68/64/da0b63513badfd2ae0439ce58f110c0617b9a513a8f8028f01252901ef4a/scikit_learn-1.10.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:67f45fcdb28f99d9c2bb412667a5bf38b1caaae5b827ca52160bd214e182866b", size = 9561587, upload-time = "2026-12-09T17:58:49.017Z" },
-    { url = "https://files.pythonhosted.org/packages/8b/56/205c1cdd642649a1bec697fad5b20652877da1c750bc8fb8f3bd1f8e1e7d/scikit_learn-1.10.0-cp315-cp315-win_amd64.whl", hash = "sha256:acb860a10a08e8ac73c6f2096d7f7a82721ecccc60df0f3e2cbfbe3778d78a41", size = 8695573, upload-time = "2026-12-09T17:58:53.203Z" },
-    { url = "https://files.pythonhosted.org/packages/5c/82/766554ab323436276970b0e4e812fccc94302b2962d47fd6bc4c53024873/scikit_learn-1.10.0-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:829f08c99a4fdff0010dd9c1603b319add1616d99016382b0efdcb0d993b39d7", size = 9558539, upload-time = "2026-12-09T17:59:05.907Z" },
-    { url = "https://files.pythonhosted.org/packages/c7/93/c2fd15507530e223e1f96eacc6aede864dae90b70f6e72996b0f17e16eec/scikit_learn-1.10.0-cp315-cp315t-win_amd64.whl", hash = "sha256:107daab55174521b4d010aff543b2e077e1de4998e4b633e506324578a3d4cbc", size = 9025281, upload-time = "2026-12-09T17:59:08.438Z" },
+    { url = "https://files.pythonhosted.org/packages/86/4e/0bab75490ca4b85fad8388739c7ebc71d9db553f8c69e39943ee8db0aaae/scikit_learn-1.9.1-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:993d332ff80e62efae9e39603b7e872297c418d780f01a01855269a3489c950f", size = 9152030, upload-time = "2026-09-10T18:33:17.436Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/13/31c6f8ba1b7eecef9dd9558576c752d2ec5785fd0e456bb9fc59305be23f/scikit_learn-1.9.1-cp314-cp314-win_amd64.whl", hash = "sha256:ca9051447455dae341d4d591eece7deb2d8e3d1020298fc87a81fc51e4da8f53", size = 8377024, upload-time = "2026-09-10T18:33:19.941Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/5a/4cb6c85160af4a639e87a3b7bf8b1c25cfc3b504c5af710ca416a6dcfc5f/scikit_learn-1.9.1-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:748bcb0a4cc04aec470652c9e5ec68450948e867387e7dfade647107ade68d25", size = 9131227, upload-time = "2026-09-10T18:33:31.008Z" },
+    { url = "https://files.pythonhosted.org/packages/00/0e/361440972ae3d19b90ea88a84791138a51de0e8432a770ba741b2c8d9ced/scikit_learn-1.9.1-cp314-cp314t-win_amd64.whl", hash = "sha256:38cd925e893e5539be704d5edc64dbe081aacdab6b89d8c2977c1f6a7a453ce5", size = 8683001, upload-time = "2026-09-10T18:33:33.188Z" },
+    { url = "https://files.pythonhosted.org/packages/47/bb/98a31f10fffbd39edcc2f8bf4119b29652248bb110b7d45c84e68aa293ab/scikit_learn-1.9.1-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:6754b7cabfc3df0b1f7b38f7a344f559bbae9d82f0ac5e3d48cccbd19fdcefdf", size = 9152805, upload-time = "2026-09-10T18:33:44.23Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/48/858ceff52213cfd97c0a069362071756bcb70b9fac9771b38d87c4cf7f17/scikit_learn-1.9.1-cp315-cp315-win_amd64.whl", hash = "sha256:52cfdb1fed3a34362dbc0bd96f2e761a66fd5724d6901629f5a558f1f3bd9849", size = 8376719, upload-time = "2026-09-10T18:33:46.492Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/03/82215cb78ad1c513a4498777571fb28444621ad26ef636287551767b7732/scikit_learn-1.9.1-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:caae15634feceafa2612566b109a3082d3293167fac388eedaf77bff66b51983", size = 9129640, upload-time = "2026-09-10T18:33:58.186Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/90/4b7af4efd7909a4a0524a9f18457e4eb2eb60616eff2c7627eda8e3cdceb/scikit_learn-1.9.1-cp315-cp315t-win_amd64.whl", hash = "sha256:ffbcbbbb44202fbe9bc64bced25a145759adb9ef010b3d37a8064958ac13df2a", size = 8678083, upload-time = "2026-09-10T18:34:00.354Z" },
 ]
 
 [[package]]
@@ -2698,8 +2698,8 @@ version = "2.14.1+cu130"
 source = { registry = "https://download.pytorch.org/whl/cu130" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
@@ -2735,8 +2735,8 @@ version = "2.15.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
@@ -2772,8 +2772,8 @@ version = "2.15.0+cpu"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
@@ -2802,8 +2802,8 @@ version = "2.15.0+cu132"
 source = { registry = "https://download.pytorch.org/whl/cu132" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
@@ -2839,8 +2839,8 @@ version = "2.15.0+cu134"
 source = { registry = "https://download.pytorch.org/whl/cu134" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
@@ -2926,8 +2926,8 @@ version = "0.29.1+cu130"
 source = { registry = "https://download.pytorch.org/whl/cu130" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
@@ -2952,8 +2952,8 @@ version = "0.29.2+cpu"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
@@ -2972,8 +2972,8 @@ version = "0.29.2+cu132"
 source = { registry = "https://download.pytorch.org/whl/cu132" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
@@ -2992,8 +2992,8 @@ version = "0.29.2+cu134"
 source = { registry = "https://download.pytorch.org/whl/cu134" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [

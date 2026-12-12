@@ -8,7 +8,8 @@ dependencies = [
     "numpy",
     "scipy",
     "pandas",
-    "scikit-learn",
+    # tabpfn 10.3.0 fails to import with scikit-learn 1.10 (is_pandas_df moved); lift this cap when tabpfn supports 1.10
+    "scikit-learn<1.10",
     "metric-learn",
     "imbalanced-learn",
     "ucimlrepo",
