@@ -2,7 +2,7 @@
 name = "nnknn"
 version = "0.1.0"
 description = "NN-kNN: shared environment for the main, rl, llm and neural-cbr worktrees"
-requires-python = ">=3.15"
+requires-python = ">=3.14"
 dependencies = [
     # core numerics / ML. torch itself comes from an extra (see [project.optional-dependencies]).
     "numpy",
@@ -40,8 +40,8 @@ dependencies = [
 #   xps8960: --extra cu134, t2: --extra cu132, r760: --extra cu130, accel: --extra cpu
 [project.optional-dependencies]
 xpu = [
-    "torch",
-    "torchvision",
+    "torch; sys_platform == 'win32'",
+    "torchvision; sys_platform == 'win32'",
     "triton-xpu; sys_platform == 'win32'",
 ]
 cu130 = [
