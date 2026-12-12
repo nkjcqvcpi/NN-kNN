@@ -13,11 +13,11 @@ The venv must live at `../.venv` relative to `main/` (that is, `NN-KNN/.venv`). 
 - Windows (PowerShell): `[Environment]::SetEnvironmentVariable('UV_PROJECT_ENVIRONMENT', 'C:\path\to\NN-KNN\.venv', 'User')`, then open a new shell.
 - Linux/macOS: `export UV_PROJECT_ENVIRONMENT=/path/to/NN-KNN/.venv` (put it in the shell profile).
 
-Create or update the venv (Python 3.14, Intel Arc XPU build of torch, Windows x86_64 only):
+Create or update the venv (Python 3.15; pick the torch build for the host with an extra: `xpu` on g234 (Intel Arc, Windows), `cu130` on r760, `cu132` on t2, `cu134` on xps8960, `cpu` on accel):
 
 ```
 cd NN-KNN/main
-uv sync
+uv sync --extra xpu   # g234
 uv run python -c "import torch; print(torch.__version__, torch.xpu.is_available())"
 ```
 
