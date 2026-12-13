@@ -599,3 +599,53 @@ GMR taken over fewer tasks; the rule row's note gives the number of tasks with a
 and for its `mnca_s1` guard. Existing rows
 and files are unchanged; `choices.csv` gets the new rows (option `<rule>:` and the `+`-joined members, `selected_on`
 naming the seeds and halves read).
+
+## 13. Round 3: TabPFN v2 on the be core's retrieved cases (declared 2026-12-13, before any be_pfn number was computed)
+
+Status: exploratory development, our choice, not a PI decision; development seeds 20, 21 only; the 16 Stage 1 tasks
+(focus 12 + guard 4). Declared after the round-2 numbers had been read: `be` beats `wide2` (GMR 0.8686, 16 tasks) but
+stays behind the S0-7 TabPFN v2 line (`be` vs `tabpfn8_B` GMR 1.0506, W/T/L 6/2/8; `be_selAB_top5` 1.0198), and S0-6
+found TabPFN v2 given only the `ac` core's retrieved cases level with full-context TabPFN (`pfnret` vs `pfn_full_sub`
+GMR 0.9816, 29 tasks). Round 3 tests that route on the stronger `be` core.
+
+`be_pfn` (GPU arm, `run --arm be_pfn`): for each task and scoring seed \( s \), the `be` configuration chosen
+cross-seed (the pick-1 of arm `be`: chosen on seed \( s' \) half B among its 32 configurations) is loaded from its
+recorded screen unit `runs/t1/<study>/<task>/nnknn_be/s1/<cid>/s<seed>`; nothing is retrained. For each scoring row
+its top \( k \) training rows by the `be` core's attention, the mean over the ensemble members (the weights the `be`
+prediction itself uses), are the context of TabPFN v2 exactly as in S0-6: 8 estimators, the raw columns of S0-7, one
+fit per query on its own context, `random_state` = the split seed; a context with one class or a constant target
+predicts that class or that constant. \( k \in \{32, 128, 512\} \) (a \( k \) above the number of training rows
+uses all of them). Rows: \( R_s \) = seed \( s \)'s validation half B, at most 500 rows
+(`sg.query_subsample` over the half-B rows, seeded by \( s \); all of half B when it has at most 500 rows). The cap
+is the S0-6 per-split cap; S0-7 itself has none, so `tabpfn8_B` above scores all of half B. \( k \) for scoring seed
+\( s \) is chosen on seed \( s' \)'s rows \( R_{s'} \) with the same `be` configuration (error, then loss, then the
+order 32, 128, 512); seed \( s \) is never read to choose \( k \). On each seed the arm therefore runs the picks for
+both scoring seeds (one unit per configuration and seed, at most two per seed), under
+`runs/t1/<study>/s1pfn_be/<task>/<cid>_pfn/s<seed>`, which store the row indices, their targets and the per-row
+prediction of every \( k \). A `be` pick recorded as diverged gives inf for every \( k \) (the pick-1 charge). The
+arm stops at start when any `be` screen unit of its tasks is missing.
+
+`be_pfn_mix` (summary only, no unit): the equal-weight mean of the `be` pick-1 prediction and the `be_pfn`
+prediction (its chosen \( k \)) on \( R_s \): regression the mean value, classification the mean class probability,
+then argmax. No weight is fitted.
+
+Rows (`comparisons.csv`), every one on the same rows \( R_s \): `be_pfn` vs `tabpfn8_B@R`, vs `be@R`, vs `mnca_q@R`
+(leaky reference), vs `mnca_s1@R`; `be_pfn_mix` vs `tabpfn8_B@R`, vs `be@R`, vs `be_pfn`, vs `mnca_s1@R`. `<arm>@R`
+is the arm's recorded full-validation prediction read on \( R_s \): `be` and `mnca_s1` their cross-seed pick-1,
+`mnca_q` the S0-2 prediction, `tabpfn8_B` the S0-7 TabPFN v2 fitted on all training rows. `be_pfn_rows.csv` lists
+\( |R_s| \) against the half-B size per task and seed; the summary header says on how many the cap binds.
+
+Pre-stated rules:
+
+- (a) `be_pfn` vs `tabpfn8_B@R`: GMR <= 0.98, the hybrid route is kept; GMR >= 1.02, it is dropped; in between,
+  undecided.
+- (b) `be_pfn_mix` is kept over `be_pfn` only if `be_pfn_mix` vs `be_pfn` GMR <= 0.98.
+- (c) `be_pfn` uses TabPFN v2 as its reuse stage: a result of rule (a) or (b) is a statement about the hybrid
+  (NN-kNN retrieval followed by TabPFN v2), not about NN-kNN alone. Everything in this section is exploratory, on
+  development seeds, and is not a win.
+
+All other rows are reference rows. Units, files and cost: `stage1/be_pfn.json` holds the arm's declaration (no
+earlier configuration file changes). One sequential `--device cuda` job line over the 16 tasks; `timing --arm be_pfn
+--device cuda` first (the seed-20 pick of tabarena_363681 on 20 rows, all three \( k \), seconds per query and peak
+GPU memory). Estimate, not measured: per task 2 seeds x at most 2 configurations x at most 500 rows x 3 \( k \) x
+about 0.3 s per TabPFN fit, about the cost of the S0-6 job per task (twice the units of S0-6, 16 of its 29 tasks).

@@ -8,6 +8,11 @@ reference; its 32-point grid on the CPU), the shared-weight ensemble ``nnknn_be`
 ``wide2_rf`` / ``be_rf``. Families: model/t1/nnknn_wide2.py and model/t1/native_baselines.py. The round-1 arms, their
 configuration files and stage1/plan.json are unchanged (round 2 has its own stage1/plan_r2.json).
 
+Round 3 (DECLARATION section 13): ``be_pfn`` loads the recorded be pick-1 unit of each task and seed, retrieves the
+top-k training rows of each scoring row by the be core's mean attention, and fits TabPFN v2 once per query on them
+(S0-6 mechanics, k in {32, 128, 512} chosen on the other seed); ``be_pfn_mix`` (summary only) averages it with the be
+pick-1. Rows: half B capped at 500 per seed; every round-3 comparison is on those rows. Its file is stage1/be_pfn.json.
+
 Exploratory, our choice, not a PI decision (configs/t1/sota_gap_20261213/DECLARATION.md section 9; plan
 reports/2026-12-13-nnknn-vs-sota-diagnosis.md section 4.2). Driven through tools/t1_sota_gap.py (``configs --arm``,
 ``run --arm``, ``jobs --arm``, ``timing``, ``summarize --stage 1``); this module holds the logic. Families:
@@ -140,12 +145,16 @@ ARMS = {
     "wide2_rf": dict(kind="rf", of="wide2", round=2, plan="round 2 (wide2 + pair RF)",
                      role="pair RF on the wide2 finalists"),
     "be_rf": dict(kind="rf", of="be", round=2, plan="round 2 (be + pair RF)", role="pair RF on the be finalists"),
+    "be_pfn": dict(kind="pfn", of="be", device="cuda", round=3, plan="round 3 hybrid route (DECLARATION section 13)",
+                   role="TabPFN v2 (8 estimators, raw columns) fitted per query on the top-k cases of the be pick's "
+                        "mean-attention retrieval, k in {32, 128, 512} chosen cross-seed (S0-6 mechanics)"),
 }
 ROUND1_ARMS = tuple(a for a, v in ARMS.items() if v.get("round", 1) == 1)
 ROUND2_ARMS = tuple(a for a, v in ARMS.items() if v.get("round", 1) == 2)
 SCREEN_ARMS = tuple(a for a, v in ARMS.items() if v["kind"] == "screen")
 RF_ARMS = tuple(a for a, v in ARMS.items() if v["kind"] == "rf")
 GPU_ARMS = tuple(a for a in SCREEN_ARMS if ARMS[a]["device"] == "cuda")
+PFN_ARMS = tuple(a for a, v in ARMS.items() if v["kind"] == "pfn")
 THRESHOLDS = dict(wide_vs_ac_rf=0.95, wide_vs_mnca=1.00, factor=0.97, hyg_vs_ac=0.98, hyg_budget=0.97,
                   acd_vs_ac=0.98)
 ACD_WATCH = ("regression__car", "regression__tabarena_363705", "regression__wine")
@@ -409,6 +418,7 @@ def config_files() -> dict:
            d / "plan_r2.json": json.dumps(stage1_plan_r2(), indent=1, default=float) + "\n"}
     for arm in SCREEN_ARMS:
         out[d / f"{arm}.json"] = json.dumps(arm_document(arm), indent=1, default=float) + "\n"
+    out[d / "be_pfn.json"] = json.dumps(pfn_document(), indent=1, default=float) + "\n"
     return out
 
 
@@ -749,6 +759,359 @@ def rf_options(study, arm, stem, root=None) -> dict:
                 for o in tsg().RF_OPTIONS] for s in sg.DEV_SEEDS}
 
 
+# ============================================================================ round 3: TabPFN v2 on the be retrieval
+# DECLARATION section 13. The be configuration chosen cross-seed (the pick-1 of arm be) is loaded from its recorded
+# screen unit (never retrained); for each scoring row its top-k cases by the be core's mean attention over the
+# members are the context of one TabPFN v2 fit per query, exactly as S0-6 (t1_sota_gap.run_s0_6). Rows: half B of
+# the seed, at most PFNRET_CAP (500) of them (sg.query_subsample on the half-B rows). k is chosen on the other seed.
+
+DECLARATION_R3 = "configs/t1/sota_gap_20261213/DECLARATION.md#13"
+PROTOCOL_R3 = dict(version=1, declaration=DECLARATION_R3, status="exploratory_our_choice_not_a_PI_decision")
+PFN_PROBE = "s1pfn_be"
+THRESHOLDS_R3 = dict(route=(0.98, 1.02), mix=0.98)
+PFN_TIMING_ROWS = 20          # timing --arm be_pfn: the first 20 rows of the task's be_pfn rows, seed 20
+PFN_QUERY_SECONDS = 0.3       # one TabPFN fit + predict per query and k (the S0-6 job estimate's guess)
+ROW_SUFFIX = "@R"             # a reference arm scored on the be_pfn rows only
+
+
+def pfn_rows(data, seed) -> np.ndarray:
+    """The be_pfn scoring rows of a seed: its validation half B, capped at ``PFNRET_CAP`` rows by
+    ``sg.query_subsample`` (seeded by the split seed; all of half B when it has at most that many rows). Sorted
+    validation-row indices."""
+    _, b = tsg().halves(data, seed)
+    return np.asarray(b)[sg.query_subsample(len(b), int(seed), tsg().PFNRET_CAP)]
+
+
+def be_picks(study, stem, root=None) -> dict:
+    """{scoring seed s: the be configuration chosen for s} (the pick-1 of arm be: chosen on the other seed's half B
+    among the first ``N_EQUAL`` declared configurations). SystemExit when a be screen unit is missing: be_pfn never
+    trains a be unit."""
+    order = [c for c, _ in declared("be")][:N_EQUAL]
+    sc, missing = screen_scores(study, "be", stem, root=root, cids=set(order))
+    if missing:
+        raise SystemExit(f"be_pfn {stem}: {len(missing)} be screen units missing (first {missing[0]}); run --arm be "
+                         "first (be_pfn loads the recorded be weights and never trains them)")
+    ch = chosen(sc, order)
+    return {s: ch[s]["option"] for s in sg.DEV_SEEDS}
+
+
+def pfn_needed(picks: dict) -> dict:
+    """{seed: configurations whose be_pfn unit is needed on that seed}: on seed s the pick for scoring seed s (to
+    score) and the pick for the other scoring seed (to choose its k on seed s's rows)."""
+    return {s: list(dict.fromkeys([picks[s], picks[other_seed(s)]])) for s in sg.DEV_SEEDS}
+
+
+def pfn_key(study, stem, cid, seed):
+    return tsg().ukey(study, PFN_PROBE, stem, f"{cid}_pfn", seed)
+
+
+@torch.no_grad()
+def be_topk(model, X: torch.Tensor, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """(top-k mean-attention weights [B, k], their case indices [B, k]) of an ``nnknn_be`` (or ``nnknn_wide2``) model
+    for the rows ``X``: ``retrieve(X)["weights"]`` is the mean over the members of their attention over every stored
+    case (the training rows in order); chunks of ``model.eval_rows()``."""
+    was = model.training
+    model.eval()
+    step = model.eval_rows()
+    kk = min(int(k), model.case_count())
+    wk, ik = [], []
+    for s in range(0, X.shape[0], step):
+        w = model.retrieve(X[s:s + step])["weights"]
+        v, i = w.topk(kk, dim=1)
+        wk.append(v.double().cpu())
+        ik.append(i.cpu())
+    model.train(was)
+    return torch.cat(wk).numpy(), torch.cat(ik).numpy()
+
+
+def pfn_config(stem, cid, seed, be_u, data, n_rows=None) -> dict:
+    m = tsg()
+    return dict(kind="t1_sota_stage1_pfn", protocol=PROTOCOL_R3, arm="be_pfn", source_arm="be", task=stem,
+                seed=int(seed), candidate_id=cid, be=m.identity(be_u), ks=list(m.PFNRET_KS), query_cap=m.PFNRET_CAP,
+                query_salt=sg.QUERY_SALT, rows=f"validation half {SCORE_ROWS}, at most {m.PFNRET_CAP} rows",
+                n_rows=None if n_rows is None else int(n_rows), n_estimators=m.PFN_ESTIMATORS,
+                retrieval="be mean attention over members, top k of the training rows",
+                fit="one TabPFN v2 fit per query on its top-k cases (S0-6)", split_sha256=m.split_sha(data))
+
+
+def run_pfn_unit(study, stem, cid, seed, device="cuda", root=None, data=None, n_rows=None, key=None):
+    """One (be configuration, seed) of be_pfn: the recorded be unit's model, the top-max(k) retrieval of the be_pfn
+    rows, one TabPFN v2 fit per query and k (a constant context gives its constant, as S0-6), per-row predictions of
+    every k and their scores. A be unit recorded as diverged gives inf scores for every k (as the pick-1 cell).
+    ``n_rows`` / ``key``: the timing run (the first rows only, its own unit)."""
+    from model.t1 import native_baselines as nb
+    from model.t1 import nnknn_wide2 as w2
+    m = tsg()
+    data = data if data is not None else m.load_data(stem, seed)
+    be_u = m.require(screen_key(study, "be", stem, cid, seed), root,
+                     "be screen unit (run --arm be first; be_pfn loads its weights and never trains it)")
+    if be_u.config.get("split_sha256") not in (None, m.split_sha(data)):
+        raise ValueError(f"{stem} s{seed} {cid}: the be unit was fitted on another split")
+    rows = pfn_rows(data, seed)
+    if n_rows is not None:
+        rows = rows[:int(n_rows)]
+    task = data.task_type
+    ks = tuple(m.PFNRET_KS)
+    config = pfn_config(stem, cid, seed, be_u, data, n_rows)
+
+    def compute(run):
+        resumed = run.load_resume()
+        done = m.numpy_state(dict(resumed.state["done"])) if resumed is not None else {}
+        y = data.y_val.numpy()
+        be_row = records.unordered(be_u.record("row"))
+        diverged = be_row.get("diverged") or "model" not in be_u.states()
+        dev = sg.resolve_device(device)
+        info, peak = {}, None
+        if diverged:
+            sc = {f"k{k}": dict(err=math.inf, wrong=None, loss=math.inf, n=int(len(rows))) for k in ks}
+            done = {}
+        else:
+            model = w2.from_state(be_u.load_state("model"), device=dev)
+            if model.case_count() != len(data.y_train) or not torch.allclose(
+                    model.cases.detach().cpu(), data.X_train.float()):
+                raise ValueError(f"{stem} s{seed} {cid}: the be case base is not this split's training rows")
+            if dev == "cuda":
+                torch.cuda.reset_peak_memory_stats()
+            _, order = be_topk(model, data.X_val[torch.as_tensor(rows)], max(ks))
+            del model
+            kmax = order.shape[1]
+            view = nb.raw_view(data, seed)
+            Xtr, Xva, _, cat_idx, _ = sg.raw_matrices(view)
+            ytr = data.y_train.numpy()
+            classes = data.num_classes if task == "classification" else None
+            est, info = sg.tabpfn_estimator(task, m.PFN_ESTIMATORS, seed, dev, cat_idx)
+            for step, k in enumerate(ks):
+                if str(k) in done:
+                    continue
+                kk = min(k, kmax)
+                out = []
+                t0 = time.perf_counter()
+                for qi, q in enumerate(rows):
+                    idx = order[qi, :kk]
+                    const = sg.constant_context(ytr[idx], task, classes)
+                    if const is not None:
+                        out.append(const.reshape(1, -1))
+                        continue
+                    est.fit(Xtr[idx], ytr[idx])
+                    out.append(sg.tabpfn_predict(est, Xva[q:q + 1], task, classes))
+                done[str(k)] = dict(pred=np.concatenate(out), seconds=time.perf_counter() - t0, k_used=kk)
+                run.save_resume(dict(done=records.storable(done)), step=step)
+            if dev == "cuda":
+                peak = torch.cuda.max_memory_allocated() / 1e9
+            sc = finite_scores({f"k{k}": sg.score_rows(done[str(k)]["pred"], y[rows], task) for k in ks})
+        run.save_state("predictions", records.storable(dict(
+            rows=np.asarray(rows, dtype=np.int64), y=y[rows], diverged=bool(diverged),
+            **{f"k{k}": done[str(k)]["pred"] for k in ks if str(k) in done})))
+        row = dict(arm="be_pfn", task=stem, seed=int(seed), candidate_id=cid, n_rows=int(len(rows)),
+                   n_val=int(len(y)), n_half_b=int(len(m.halves(data, seed)[1])), n_train=int(len(data.y_train)),
+                   device=dev, diverged=bool(diverged), peak_gpu_gb=peak,
+                   **{f"seconds_k{k}": done[str(k)]["seconds"] for k in ks if str(k) in done},
+                   **{f"k_used_{k}": done[str(k)]["k_used"] for k in ks if str(k) in done},
+                   **{k: v for k, v in info.items() if k != "device"})
+        if not diverged and len(rows):
+            row["seconds_per_query"] = sum(done[str(k)]["seconds"] for k in ks) / (len(ks) * len(rows))
+        run.log_record("scores", records.jsonable(sc))
+        run.log_record("row", records.jsonable(row))
+        run.log_final(records.numeric({f"err_k{k}": sc[f"k{k}"]["err"] for k in ks}))
+    return m.ensure(key or pfn_key(study, stem, cid, seed), config, compute, root)
+
+
+def run_pfn_arm(a, tasks, seeds) -> int:
+    """``run --arm be_pfn``: every be pick needed on the given seeds (pfn_needed); all be picks are read before any
+    unit, so a missing be screen stops the run at start. One TabPFN process, a failing unit is reported and skipped."""
+    m = tsg()
+    if a.configs or a.finalist is not None:
+        raise SystemExit("be_pfn runs the be picks of each task: no --configs / --finalist")
+    device = sg.resolve_device(a.device)   # cuda without a visible GPU stops here, before any unit
+    need = {}
+    errors = []
+    for stem in tasks:
+        try:
+            need[stem] = pfn_needed(be_picks(a.study, stem, a.root))
+        except SystemExit as exc:
+            errors.append(str(exc))
+    if errors:
+        raise SystemExit("\n".join(errors))
+    records.check_unit_paths(a.study, [(PFN_PROBE, t, f"{c}_pfn", f"s{s}") for t in tasks for s in seeds
+                                       for c in need[t][s]], a.root)
+    failed = []
+    for stem in tasks:
+        for s in seeds:
+            data = m.load_data(stem, s)
+            for cid in need[stem][s]:
+                try:
+                    run_pfn_unit(a.study, stem, cid, s, device, a.root, data)
+                except Exception as exc:  # noqa: BLE001
+                    import traceback
+                    traceback.print_exc()
+                    failed.append(f"{stem} s{s} {cid}: {type(exc).__name__}: {exc}")
+                    if device == "cuda":
+                        torch.cuda.empty_cache()
+    for f in failed:
+        print(f"[failed] {f}", file=sys.stderr, flush=True)
+    return 1 if failed else 0
+
+
+def pfn_timing_key(study, cid, device, n_rows=PFN_TIMING_ROWS):
+    return records.key(study, "s1timing", TIMING_TASK, "be_pfn", f"{cid}_{device}_q{int(n_rows)}",
+                       f"s{TIMING_SEED}")
+
+
+def run_pfn_timing(study, device="cuda", root=None, n_rows=PFN_TIMING_ROWS) -> list[dict]:
+    """``timing --arm be_pfn``: the be pick for seed 20 of the timing task on its first ``n_rows`` be_pfn rows, all
+    three k (a unit of its own under s1timing). Needs the task's be screen on both development seeds."""
+    dev = sg.resolve_device(device)
+    cid = be_picks(study, TIMING_TASK, root)[TIMING_SEED]
+    u = run_pfn_unit(study, TIMING_TASK, cid, TIMING_SEED, dev, root, n_rows=n_rows,
+                     key=pfn_timing_key(study, cid, dev, n_rows))
+    return [records.unordered(u.record("row"))]
+
+
+def pfn_job_seconds(stem) -> float:
+    """One task, both seeds, at most two be picks per seed: rows x 3 k x ``PFN_QUERY_SECONDS`` (a guess)."""
+    nb_rows = min(tsg().PFNRET_CAP, tsg()._nval(stem) - tsg()._nval(stem) // 2)
+    return len(sg.DEV_SEEDS) * 2 * (30.0 + nb_rows * len(tsg().PFNRET_KS) * PFN_QUERY_SECONDS)
+
+
+def pfn_unit_view(study, stem, cid, seed, root=None) -> dict | None:
+    """The recorded be_pfn unit: rows, targets on them, {k: prediction or None}, scores; None when missing."""
+    m = tsg()
+    u = m.try_unit(pfn_key(study, stem, cid, seed), root)
+    if u is None:
+        return None
+    st = m.numpy_state(u.load_state("predictions"))
+    sc = records.unordered(u.record("scores"))
+    ks = tuple(m.PFNRET_KS)
+    return dict(rows=np.asarray(st["rows"], dtype=np.int64), y=np.asarray(st["y"]), scores=sc,
+                preds={k: (None if st.get("diverged") or f"k{k}" not in st else np.asarray(st[f"k{k}"],
+                                                                                          dtype=np.float64))
+                       for k in ks}, n_val=int(records.unordered(u.record("row"))["n_val"]))
+
+
+def choose_k(scores: dict) -> int:
+    """The k with the lowest (error, loss, declared order) on ONE seed's be_pfn rows."""
+    ks = tuple(tsg().PFNRET_KS)
+    return ks[min(range(len(ks)), key=lambda i: sg.selection_key(scores[f"k{ks[i]}"], i))]
+
+
+def unit_prediction(study, arm, stem, cid, seed, root=None) -> tuple[np.ndarray, np.ndarray | None] | None:
+    """(validation targets, validation prediction or None when diverged) of a screen unit; None when missing."""
+    got = screen_predictions(study, arm, stem, [cid], root)
+    if got is None:
+        return None
+    y, p = got[int(seed)]
+    return y, p[cid]
+
+
+def restricted(pred, y, rows, task) -> dict:
+    """Scores of a full-validation prediction on ``rows``; inf when the prediction is missing or not finite."""
+    if pred is None or not np.isfinite(np.asarray(pred, dtype=np.float64)[rows]).all():
+        return dict(err=math.inf, wrong=None, loss=math.inf, n=int(len(rows)))
+    return sg.score_rows(pred, y, task, rows)
+
+
+def pfn_cells(study, stem, root=None, with_mnca=True) -> tuple[dict, list, list, dict]:
+    """Round-3 cells of one task, every one on the same rows R_s (the be_pfn rows of scoring seed s): be_pfn (k
+    chosen on the other seed's be_pfn rows with the same be configuration), be_pfn_mix (mean of the be pick-1 and
+    be_pfn predictions), and the references be@R, tabpfn8_B@R, mnca_s1@R, mnca_q@R (their recorded full-validation
+    predictions read on R_s). Returns (cells {arm: {seed: score}}, choice rows, missing, info)."""
+    m = tsg()
+    task = sg.task_type_of(stem)
+    try:
+        picks = be_picks(study, stem, root)
+    except SystemExit as exc:
+        return {}, [], [dict(arm="be_pfn", task=stem, unit=str(exc), seed=None)], {}
+    views, missing = {}, []
+    for s, cids in pfn_needed(picks).items():
+        for cid in cids:
+            v = pfn_unit_view(study, stem, cid, s, root)
+            if v is None:
+                missing.append(dict(arm="be_pfn", task=stem, unit=f"{cid}_pfn", seed=int(s)))
+            views[(cid, s)] = v
+    if missing:
+        return {}, [], missing, {}
+    cells, choices, info = {}, [], dict(rows={}, n_half_b={})
+    mnca_pick = None
+    if with_mnca and stem not in MNCA_SKIP:
+        order = [c for c, _ in declared("mnca_s1")][:N_EQUAL]
+        sc, miss = screen_scores(study, "mnca_s1", stem, root=root, cids=set(order))
+        mnca_pick = chosen(sc, order) if not miss else None
+    for s in sg.DEV_SEEDS:
+        o = other_seed(s)
+        cid = picks[s]
+        v, vo = views[(cid, s)], views[(cid, o)]
+        k = choose_k(vo["scores"])            # the other seed's rows only
+        rows, y = v["rows"], v["y"]
+        info["rows"][s] = len(rows)
+        info["n_half_b"][s] = v["n_val"] - v["n_val"] // 2
+        be = unit_prediction(study, "be", stem, cid, s, root)
+        if be is None:
+            missing.append(dict(arm="be", task=stem, unit=cid, seed=int(s)))
+            continue
+        y_full, p_be = be
+        if not np.array_equal(np.asarray(y_full)[rows].reshape(len(rows), -1), np.asarray(y).reshape(len(rows), -1)):
+            raise ValueError(f"{stem} s{s}: be_pfn targets differ from the be unit's on the same rows")
+        pf = v["preds"][k]
+        cells.setdefault("be_pfn", {})[s] = dict(v["scores"][f"k{k}"])
+        choices.append(dict(arm="be_pfn", task=stem, scoring_seed=s, selected_on=o, option=f"{cid}|k{k}",
+                            err=v["scores"][f"k{k}"]["err"], loss=v["scores"][f"k{k}"]["loss"], n=len(rows),
+                            n_options=len(m.PFNRET_KS), rows=f"be_pfn rows R (half {SCORE_ROWS}, at most "
+                                                              f"{m.PFNRET_CAP})"))
+        be_r = None if p_be is None else np.asarray(p_be, dtype=np.float64)[rows]
+        if be_r is None or pf is None or not np.isfinite(be_r).all() or not np.isfinite(pf).all():
+            mix = dict(err=math.inf, wrong=None, loss=math.inf, n=int(len(rows)))
+        else:
+            mix = sg.score_rows(0.5 * (be_r.reshape(pf.shape) + pf), y, task)
+        cells.setdefault("be_pfn_mix", {})[s] = mix
+        cells.setdefault("be" + ROW_SUFFIX, {})[s] = restricted(p_be, y_full, rows, task)
+        pu = m.try_unit(m.ukey(study, "s0_7", stem, "pfn8", s), root)
+        if pu is not None:
+            full = m.numpy_state(pu.load_state("predictions"))["val"]
+            cells.setdefault("tabpfn8_B" + ROW_SUFFIX, {})[s] = restricted(full, y_full, rows, task)
+        if mnca_pick is not None:
+            mp = unit_prediction(study, "mnca_s1", stem, mnca_pick[s]["option"], s, root)
+            if mp is not None:
+                cells.setdefault("mnca_s1" + ROW_SUFFIX, {})[s] = restricted(mp[1], y_full, rows, task)
+        qu = m.try_unit(m.ukey(study, "s0_2", stem, "preds", s), root) if with_mnca else None
+        if qu is not None:
+            qp = m.numpy_state(qu.load_state("val_predictions"))["none"]
+            cells.setdefault("mnca_q" + ROW_SUFFIX, {})[s] = restricted(qp, y_full, rows, task)
+    cells = {a: c for a, c in cells.items() if len(c) == len(sg.DEV_SEEDS)}
+    return cells, choices, missing, info
+
+
+def pfn_document() -> dict:
+    """stage1/be_pfn.json: the round-3 arm, what it reads, its rows, k grid, selection and rules."""
+    m = tsg()
+    return dict(study=sg.STUDY, status=sg.STATUS, arm="be_pfn", round=3, declaration=DECLARATION_R3,
+                plan_item=ARMS["be_pfn"]["plan"], role=ARMS["be_pfn"]["role"], source_arm="be",
+                source_choice="the pick-1 of arm be (chosen on the other development seed's half B among its 32 "
+                              "configurations); its recorded screen unit's weights, never retrained",
+                retrieval="mean over the members of the be attention over every training row; top k per query",
+                reuse="TabPFN v2, n_estimators 8, raw columns (S0-7 encoding), one fit per query on its top-k "
+                      "cases; a single-class or constant context predicts that class or constant (S0-6)",
+                ks=list(m.PFNRET_KS), query_cap=m.PFNRET_CAP, query_salt=sg.QUERY_SALT,
+                rows=f"R_s = validation half {SCORE_ROWS} of seed s, at most {m.PFNRET_CAP} rows "
+                     "(sg.query_subsample over the half-B rows, seeded by s)",
+                k_choice="for scoring seed s, k is chosen on seed s' (the other seed) rows R_s' with the same be "
+                         "configuration (error, loss, declared order); seed s is never read",
+                mix="be_pfn_mix: equal-weight mean of the be pick-1 and be_pfn predictions on R_s (regression mean "
+                    "value, classification mean class probability then argmax); no fitted weight",
+                references="be@R, tabpfn8_B@R, mnca_s1@R, mnca_q@R: the recorded full-validation predictions of "
+                           "be (pick-1), S0-7 TabPFN v2, mnca_s1 (pick-1) and mnca_q read on R_s",
+                thresholds=dict(route=list(THRESHOLDS_R3["route"]), mix=THRESHOLDS_R3["mix"]),
+                tasks=list(arm_tasks("be_pfn")), dev_seeds=list(sg.DEV_SEEDS),
+                timing=dict(task=TIMING_TASK, seed=TIMING_SEED, rows=PFN_TIMING_ROWS))
+
+
+def route_verdict(c: dict | None) -> str:
+    """DECLARATION 13 rule (a): be_pfn vs tabpfn8_B@R GMR <= 0.98 keep, >= 1.02 drop, between undecided."""
+    if c is None or c["gmr"] is None or not math.isfinite(c["gmr"]):
+        return "incomplete"
+    lo, hi = THRESHOLDS_R3["route"]
+    return "keep route" if c["gmr"] <= lo else "drop route" if c["gmr"] >= hi else "undecided"
+
+
 # ============================================================================ run, timing
 
 
@@ -777,6 +1140,8 @@ def cmd_run(a) -> int:
     check_tasks(tasks)
     records.check_study(a.study, a.root)
     torch.set_num_threads(a.threads)
+    if ARMS[arm]["kind"] == "pfn":
+        return run_pfn_arm(a, tasks, seeds)
     failed = []
     if ARMS[arm]["kind"] == "rf":
         for stem in tasks:
@@ -910,6 +1275,12 @@ def run_timing(study, arm, device="cpu", epochs=TIMING_EPOCHS, root=None, data=N
 def cmd_timing(a) -> int:
     records.check_study(a.study, a.root)
     torch.set_num_threads(a.threads)
+    if a.arm in PFN_ARMS:
+        for r in run_pfn_timing(a.study, a.device, a.root):
+            gpu = f", peak GPU {r['peak_gpu_gb']:.2f} GB" if r.get("peak_gpu_gb") is not None else ""
+            print(f"be_pfn {r['candidate_id']} on {r['device']}: {r.get('seconds_per_query', float('nan')):.3f} s per "
+                  f"query and k over {r['n_rows']} rows x {len(tsg().PFNRET_KS)} k{gpu}", flush=True)
+        return 0
     rows = run_timing(a.study, a.arm, a.device, a.epochs, a.root)
     for r in rows:
         gpu = f", peak GPU {r['peak_gpu_gb']:.2f} GB" if r.get("peak_gpu_gb") is not None else ""
@@ -959,6 +1330,18 @@ def job_lines(arm, study=sg.STUDY, tasks=None, timing=False) -> list[dict]:
     m = tsg()
     py, cwd, logs = m.R760["python"], m.R760["cwd"], m.R760["logs"]
     tasks = list(tasks) if tasks else list(arm_tasks(arm))
+    if ARMS[arm]["kind"] == "pfn":
+        if timing:
+            argv = [py, "tools/t1_sota_gap.py", "timing", "--arm", arm, "--study", study, "--device", "cuda"]
+            return [dict(name=f"s1_timing_{arm}_cuda", cwd=cwd, argv=argv, log=f"{logs}/{study}/s1_timing_{arm}_cuda.log",
+                         est_seconds=int(60 + PFN_TIMING_ROWS * len(m.PFNRET_KS) * PFN_QUERY_SECONDS),
+                         mem_gb=int(math.ceil(max(4.0, 2 * m._sizes(TIMING_TASK)[4]))))]
+        tag = f"seq{len(tasks)}_{hashlib.sha256(' '.join(tasks).encode()).hexdigest()[:8]}"
+        argv = [py, "tools/t1_sota_gap.py", "run", "--arm", arm, "--study", study, "--tasks", *tasks,
+                "--seeds", *map(str, sg.DEV_SEEDS), "--device", "cuda"]
+        return [dict(name=f"s1_{arm}_{tag}", cwd=cwd, argv=argv, log=f"{logs}/{study}/s1_{arm}__{tag}.log",
+                     est_seconds=int(sum(pfn_job_seconds(t) for t in tasks)),
+                     mem_gb=int(math.ceil(max(4.0, max(2 * m._sizes(t)[4] for t in tasks)))))]
     if timing:
         devices = ("cpu", "cuda") if ARMS[arm]["family"] in GPU_FAMILIES else ("cpu",)
         out = []
@@ -1020,7 +1403,10 @@ def cmd_jobs(a) -> int:
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text("".join(json.dumps(j) + "\n" for j in lines))
     hours = sum(j["est_seconds"] for j in lines) / 3600
-    gpu = (a.arm in GPU_ARMS and not a.timing)
+    gpu = (a.arm in GPU_ARMS + PFN_ARMS and not a.timing)
+    if ARMS[a.arm]["kind"] == "pfn" and not a.timing:
+        print(f"warning: queue the {a.arm} line only after the be screen (and S0-7, S0-2, mnca_s1 for the reference "
+              "rows) of its tasks is complete; it stops at start when a be screen unit is missing", file=sys.stderr)
     if ARMS[a.arm]["kind"] == "rf" and not a.timing:
         print(f"warning: queue these {a.arm} lines only after every {ARMS[a.arm]['of']} screen unit of their tasks "
               "is complete (the queue has no dependencies; a line queued early stops with 'screen units missing')",
@@ -1354,17 +1740,30 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
             missing += [dict(arm="mnca_q (S0-2)", task=stem, unit="preds", seed=x["seed"]) for x in miss]
         add("mnca_q", stem, {s: {"none": v["none"]} for s, v in mn.items()}, ["none"])
 
+    # ---- round 3 (DECLARATION section 13): be_pfn, be_pfn_mix and the references on the same rows R
+    r3_rows = []
+    for stem in tasks:
+        if stem not in scope("be_pfn"):
+            continue
+        c3, ch3, miss3, info3 = pfn_cells(study, stem, root)
+        missing += miss3
+        choice_rows += ch3
+        for arm, by_seed in c3.items():
+            cells[(arm, stem)] = {x: m.cell(v) for x, v in by_seed.items()}
+        for x in info3.get("rows", {}):
+            r3_rows.append(dict(task=stem, seed=x, rows=info3["rows"][x], half_b=info3["n_half_b"][x]))
+
     comps = []
 
     rule_tasks = list(tasks) if explicit else list(sg.FOCUS_GUARD)
     acd_tasks = list(tasks) if explicit else list(RULE_TASKS_ACD)
 
-    def comp(a, b, scope, rule=None, threshold=None, labels=("keep", "drop"), on=None):
+    def comp(a, b, scope, rule=None, threshold=None, labels=("keep", "drop"), on=None, judge=None):
         c = comparison(cells, a, b, on or rule_tasks, scope)
         row = dict(A=a, B=b, scope=scope, tasks=c["tasks"] if c else 0, wtl=c["wtl"] if c else "-",
                    gmr=c["gmr"] if c else None, rule=rule or "reference",
                    threshold="-".join(map(str, threshold)) if isinstance(threshold, tuple) else threshold,
-                   verdict=verdict(c, threshold, *labels) if threshold else "-")
+                   verdict=judge(c) if judge else verdict(c, threshold, *labels) if threshold else "-")
         comps.append(row)
         return c
 
@@ -1439,6 +1838,21 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
             comp(f"{arm}_{rule}", "tabpfn8_B", f"12: {arm} {rule} vs the S0-7 TabPFN v2 line on the same rows")
     for arm in ("wide", "wide2", "be"):
         comp(f"{arm}_top5", "mnca_q", f"12: {arm} top-5 vs ModernNCA-q (leaky reference)")
+    # ---- DECLARATION section 13 (round 3): every row on the be_pfn rows R (half B, at most PFNRET_CAP per seed)
+    R = ROW_SUFFIX
+    lo3, hi3 = THRESHOLDS_R3["route"]
+    comp("be_pfn", "tabpfn8_B" + R, "13 rule (a): be_pfn vs the S0-7 TabPFN v2 line, rows R",
+         f"GMR <= {lo3:.2f}: hybrid route kept; >= {hi3:.2f}: dropped; between: undecided", (lo3, hi3),
+         judge=route_verdict)
+    comp("be_pfn", "be" + R, "13: be_pfn vs its be pick-1, rows R")
+    comp("be_pfn_mix", "tabpfn8_B" + R, "13: be_pfn_mix vs the S0-7 TabPFN v2 line, rows R")
+    comp("be_pfn_mix", "be" + R, "13: be_pfn_mix vs the be pick-1, rows R")
+    comp("be_pfn_mix", "be_pfn", "13 rule (b): be_pfn_mix vs be_pfn, rows R",
+         f"GMR <= {THRESHOLDS_R3['mix']:.2f}: be_pfn_mix kept over be_pfn", THRESHOLDS_R3["mix"],
+         ("keep mix", "be_pfn"))
+    comp("be_pfn", "mnca_q" + R, "13: be_pfn vs ModernNCA-q (leaky reference), rows R")
+    comp("be_pfn", "mnca_s1" + R, "13: be_pfn vs mnca_s1 (pick-1, the fair reference), rows R")
+    comp("be_pfn_mix", "mnca_s1" + R, "13: be_pfn_mix vs mnca_s1 (pick-1, the fair reference), rows R")
     sel, note = selection_rule_verdict(cells, rule_tasks)
     comps.append(dict(A=f"{SEL_RULE['arm']}_<rule>", B=SEL_RULE["arm"], scope="12: selection rule for later rounds",
                       tasks=len(rule_tasks), wtl="-", gmr=None,
@@ -1461,6 +1875,7 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
     m.write_csv(out_dir / "timing.csv", timing)
     m.write_csv(out_dir / "missing.csv", missing)
     m.write_csv(out_dir / "screen_spread.csv", spread)
+    m.write_csv(out_dir / "be_pfn_rows.csv", r3_rows)
     md = [f"# {study}: Stage 1 screen (development seeds, scoring rows)", "",
           f"Status: {sg.STATUS}. Every number is a development-seed validation number. Each unit early-stopped on "
           f"validation half {EARLY_STOP_ROWS} of its own seed; options are chosen on the other seed's half "
@@ -1487,6 +1902,17 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
           "s's own half A (the early-stopping half, a mild optimistic reuse), selAB on the mean of that rank and the "
           "other seed's half-B rank, greedy is a Caruana ensemble (at most 10 picks with replacement) on seed s's own "
           "half A; every one is scored on seed s's half B and none reads it to choose.", "",
+          f"Round 3 (DECLARATION section 13): be_pfn fits TabPFN v2 (8 estimators, raw columns) once per query on the "
+          f"top-k training rows of the be pick-1's mean attention (the recorded be unit, not retrained), k in "
+          f"{list(m.PFNRET_KS)} chosen on the other seed's rows with the same be configuration; be_pfn_mix is the "
+          "equal-weight mean of the be pick-1 and be_pfn predictions. Its rows R_s are seed s's half B capped at "
+          f"{m.PFNRET_CAP} rows (sg.query_subsample over the half-B rows, seeded by s); the cap binds on "
+          f"{sum(1 for r in r3_rows if r['rows'] < r['half_b'])} of {len(r3_rows)} (task, seed) cells read. Every "
+          f"round-3 row compares on R only: `<arm>{R}` is that arm's recorded full-validation prediction (be pick-1, "
+          "mnca_s1 pick-1, mnca_q) scored on R; `tabpfn8_B` is the S0-7 TabPFN v2 fitted on all training rows that "
+          f"predicted every validation row, and `tabpfn8_B{R}` scores that same prediction on R (the unrestricted "
+          "`tabpfn8_B` rows above score it on all of half B). be_pfn uses TabPFN v2 as its reuse stage: a result is "
+          "a statement about the hybrid, not about NN-kNN alone.", "",
           "| A | vs B | scope | tasks | W/T/L | GMR (A/B) | rule | verdict |", "|---|---|---|---:|---|---:|---|---|"]
     md += [f"| {c['A']} | {c['B']} | {c['scope']} | {c['tasks']} | {c['wtl']} | {fmt(c['gmr'])} | {c['rule']} | "
            f"{c['verdict']} |" for c in comps]

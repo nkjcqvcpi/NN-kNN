@@ -1,0 +1,58 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "arm": "be_pfn",
+ "round": 3,
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#13",
+ "plan_item": "round 3 hybrid route (DECLARATION section 13)",
+ "role": "TabPFN v2 (8 estimators, raw columns) fitted per query on the top-k cases of the be pick's mean-attention retrieval, k in {32, 128, 512} chosen cross-seed (S0-6 mechanics)",
+ "source_arm": "be",
+ "source_choice": "the pick-1 of arm be (chosen on the other development seed's half B among its 32 configurations); its recorded screen unit's weights, never retrained",
+ "retrieval": "mean over the members of the be attention over every training row; top k per query",
+ "reuse": "TabPFN v2, n_estimators 8, raw columns (S0-7 encoding), one fit per query on its top-k cases; a single-class or constant context predicts that class or constant (S0-6)",
+ "ks": [
+  32,
+  128,
+  512
+ ],
+ "query_cap": 500,
+ "query_salt": 20261216,
+ "rows": "R_s = validation half B of seed s, at most 500 rows (sg.query_subsample over the half-B rows, seeded by s)",
+ "k_choice": "for scoring seed s, k is chosen on seed s' (the other seed) rows R_s' with the same be configuration (error, loss, declared order); seed s is never read",
+ "mix": "be_pfn_mix: equal-weight mean of the be pick-1 and be_pfn predictions on R_s (regression mean value, classification mean class probability then argmax); no fitted weight",
+ "references": "be@R, tabpfn8_B@R, mnca_s1@R, mnca_q@R: the recorded full-validation predictions of be (pick-1), S0-7 TabPFN v2, mnca_s1 (pick-1) and mnca_q read on R_s",
+ "thresholds": {
+  "route": [
+   0.98,
+   1.02
+  ],
+  "mix": 0.98
+ },
+ "tasks": [
+  "regression__airfoil",
+  "regression__yacht",
+  "regression__tabarena_363625",
+  "regression__car",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "classification__tabarena_363711",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363681",
+  "classification__tabarena_363623",
+  "classification__tabarena_363626",
+  "classification__digits",
+  "classification__tabarena_363614",
+  "regression__wine",
+  "regression__abalone"
+ ],
+ "dev_seeds": [
+  20,
+  21
+ ],
+ "timing": {
+  "task": "classification__tabarena_363681",
+  "seed": 20,
+  "rows": 20
+ }
+}

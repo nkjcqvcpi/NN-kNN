@@ -99,6 +99,9 @@ STAGE1_HELP = """Stage 1 arms (development seeds 20 and 21 only, 300 / 40, cross
                                           round 2 (DECLARATION section 10): wide2, be (GPU), wide2_par (GPU, the
                                           recorded ModernNCA-q winner only; --source-runs), mnca_s1 (CPU); pair-RF arms
                                           wide2_rf, be_rf
+                                          round 3 (DECLARATION section 13): be_pfn (GPU; TabPFN v2 on the top-k
+                                          cases of the recorded be pick's retrieval, S0-6 mechanics; timing --arm
+                                          be_pfn --device cuda times 20 rows of tabarena_363681 first)
     jobs --arm ARM [--timing] --out FILE.jsonl
     summarize --stage 1 --study S         results/t1/<study>/stage1/ (choices, comparisons with the decision rules,
                                           timing, missing, screen_spread)"""
@@ -1507,7 +1510,7 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("configs")
     c.add_argument("--check", action="store_true")
-    c.add_argument("--arm", nargs="+", choices=s1.SCREEN_ARMS, default=None,
+    c.add_argument("--arm", nargs="+", choices=s1.SCREEN_ARMS + s1.PFN_ARMS, default=None,
                    help="Stage 1: write (or check) configs/t1/sota_gap_20261213/stage1/<arm>.json only")
     r = sub.add_parser("run")
     which = r.add_mutually_exclusive_group(required=True)
@@ -1521,7 +1524,7 @@ def main(argv=None) -> int:
                    "probe's declared set)")
     r.add_argument("--seeds", nargs="+", type=int, default=None)
     r.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto",
-                   help="TabPFN probes (s0_7, s0_6) and the GPU arms (nnknn_wide, nnknn_wide2, nnknn_be)")
+                   help="TabPFN probes (s0_7, s0_6), the GPU arms (nnknn_wide, nnknn_wide2, nnknn_be) and be_pfn")
     r.add_argument("--threads", type=int, default=1, help="torch threads (CPU)")
     r.add_argument("--root", default=None, help="run root (default $NNKNN_RUNS)")
     r.add_argument("--source-runs", default=None, help=f"run root holding {MNCA_STUDY} (default: --root)")
@@ -1534,7 +1537,7 @@ def main(argv=None) -> int:
     j.add_argument("--study", default=DEFAULT_STUDY)
     j.add_argument("--tasks", nargs="+", default=None)
     t = sub.add_parser("timing", help="Stage 1: time the arm's configurations on tabarena_363681 (recorded)")
-    t.add_argument("--arm", required=True, choices=s1.SCREEN_ARMS)
+    t.add_argument("--arm", required=True, choices=s1.SCREEN_ARMS + s1.PFN_ARMS)
     t.add_argument("--study", required=True)
     t.add_argument("--device", choices=("auto", "cuda", "cpu"), default="cpu")
     t.add_argument("--epochs", type=int, default=s1.TIMING_EPOCHS)
