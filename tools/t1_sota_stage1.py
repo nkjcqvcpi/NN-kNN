@@ -1078,6 +1078,55 @@ def screen_spread(arm, stem, sc, options) -> tuple[list[dict], dict]:
     return rows, oracle
 
 
+# DECLARATION section 11: post-hoc top-k ensembles of the screen (summary only, no training)
+TOPK = (3, 5, 8)
+TOPK_RULE = dict(k=5, threshold=0.98)   # k = 5 for any later use unless top5 vs pick-1 GMR > 0.98 (then dropped)
+
+
+def screen_predictions(study, arm, stem, options, root=None) -> dict | None:
+    """{seed: (validation targets, {cid: validation prediction, None for a diverged unit})} of the ``options`` on
+    the development seeds, read from the screen units' arrays; None when a unit is missing."""
+    from model.common import tracking
+    out = {}
+    for s in sg.DEV_SEEDS:
+        y, preds = None, {}
+        for cid in options:
+            try:
+                u = tracking.load_unit(screen_key(study, arm, stem, cid, s), config=None, root=root, arrays=True)
+            except (FileNotFoundError, tracking.TrackingError):
+                u = None
+            if u is None:
+                return None
+            y = u.array("validation_target") if y is None else y
+            try:
+                p = np.asarray(u.array("validation_prediction"), dtype=np.float64)
+            except KeyError:   # a fit that diverged before a model existed logs no prediction
+                p = None
+            preds[cid] = p if p is not None and np.isfinite(p).all() else None
+        out[int(s)] = (y, preds)
+    return out
+
+
+def topk_scores(sc, preds, task_type, options, k) -> dict:
+    """{scoring seed s: half-B score of the mean prediction of the ``k`` best ``options`` ranked on the OTHER seed's
+    half B (error, loss, declared order; diverged configurations are never ranked)}. Regression: the mean value;
+    classification: the mean class probability, then argmax. As for the pick-1 choice, a kept member without a
+    finite prediction on seed s (diverged there) makes the whole score inf; no member is dropped or replaced."""
+    out = {}
+    for s in sg.DEV_SEEDS:
+        o = other_seed(s)
+        ok = [i for i in range(len(options)) if math.isfinite(sc[o][options[i]][SELECT_ROWS]["err"])]
+        top = [options[i] for i in sorted(ok, key=lambda i: sg.selection_key(sc[o][options[i]][SELECT_ROWS], i))[:k]]
+        y, p = preds[s]
+        _, b = sg.val_halves(y, task_type, s)
+        if top and all(p.get(c) is not None for c in top):
+            score = sg.score_rows(np.mean([p[c] for c in top], axis=0), y, task_type, b)
+        else:
+            score = dict(err=math.inf, wrong=None, loss=math.inf, n=int(len(b)))
+        out[s] = dict(score, option=f"top{k}:" + "+".join(top), selected_on=o, members=len(top))
+    return out
+
+
 def fact_options(cells_of: dict, factor: str, level) -> list[str]:
     return [cid for cid, cell in cells_of.items() if cell is not None and cell[factor] == level]
 
@@ -1152,6 +1201,15 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
                 spread += rows_5a
                 if len(oracle) == len(sg.DEV_SEEDS):
                     cells[(f"{arm}_oracle", stem)] = {x: m.cell(v) for x, v in oracle.items()}
+                opts = order[:N_EQUAL]
+                if chosen(sc, opts) is not None and (pr := screen_predictions(study, arm, stem, opts, root)):
+                    for k in TOPK:   # DECLARATION 11: post-hoc top-k ensembles in place of the pick
+                        tk = topk_scores(sc, pr, sg.task_type_of(stem), opts, k)
+                        cells[(f"{arm}_top{k}", stem)] = {s: m.cell(v) for s, v in tk.items()}
+                        choice_rows += [dict(arm=f"{arm}_top{k}", task=stem, scoring_seed=s,
+                                             selected_on=v["selected_on"], option=v["option"], err=v["err"],
+                                             loss=v["loss"], n=v["n"], n_options=len(opts),
+                                             rows=f"select {SELECT_ROWS}, score {SCORE_ROWS}") for s, v in tk.items()]
             if arm == "mnca_s1" and (w := par_index(study, stem, root)) is not None:
                 add("mnca_s1_w", stem, sc, [order[w]])   # the recorded winner's grid point alone (no selection)
         if stem in scope("wide2_par"):
@@ -1243,6 +1301,20 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
         comp(arm, "tabpfn8_B", f"R2 {arm} vs the S0-7 TabPFN v2 line on the same rows (reference)")
     for arm in SPREAD_ARMS:   # diagnosis 5a: best of 32 picked on the scoring rows (leaky like mnca_q)
         comp(f"{arm}_oracle", "mnca_q", f"5a: {arm} oracle (best of 32 on its own half B) vs mnca_q (both leaky)")
+    # ---- DECLARATION section 11: top-k ensembles of the screen (exploratory; the one rule on k = 5)
+    for arm in SPREAD_ARMS:
+        for k in TOPK:
+            if k == TOPK_RULE["k"]:
+                comp(f"{arm}_top{k}", arm, f"11: {arm} top-{k} ensemble vs its pick-1 (cross-seed)",
+                     f"GMR <= {TOPK_RULE['threshold']:.2f}: k = {k} for later use, else ensembling dropped",
+                     TOPK_RULE["threshold"], ("keep k=5", "drop"))
+            else:
+                comp(f"{arm}_top{k}", arm, f"11: {arm} top-{k} ensemble vs its pick-1 (cross-seed)")
+    for arm in ("wide2", "be"):
+        for k in TOPK:
+            comp(f"{arm}_top{k}", f"mnca_s1_top{k}", f"11: {arm} top-{k} vs mnca_s1 top-{k} (same treatment)")
+            comp(f"{arm}_top{k}", "mnca_s1", f"11: {arm} top-{k} vs mnca_s1 (pick-1, the fair reference)")
+            comp(f"{arm}_top{k}", "tabpfn8_B", f"11: {arm} top-{k} vs the S0-7 TabPFN v2 line on the same rows")
 
     fmt = m._f
     m.write_csv(out_dir / "choices.csv", choice_rows)
@@ -1276,6 +1348,9 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
           "recorded winner's grid point (no choice). wide2_par is nnknn_wide2 in its ModernNCA-equivalent "
           "configuration with that grid point. tabpfn8_B is the S0-7 TabPFN v2 line on the same half-B rows "
           "(no selection; a reference, no rule).", "",
+          "<arm>_top3 / _top5 / _top8 (DECLARATION section 11, summary only): for scoring seed s the 32 screen "
+          "configurations are ranked on the other seed's half B and the mean prediction of the best k is scored on "
+          "seed s's half B (regression mean value, classification mean class probability, then argmax).", "",
           "| A | vs B | scope | tasks | W/T/L | GMR (A/B) | rule | verdict |", "|---|---|---|---:|---|---:|---|---|"]
     md += [f"| {c['A']} | {c['B']} | {c['scope']} | {c['tasks']} | {c['wtl']} | {fmt(c['gmr'])} | {c['rule']} | "
            f"{c['verdict']} |" for c in comps]

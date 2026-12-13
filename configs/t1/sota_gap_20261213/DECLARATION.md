@@ -525,3 +525,33 @@ Before queueing on r760:
   classification tabarena_363681 (N 3000, D 120), with k = 16, `d_embedding` 64, `d_block` 1024, 2 blocks and
   `sample_rate` 0.8, is a peak of about 5-8 GB. The `timing --arm be --device cuda` line runs on that task and records
   `peak_gpu_gb`; read it before the `be` line is queued.
+
+## 11. Top-k ensembles of the screen (summary only; declared 2026-12-13, before any top-k number was computed)
+
+Status: exploratory development, our choice, not a PI decision; development seeds 20, 21 only. Declared after the
+round-1 diagnosis 5a had been read: the best of the 32 `wide` configurations on a seed's own half B matches ModernNCA-q
+(GMR 0.997 over 15 tasks), the configuration chosen on the other seed's half B loses (GMR 1.1975), the pick ranks
+typically 5-15 of 32 on the scoring seed, and the pick differs between the seeds on 13 of 16 tasks. Single-configuration
+selection on the small validation halves is therefore the weak step. No unit is trained: `summarize --stage 1` reads the
+`validation_prediction` and `validation_target` arrays every screen unit already records (all validation rows; class
+probabilities for classification, values for regression; the families `nnknn_wide`, `nnknn_wide2`, `nnknn_be` and
+`modernnca_q` all record them).
+
+Arms `<arm>_top3`, `<arm>_top5`, `<arm>_top8` for every screen arm with 32 configurations, `wide`, `wide2`, `be` and
+`mnca_s1` (the baseline gets the same treatment). For scoring seed \( s \), the 32 configurations are ranked on the
+other development seed's half B (error, then loss, then declared order; a diverged configuration is never ranked), the
+best \( k \) are kept, and the mean of their predictions is scored on seed \( s \)'s half B: regression the mean value,
+classification the mean class probability (for `wide2` / `be` the mean label-weighted attention), then argmax. A kept
+configuration without a finite prediction on seed \( s \) (diverged there) makes the error of the cell inf, the same
+charge the pick-1 choice gets; no member is dropped or replaced, so no scoring-seed information enters the ensemble. The
+ensembles are equal-weight; no weight and no \( k \) is fitted on the scoring rows.
+
+Rows (`comparisons.csv`): `<arm>_top<k>` vs `<arm>` (the pick-1 cross-seed choice) for the four arms and the three \( k
+\); `wide2_top<k>` and `be_top<k>` vs `mnca_s1_top<k>` (same treatment), vs `mnca_s1` and vs `tabpfn8_B`. Every row is a
+reference row except one pre-stated rule on `<arm>_top5` vs `<arm>`: \( k = 5 \) is used for any later use of the arm
+unless that GMR is above 0.98, in which case ensembling is dropped for the arm. `k` = 3 and 8 are read only to see
+whether the answer depends on \( k \); they do not move the fixed \( k \). The rule gives one verdict per arm (four
+verdicts: `wide`, `wide2`, `be`, `mnca_s1`), and \( k \) is fixed or dropped for each arm on its own row.
+`screen_spread.csv` and all earlier rows are unchanged; `choices.csv` gets the top-k rows (option `top<k>:` followed by
+the member configurations; `n_options` is the size of the pool, 32, and the members are the `+`-joined ids, at most \( k
+\)).
