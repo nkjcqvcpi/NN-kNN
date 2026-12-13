@@ -1,6 +1,13 @@
 """Stage 1 arms of the 2026-12-13 SOTA-gap plan (study sota_gap_20261213_r760): S1-1 ``nnknn_wide`` with its declared
 factorial, S1-4 ``nnknn_ac_hyg`` (with the 100-configuration budget curve), S1-7 ``nnknn_acd``, and their parents.
 
+Round 2 (DECLARATION section 10, declared after the round-1 screen of ``wide`` lost to ModernNCA-q on every task): the
+corrected core ``nnknn_wide2`` (arm ``wide2``), its ModernNCA-equivalent parity configuration with the recorded
+ModernNCA-q winner (``wide2_par``, one option per task), ModernNCA-q itself under this protocol (``mnca_s1``, the fair
+reference; its 32-point grid on the CPU), the shared-weight ensemble ``nnknn_be`` (``be``) and the pair-RF arms
+``wide2_rf`` / ``be_rf``. Families: model/t1/nnknn_wide2.py and model/t1/native_baselines.py. The round-1 arms, their
+configuration files and stage1/plan.json are unchanged (round 2 has its own stage1/plan_r2.json).
+
 Exploratory, our choice, not a PI decision (configs/t1/sota_gap_20261213/DECLARATION.md section 9; plan
 reports/2026-12-13-nnknn-vs-sota-diagnosis.md section 4.2). Driven through tools/t1_sota_gap.py (``configs --arm``,
 ``run --arm``, ``jobs --arm``, ``timing``, ``summarize --stage 1``); this module holds the logic. Families:
@@ -33,6 +40,7 @@ import hashlib
 import itertools
 import json
 import math
+import os
 from pathlib import Path
 import resource
 import sys
@@ -78,6 +86,30 @@ FACT_SPACE = dict(WIDE_SPACE, n_blocks=[1, 2], cells="plr {off, on} x dim {32, 2
                   "{off: 0 and 0, on: the drawn values}; the other values are drawn once per configuration index and "
                   "shared by the 8 cells (paired cells)")
 
+# ---- round 2 (DECLARATION section 10): the corrected wide core, its parity check, the fair ModernNCA reference and the
+# shared-weight ensemble. The round-1 arms, their configuration files and stage1/plan.json are unchanged.
+DECLARATION_R2 = "configs/t1/sota_gap_20261213/DECLARATION.md#10"
+GEN_SEED.update(wide2=2026121321)
+MNCA_GRID_SOURCE = "configs/t1/native_baselines_20261208/legacy_classification.yaml"   # grids.modernnca_q (same in all 4)
+BE_MEMBERS = (8, 16)    # nnknn_be configuration j = wide2 configuration j with members 8 (j even) or 16 (j odd)
+WIDE2_SPACE = dict(input="quantile", plr="on", n_frequencies="int uniform [48, 96]",
+                   frequency_scale="log-uniform [0.01, 0.2] (TALENT default 0.0443 near its log-centre)",
+                   d_embedding="int uniform [16, 64]", dim=[128, 256, 512], n_blocks=[0, 1, 2], block="mnca",
+                   d_block=[256, 512, 1024], final_norm="mnca", dropout="uniform [0, 0.4]",
+                   lr="log-uniform [3e-4, 1e-2]", weight_decay="log-uniform [1e-5, 1e-3]",
+                   tau="1.0 with probability 1/2, else log-uniform [0.5, 8]", learn_tau=False,
+                   case_bias="off with probability 3/4; on: lr_bias log-uniform [1e-4, 1e-2] (lazy Adam)",
+                   sampling="mnca", sample_rate="uniform [0.2, 0.8]", batch_size=None, encode="separate",
+                   cls_loss="mnca", stop_metric="loss")
+BE_SPACE = dict(WIDE2_SPACE, members="8 for even configuration index j, 16 for odd j (paired with wide2 j)")
+PAR_SPACE = dict(rule="nnknn_wide2.parity_params of each point of the ModernNCA-q grid; per task only the point of "
+                      "the recorded native_baselines_20261208 modernnca_q winner is run (one option)",
+                 grid_source=MNCA_GRID_SOURCE)
+GPU_FAMILIES = ("nnknn_wide", "nnknn_wide2", "nnknn_be")
+W2_FAMILIES = ("nnknn_wide2", "nnknn_be")
+MNCA_SKIP = ("classification__tabarena_363702",)   # no numeric column: modernnca_q equals modernnca (not applicable)
+THRESHOLDS_R2 = dict(parity=(0.97, 1.03), be_vs_wide2=0.98, rf_vs_ac_rf=0.95, rf_vs_mnca=1.00)
+
 ARMS = {
     "ac": dict(family="nnknn_ac", stage="s1", kind="screen", device="cpu", plan="parent of S1-1, S1-4, S1-7",
                role="the all-case grid (32 configurations) re-selected on the development seeds at 300/40"),
@@ -91,7 +123,26 @@ ARMS = {
                       role="PLR x width x (AdamW + dropout), 8 cells x 8 paired configurations"),
     "ac_rf": dict(kind="rf", of="ac", plan="parent of S1-1 (ac + pair RF)", role="pair RF on the ac finalists"),
     "wide_rf": dict(kind="rf", of="wide", plan="S1-1 (wide + pair RF)", role="pair RF on the wide finalists"),
+    "wide2": dict(family="nnknn_wide2", stage="s1", kind="screen", device="cuda", round=2,
+                  plan="S1-1 round 2 (corrected core)",
+                  role="the corrected wide core (ModernNCA-q's choice of every switch by default), 32 random "
+                       "configurations of the corrected space"),
+    "wide2_par": dict(family="nnknn_wide2", stage="s1p", kind="screen", device="cuda", round=2,
+                      plan="round 2 parity check",
+                      role="nnknn_wide2 in its ModernNCA-equivalent configuration with the task's recorded ModernNCA-q "
+                           "winner (one option per task)"),
+    "mnca_s1": dict(family="modernnca_q", stage="s1", kind="screen", device="cpu", round=2,
+                    plan="round 2 fair reference",
+                    role="ModernNCA-q (model/t1/native_baselines.py), its 32-point grid under the Stage 1 protocol"),
+    "be": dict(family="nnknn_be", stage="s1", kind="screen", device="cuda", round=2, plan="round 2 ensemble",
+               role="shared-weight ensemble of 8 or 16 case-based members on nnknn_wide2 (TabM-mini adapters), "
+                    "paired with the wide2 configurations"),
+    "wide2_rf": dict(kind="rf", of="wide2", round=2, plan="round 2 (wide2 + pair RF)",
+                     role="pair RF on the wide2 finalists"),
+    "be_rf": dict(kind="rf", of="be", round=2, plan="round 2 (be + pair RF)", role="pair RF on the be finalists"),
 }
+ROUND1_ARMS = tuple(a for a, v in ARMS.items() if v.get("round", 1) == 1)
+ROUND2_ARMS = tuple(a for a, v in ARMS.items() if v.get("round", 1) == 2)
 SCREEN_ARMS = tuple(a for a, v in ARMS.items() if v["kind"] == "screen")
 RF_ARMS = tuple(a for a, v in ARMS.items() if v["kind"] == "rf")
 GPU_ARMS = tuple(a for a in SCREEN_ARMS if ARMS[a]["device"] == "cuda")
@@ -99,7 +150,9 @@ THRESHOLDS = dict(wide_vs_ac_rf=0.95, wide_vs_mnca=1.00, factor=0.97, hyg_vs_ac=
                   acd_vs_ac=0.98)
 ACD_WATCH = ("regression__car", "regression__tabarena_363705", "regression__wine")
 ACD_EXTRA = tuple(t for t in ACD_WATCH if t not in sg.FOCUS_GUARD)   # tabarena_363705: the duplicate task of H11
-ARM_TASKS = {"ac": sg.FOCUS_GUARD + ACD_EXTRA, "acd": sg.FOCUS_GUARD + ACD_EXTRA}
+ARM_TASKS = {"ac": sg.FOCUS_GUARD + ACD_EXTRA, "acd": sg.FOCUS_GUARD + ACD_EXTRA,
+             "mnca_s1": tuple(t for t in sg.FOCUS_GUARD if t not in MNCA_SKIP),
+             "wide2_par": tuple(t for t in sg.FOCUS_GUARD if t not in MNCA_SKIP)}
 RULE_TASKS_ACD = sg.FOCUS_GUARD + ACD_EXTRA   # S1-7 and its watch table; the other rules stay on FOCUS_GUARD
 
 
@@ -187,9 +240,103 @@ def fact_configs(per_cell: int = FACT_PER_CELL, seed: int = GEN_SEED["wide_fact"
     return [dict(params=apply_cell(p, cell), cell=cell, index=j) for cell in fact_cells() for j, p in enumerate(base)]
 
 
+def _wide2_draw(rng) -> dict:
+    bias = bool(rng.uniform() < 0.25)
+    tau = 1.0 if rng.uniform() < 0.5 else _logu(rng, 0.5, 8.0)
+    return dict(input="quantile", plr=True, n_frequencies=int(rng.integers(48, 97)),
+                frequency_scale=_logu(rng, 0.01, 0.2), d_embedding=int(rng.integers(16, 65)),
+                dim=int(rng.choice([128, 256, 512])), n_blocks=int(rng.choice([0, 1, 2])), block="mnca",
+                d_block=int(rng.choice([256, 512, 1024])), final_norm="mnca", dropout=_r(rng.uniform(0.0, 0.4)),
+                lr=_logu(rng, 3e-4, 1e-2), weight_decay=_logu(rng, 1e-5, 1e-3), tau=tau, learn_tau=False,
+                case_bias=bias, lr_bias=_logu(rng, 1e-4, 1e-2) if bias else None, sampling="mnca",
+                sample_rate=_r(rng.uniform(0.2, 0.8)), batch_size=None, encode="separate", cls_loss="mnca",
+                stop_metric="loss")
+
+
+def wide2_configs(n: int = N_EQUAL, seed: int = GEN_SEED["wide2"]) -> list[dict]:
+    """``n`` distinct random configurations of the corrected space (``WIDE2_SPACE``) in draw order."""
+    rng = np.random.default_rng(seed)
+    out, seen = [], set()
+    while len(out) < n:
+        p = _wide2_draw(rng)
+        if (cid := config_id(p)) not in seen:
+            seen.add(cid)
+            out.append(p)
+    return out
+
+
+def be_configs() -> list[dict]:
+    """wide2 configuration j with ``members`` 8 (j even) or 16 (j odd): the be arm is paired with the wide2 arm."""
+    return [dict(p, members=BE_MEMBERS[j % 2]) for j, p in enumerate(wide2_configs())]
+
+
+def mnca_grid() -> dict:
+    """The recorded ModernNCA-q grid (``grids.modernnca_q`` of native_baselines_20261208; the same in its 4 yamls)."""
+    import yaml
+    path = tsg().REPO / MNCA_GRID_SOURCE
+    grids = [yaml.safe_load(p.read_text())["grids"]["modernnca_q"] for p in sorted(path.parent.glob("*.yaml"))]
+    if not grids or any(g != grids[0] for g in grids):
+        raise AssertionError(f"the modernnca_q grids of {path.parent} differ")
+    return grids[0]
+
+
+def mnca_configs() -> list[dict]:
+    """The 32 grid points in the grid's declared order (``t1_grid_search.expand_grid``)."""
+    keys = list(mnca_grid())
+    return [dict(zip(keys, v)) for v in itertools.product(*(mnca_grid()[k] for k in keys))]
+
+
+def grid_index(params: dict) -> int:
+    """The index of a recorded ModernNCA-q candidate's parameters in ``mnca_configs`` (values compared with a
+    relative tolerance of 1e-9; AssertionError when it is not a grid point)."""
+    for i, g in enumerate(mnca_configs()):
+        if set(g) == set(params) and all(
+                (math.isclose(float(g[k]), float(params[k]), rel_tol=1e-9) if isinstance(g[k], (int, float))
+                 and not isinstance(g[k], bool) else g[k] == params[k]) for k in g):
+            return i
+    raise AssertionError(f"the recorded ModernNCA-q parameters {params} are not a point of the grid")
+
+
+_WINNERS: dict = {}
+
+
+def winner_index(stem: str, root=None) -> int | None:
+    """The grid index of the task's recorded native_baselines_20261208 modernnca_q winner (``t1_sota_gap.mnca_winner``:
+    its configuration only, no test number), or None when it cannot be read under ``root``."""
+    key = (stem, str(root or os.environ.get("NNKNN_RUNS")))
+    if key not in _WINNERS:
+        try:
+            _, params = tsg().mnca_winner(stem, root)
+            _WINNERS[key] = grid_index(params)
+        except (FileNotFoundError, OSError):
+            _WINNERS[key] = None
+    return _WINNERS[key]
+
+
+def par_index(study, stem, root=None) -> int | None:
+    """The grid index of the task's wide2_par option: the recorded ModernNCA-q winner (``winner_index``), else the
+    single declared wide2_par configuration that has a unit under ``root`` (None when neither is readable)."""
+    w = winner_index(stem, root)
+    if w is not None:
+        return w
+    have = [i for i, (cid, _) in enumerate(declared("wide2_par"))
+            if any(tsg().try_unit(screen_key(study, "wide2_par", stem, cid, s), root) is not None for s in sg.DEV_SEEDS)]
+    return have[0] if len(have) == 1 else None
+
+
 def arm_entries(arm: str) -> list[dict]:
     """The declared configuration list of a screen arm: [{cid, params, (cell, index)}], in declared (tie) order."""
-    if arm in ("ac", "acd"):
+    if arm == "wide2":
+        rows = [dict(params=p) for p in wide2_configs()]
+    elif arm == "be":
+        rows = [dict(params=p, paired_with=config_id(w)) for p, w in zip(be_configs(), wide2_configs())]
+    elif arm == "mnca_s1":
+        rows = [dict(params=p) for p in mnca_configs()]
+    elif arm == "wide2_par":
+        from model.t1.nnknn_wide2 import parity_params
+        rows = [dict(params=parity_params(p), mnca_index=i, mnca_cid=config_id(p))
+                for i, p in enumerate(mnca_configs())]
+    elif arm in ("ac", "acd"):
         rows = [dict(params=p) for p in ac_configs()]
     elif arm == "ac_hyg":
         rows = [dict(params=p) for p in hyg_configs()]
@@ -207,19 +354,42 @@ def arm_entries(arm: str) -> list[dict]:
 
 def arm_document(arm: str) -> dict:
     a = ARMS[arm]
-    space = {"ac": AC_GRID, "acd": AC_GRID, "ac_hyg": HYG_SPACE, "wide": WIDE_SPACE, "wide_fact": FACT_SPACE}[arm]
+    space = {"ac": AC_GRID, "acd": AC_GRID, "ac_hyg": HYG_SPACE, "wide": WIDE_SPACE, "wide_fact": FACT_SPACE,
+             "wide2": WIDE2_SPACE, "be": BE_SPACE, "wide2_par": PAR_SPACE,
+             "mnca_s1": dict(grid=mnca_grid() if arm == "mnca_s1" else None, grid_source=MNCA_GRID_SOURCE)}[arm]
     entries = arm_entries(arm)
-    return dict(study=sg.STUDY, status=sg.STATUS, arm=arm, family=a["family"], stage=a["stage"], plan_item=a["plan"],
-                role=a["role"], epochs=EPOCHS, patience=PATIENCE, dev_seeds=list(sg.DEV_SEEDS),
-                generator_seed=GEN_SEED.get(arm), space=space, n_configs=len(entries),
-                equal_count=N_EQUAL, configs=records.jsonable(entries))
+    doc = dict(study=sg.STUDY, status=sg.STATUS, arm=arm, family=a["family"], stage=a["stage"], plan_item=a["plan"],
+               role=a["role"], epochs=EPOCHS, patience=PATIENCE, dev_seeds=list(sg.DEV_SEEDS),
+               generator_seed=GEN_SEED.get(arm), space=space, n_configs=len(entries),
+               equal_count=N_EQUAL, configs=records.jsonable(entries))
+    if a.get("round") == 2:
+        doc.update(round=2, declaration=DECLARATION_R2, tasks=list(arm_tasks(arm)))
+    return doc
+
+
+def stage1_plan_r2() -> dict:
+    """stage1/plan_r2.json: the round-2 arms, their rules and the parity mapping (stage1/plan.json stays round 1)."""
+    return dict(study=sg.STUDY, status=sg.STATUS, declaration=DECLARATION_R2,
+                arms={a: dict(ARMS[a]) for a in ROUND2_ARMS}, epochs=EPOCHS, patience=PATIENCE,
+                dev_seeds=list(sg.DEV_SEEDS), arm_tasks={a: list(arm_tasks(a)) for a in ROUND2_ARMS},
+                equal_count=N_EQUAL, finalists=FINALISTS, be_members=list(BE_MEMBERS), thresholds=THRESHOLDS_R2,
+                mnca_grid_source=MNCA_GRID_SOURCE,
+                parity_rule="wide2_par vs mnca_s1_w only (same grid point, same protocol); wide2_par vs mnca_s1 is a "
+                            "reference row (it includes the selection leak of the recorded winner)",
+                mnca_winner="the single modernnca_q evaluation candidate of native_baselines_20261208 (its trial "
+                            "parameters only; t1_sota_gap.mnca_winner)",
+                references=dict(mnca_q="leaky reference (grid chosen on the scoring rows, early-stopped on A + B)",
+                                mnca_s1_w="mnca_s1's unit of the recorded winner's grid point (one option)",
+                                tabpfn8_B="S0-7 TabPFN v2 (8 estimators) on each seed's half B, no selection"),
+                early_stop_rows=f"validation half {EARLY_STOP_ROWS} of the unit's own seed",
+                selection="cross-seed: chosen on the other development seed's half B, scored on this seed's half B")
 
 
 def stage1_plan() -> dict:
     return dict(study=sg.STUDY, status=sg.STATUS, declaration=PROTOCOL_STAGE1["declaration"],
-                arms={a: {k: v for k, v in ARMS[a].items()} for a in ARMS}, epochs=EPOCHS, patience=PATIENCE,
+                arms={a: {k: v for k, v in ARMS[a].items()} for a in ROUND1_ARMS}, epochs=EPOCHS, patience=PATIENCE,
                 dev_seeds=list(sg.DEV_SEEDS), tasks_first=list(sg.FOCUS_GUARD),
-                arm_tasks={a: list(arm_tasks(a)) for a in ARMS}, equal_count=N_EQUAL, hyg_n=HYG_N,
+                arm_tasks={a: list(arm_tasks(a)) for a in ROUND1_ARMS}, equal_count=N_EQUAL, hyg_n=HYG_N,
                 fact_per_cell=FACT_PER_CELL, fact_factors={k: list(v) for k, v in FACT_FACTORS.items()},
                 finalists=FINALISTS, thresholds=THRESHOLDS, acd_watch=list(ACD_WATCH),
                 early_stop_rows=f"validation half {EARLY_STOP_ROWS} of the unit's own seed",
@@ -235,7 +405,8 @@ def stage1_plan() -> dict:
 def config_files() -> dict:
     """{path: text} of every Stage 1 configuration file."""
     d = tsg().PACK / STAGE1_DIR
-    out = {d / "plan.json": json.dumps(stage1_plan(), indent=1, default=float) + "\n"}
+    out = {d / "plan.json": json.dumps(stage1_plan(), indent=1, default=float) + "\n",
+           d / "plan_r2.json": json.dumps(stage1_plan_r2(), indent=1, default=float) + "\n"}
     for arm in SCREEN_ARMS:
         out[d / f"{arm}.json"] = json.dumps(arm_document(arm), indent=1, default=float) + "\n"
     return out
@@ -244,7 +415,7 @@ def config_files() -> dict:
 def write_or_check(check: bool, arms=None) -> int:
     files = config_files()
     if arms:
-        keep = {f"{a}.json" for a in arms} | {"plan.json"}
+        keep = {f"{a}.json" for a in arms} | {"plan.json", "plan_r2.json"}
         files = {p: t for p, t in files.items() if p.name in keep}
     bad = []
     for path, text in files.items():
@@ -299,6 +470,16 @@ def fit_family(family, params, d, seed, epochs, patience, device="cpu", log_step
     if family == "nnknn_wide":
         from model.t1 import nnknn_wide as nw
         return nw.fit(params, d, seed, epochs, patience, device=device, log_step=log_step)
+    if family in W2_FAMILIES:
+        from model.t1 import nnknn_wide2 as w2
+        return w2.fit(params, d, seed, epochs, patience, family=family, device=device, log_step=log_step)
+    if family == "modernnca_q":
+        from model.t1 import native_baselines as nb
+        model, info = nb.fit("modernnca_q", params, d, seed, epochs, patience, gs.numeric_metrics)
+        if log_step is not None:
+            for rec in info.get("history", []):
+                log_step(rec["epoch"], {k: v for k, v in rec.items() if k != "epoch"})
+        return model, info
     if family in ("nnknn_ac_hyg", "nnknn_acd"):
         from model.t1 import allcase_hyg as hyg
         return hyg.fit(family, params, d, seed, epochs, patience, gs.nnknn_core_settings, log_step=log_step)
@@ -331,9 +512,27 @@ def grid_data(arm, data, seed, params) -> dict:
     d = tsg().grid_dict(data)
     rows = torch.as_tensor(tsg().row_sets(data, seed)[EARLY_STOP_ROWS])
     d["X_val"], d["y_val"] = data.X_val[rows], data.y_val[rows]
-    if ARMS[arm]["family"] == "nnknn_wide" and params.get("plr"):
+    family = ARMS[arm]["family"]
+    if (family == "nnknn_wide" and params.get("plr")) or family in W2_FAMILIES + ("modernnca_q",):
         d["numeric_columns"] = numeric_columns(data, seed)
     return d
+
+
+def is_mnca_divergence(exc: Exception) -> bool:
+    """ModernNCA's own non-finite stops (``modernnca_baseline._fit``), recorded like a diverged configuration."""
+    text = str(exc)
+    return "Nonfinite ModernNCA loss" in text or "ModernNCA produced no finite validation loss" in text
+
+
+def screen_prediction(model, family, X, task) -> np.ndarray:
+    if family in W2_FAMILIES:
+        from model.t1 import nnknn_wide2 as w2
+        return w2.predict(model, X)
+    if family == "modernnca_q":
+        from model.t1 import native_baselines as nb
+        return nb.predict(model, X)
+    from tools import t1_grid_search as gs
+    return gs.prediction(model, family, X, task)
 
 
 def diverged_scores(rows: dict) -> dict:
@@ -355,7 +554,6 @@ def run_screen_unit(study, arm, stem, cid, params, seed, device="cpu", root=None
     """One (configuration, seed) of a screen arm: fit on the training rows, validation half A for early stopping and
     the best-state restore, the prediction on all validation rows scored on the rows all / A / B; the test rows are
     never touched. A diverged fit is recorded with inf scores. A complete unit with the same config is read back."""
-    from tools import t1_grid_search as gs
     family = ARMS[arm]["family"]
     data = data if data is not None else tsg().load_data(stem, seed)
     config = screen_config(arm, stem, cid, params, seed, data)
@@ -371,15 +569,22 @@ def run_screen_unit(study, arm, stem, cid, params, seed, device="cpu", root=None
                                      log_step=lambda ep, v: run.log_step(ep, numeric_values(v)))
         except NonFiniteLoss as exc:
             diverged = str(exc)
+        except ValueError as exc:
+            if not (family == "modernnca_q" and is_mnca_divergence(exc)):
+                raise
+            diverged = str(exc)
         fit_s = time.perf_counter() - started
         if model is not None:
-            pred = np.asarray(gs.prediction(model, family, data.X_val, data.task_type), dtype=np.float64)
+            pred = np.asarray(screen_prediction(model, family, data.X_val, data.task_type), dtype=np.float64)
             if not np.isfinite(pred).all():
                 diverged = "non-finite validation prediction"
             run.log_array("validation_prediction", pred)
-            if hasattr(model, "cpu"):
-                model = model.cpu()
-            run.save_state("model", records.storable(dict(model_state=model.state_dict(), info=info)))
+            if family == "modernnca_q":   # the quantile transform and the network together (as S0-2)
+                run.save_state("model", records.pack(model))
+            else:
+                if hasattr(model, "cpu"):
+                    model = model.cpu()
+                run.save_state("model", records.storable(dict(model_state=model.state_dict(), info=info)))
         if diverged:
             rows = {k: (np.arange(len(data.y_val)) if v is None else v) for k, v in rows.items()}
             scores = diverged_scores(rows)
@@ -403,6 +608,11 @@ def screen_model(arm, unit):
     if family == "nnknn_wide":
         from model.t1 import nnknn_wide as nw
         return nw.from_state(state)
+    if family in W2_FAMILIES:
+        from model.t1 import nnknn_wide2 as w2
+        return w2.from_state(state)
+    if family == "modernnca_q":
+        return records.unpack(state)
     if family in ("nnknn_ac_hyg", "nnknn_acd"):
         from model.t1 import allcase_hyg as hyg
         return hyg.from_state(state)
@@ -412,8 +622,10 @@ def screen_model(arm, unit):
 
 def retriever(arm, unit):
     """``allcase_pair_adapter.build_context``'s model interface of a screen unit's model (CPU)."""
+    if ARMS[arm]["family"] == "modernnca_q":
+        raise ValueError("no pair-RF arm reads mnca_s1 (S0-2 covers pair RF on ModernNCA-q)")
     model = screen_model(arm, unit)
-    if ARMS[arm]["family"] == "nnknn_wide":
+    if ARMS[arm]["family"] in GPU_FAMILIES:
         return model
     from model.t1 import insert_clean as ic
     return ic.Retriever(model)
@@ -577,17 +789,34 @@ def cmd_run(a) -> int:
                     failed.append(f"{stem} s{s}: {type(exc).__name__}: {exc}")
     else:
         entries = declared(arm)
-        rng = parse_range(a.configs, len(entries))
-        records.check_unit_paths(a.study, [(t, ARMS[arm]["family"], ARMS[arm]["stage"], entries[i][0], f"s{s}")
-                                           for t in tasks for i in rng for s in seeds], a.root)
-        device = a.device if ARMS[arm]["family"] == "nnknn_wide" else "cpu"
-        if ARMS[arm]["family"] == "nnknn_wide":
+        family = ARMS[arm]["family"]
+        if family == "modernnca_q" or arm == "wide2_par":
+            bad = [t for t in tasks if t in MNCA_SKIP]
+            if bad:
+                raise SystemExit(f"{arm}: not applicable to {bad} (no numeric column: modernnca_q equals modernnca)")
+        if arm == "wide2_par":
+            if a.configs:
+                raise SystemExit("wide2_par runs one option per task (the recorded ModernNCA-q winner): no --configs")
+            src = getattr(a, "source_runs", None) or a.root
+            picks = {}
+            for stem in tasks:
+                w = winner_index(stem, src)
+                if w is None:
+                    raise SystemExit(f"{stem}: the recorded modernnca_q winner of {m.MNCA_STUDY} is not readable "
+                                     "(pass --source-runs)")
+                picks[stem] = [w]
+        else:
+            picks = {stem: list(parse_range(a.configs, len(entries))) for stem in tasks}
+        records.check_unit_paths(a.study, [(t, family, ARMS[arm]["stage"], entries[i][0], f"s{s}")
+                                           for t in tasks for i in picks[t] for s in seeds], a.root)
+        device = a.device if family in GPU_FAMILIES else "cpu"
+        if family in GPU_FAMILIES:
             from model.t1 import nnknn_wide as nw
             device = str(nw.resolve_device(device))   # cuda without a visible GPU stops here, before any unit
         for stem in tasks:
             for s in seeds:
                 data = m.load_data(stem, s)
-                for i in rng:
+                for i in picks[stem]:
                     cid, params = entries[i]
                     try:
                         run_screen_unit(a.study, arm, stem, cid, params, s, device, a.root, data)
@@ -606,7 +835,7 @@ def timing_entries(arm: str, n: int = TIMING_CONFIGS) -> list:
     """The configurations timed: for nnknn_wide one per width (128 / 256 / 512, the first of each in declared order;
     the factorial: its first configuration of each width 32 / 256 and the widest PLR one), else the first ``n``."""
     entries = list(declared(arm))
-    if ARMS[arm]["family"] != "nnknn_wide":
+    if ARMS[arm]["family"] not in GPU_FAMILIES:
         return entries[:n]
     out = []
     for width in sorted({p["dim"] for _, p in entries}):
@@ -630,7 +859,7 @@ def run_timing(study, arm, device="cpu", epochs=TIMING_EPOCHS, root=None, data=N
     from tools import t1_grid_search as gs
     m = tsg()
     family = ARMS[arm]["family"]
-    if family != "nnknn_wide":
+    if family not in GPU_FAMILIES:
         device = "cpu"
     else:
         from model.t1 import nnknn_wide as nw
@@ -654,7 +883,7 @@ def run_timing(study, arm, device="cpu", epochs=TIMING_EPOCHS, root=None, data=N
             if device.startswith("cuda"):
                 torch.cuda.reset_peak_memory_stats()
             model, info = fit_family(family, params, d, TIMING_SEED, int(epochs), int(epochs), device, log_step=log)
-            live = family in ("nnknn_wide", "nnknn_ac_hyg")   # these log each epoch as it ends
+            live = family in ("nnknn_wide", "nnknn_ac_hyg") + W2_FAMILIES   # these log each epoch as it ends
             per = np.diff(stamps) if live else None
             total = stamps[-1] - stamps[0]
             ep_run = int(info.get("epochs_run") or epochs)
@@ -665,9 +894,12 @@ def run_timing(study, arm, device="cpu", epochs=TIMING_EPOCHS, root=None, data=N
                        peak_gpu_gb=(torch.cuda.max_memory_allocated() / 1e9) if device.startswith("cuda") else None,
                        peak_rss_gb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6,
                        params=records.jsonable(params))
-            if hasattr(model, "cpu"):
-                model = model.cpu()
-            run.save_state("model", records.storable(dict(model_state=model.state_dict(), info=info)))
+            if family == "modernnca_q":
+                run.save_state("model", records.pack(model))
+            else:
+                if hasattr(model, "cpu"):
+                    model = model.cpu()
+                run.save_state("model", records.storable(dict(model_state=model.state_dict(), info=info)))
             run.log_record("row", records.jsonable(row))
             run.log_final(records.numeric({k: v for k, v in row.items() if k != "params"}))
         u = m.ensure(timing_key(study, arm, cid, device.split(":")[0], epochs), config, compute, root)
@@ -693,11 +925,22 @@ def config_seconds(arm, stem) -> float:
     """Estimated seconds of one (configuration, seed) unit; an estimate, not measured. CPU arms: the task's recorded
     r760 nnknn_ac fit seconds (allcase_fix_20261206_r760, its winner) x 1.3 (the per-epoch validation error pass,
     other representations); hygiene configurations x 1.5 (lr_case up to 0.1, S up to 8, no early stop at the cap).
-    nnknn_wide on the GPU: 120 epochs x (steps x 0.01 s + 0.02 s) + 30 s, a guess to be replaced by the timing run."""
+    nnknn_wide on the GPU: 120 epochs x (steps x 0.01 s + 0.02 s) + 30 s, a guess to be replaced by the timing run.
+    Round 2 (guesses, to be replaced by the timing run): nnknn_wide2 150 epochs x (0.05 s + steps x 0.02 s) + 20 s
+    with ModernNCA's max(2, ceil(N / 1024)) steps per epoch; nnknn_be the same x 3 (12 members on average);
+    modernnca_q (mnca_s1, CPU, one thread): S0-2's per-epoch cost (``t1_native_baselines``' recorded accel hours of
+    the task / 3 per epoch) x 110 epochs x 1.2."""
     n, _, fit, _, _ = tsg()._sizes(stem)
     family = ARMS[arm]["family"]
     if family == "nnknn_wide":
         return 30.0 + 120 * (math.ceil(n / 256) * 0.01 + 0.02)
+    if family in W2_FAMILIES:
+        steps = max(2, math.ceil(n / 1024))
+        return 20.0 + 150 * (0.05 + 0.02 * steps) * (3.0 if family == "nnknn_be" else 1.0)
+    if family == "modernnca_q":
+        from tools import t1_native_baselines as nbt
+        per_epoch = nbt.MODERNNCA_ACCEL_HOURS.get(stem, 0.8) * 3600 * nbt.ACCEL_TO_R760 / nbt.EPOCHS_PER_JOB
+        return 1.2 * 110 * per_epoch + 10.0
     return fit * 1.3 * (1.5 if family == "nnknn_ac_hyg" else 1.0)
 
 
@@ -705,7 +948,7 @@ def rf_seconds(arm, stem) -> float:
     """One finalist on one seed: context + two forests + options (Stage 0 sizing; wide features assumed 256-d)."""
     m = tsg()
     n, D, _, ev, _ = m._sizes(stem)
-    if ARMS[arm]["of"] == "wide":
+    if ARMS[arm]["of"] in ("wide", "wide2", "be"):
         Dc = 256
     else:
         Dc = D  # the ac finalists may use raw inputs or the 16-d MLP: raw is the larger
@@ -717,7 +960,7 @@ def job_lines(arm, study=sg.STUDY, tasks=None, timing=False) -> list[dict]:
     py, cwd, logs = m.R760["python"], m.R760["cwd"], m.R760["logs"]
     tasks = list(tasks) if tasks else list(arm_tasks(arm))
     if timing:
-        devices = ("cpu", "cuda") if ARMS[arm]["family"] == "nnknn_wide" else ("cpu",)
+        devices = ("cpu", "cuda") if ARMS[arm]["family"] in GPU_FAMILIES else ("cpu",)
         out = []
         rss = m._sizes(TIMING_TASK)[4]
         for dev in devices:
@@ -741,7 +984,7 @@ def job_lines(arm, study=sg.STUDY, tasks=None, timing=False) -> list[dict]:
                                     est_seconds=int(rf_seconds(arm, stem)), mem_gb=int(math.ceil(max(2.0, 2 * rss)))))
         out.sort(key=lambda j: (-j["est_seconds"], j["name"]))
         return out
-    n_cfg = len(declared(arm))
+    n_cfg = 1 if arm == "wide2_par" else len(declared(arm))   # wide2_par: the recorded winner only
     if arm in GPU_ARMS:
         est = sum(config_seconds(arm, t) for t in tasks) * len(seeds) * n_cfg
         mem = max(m._sizes(t)[4] for t in tasks) * 2 + 4
@@ -804,6 +1047,37 @@ def chosen(by_seed: dict, options) -> dict | None:
     return out
 
 
+SPREAD_ARMS = ("wide", "wide2", "be", "mnca_s1")   # diagnosis 5a: the spread of the 32 configurations
+
+
+def screen_spread(arm, stem, sc, options) -> tuple[list[dict], dict]:
+    """Diagnosis 5a of the round-1 analysis, per seed with all ``options`` recorded: diverged count, min / median / max
+    of the half-B error over the options, the cross-seed pick (chosen on the other seed's half B) and its rank on this
+    seed's half B, and the "oracle" (the best option on this seed's own half B, a leaky number like mnca_q's). Returns
+    (rows, {seed: oracle scores})."""
+    rows, oracle = [], {}
+    for s in sg.DEV_SEEDS:
+        if s not in sc or not all(o in sc[s] for o in options):
+            continue
+        errs = np.array([sc[s][o][SCORE_ROWS]["err"] for o in options], dtype=np.float64)
+        fin = errs[np.isfinite(errs)]
+        own = sorted(range(len(options)), key=lambda i: sg.selection_key(sc[s][options[i]][SCORE_ROWS], i))
+        oracle[s] = sc[s][options[own[0]]][SCORE_ROWS]
+        o = other_seed(s)
+        pick = None
+        if o in sc and all(x in sc[o] for x in options):
+            pick = min(range(len(options)), key=lambda i: sg.selection_key(sc[o][options[i]][SELECT_ROWS], i))
+        rows.append(dict(arm=arm, task=stem, seed=s, n_configs=len(options), diverged=int(len(errs) - len(fin)),
+                         err_min=float(fin.min()) if len(fin) else None,
+                         err_median=float(np.median(fin)) if len(fin) else None,
+                         err_max=float(fin.max()) if len(fin) else None,
+                         pick=options[pick] if pick is not None else None,
+                         pick_rank=own.index(pick) + 1 if pick is not None else None,
+                         pick_err=float(errs[pick]) if pick is not None else None, oracle=options[own[0]],
+                         oracle_err=float(errs[own[0]])))
+    return rows, oracle
+
+
 def fact_options(cells_of: dict, factor: str, level) -> list[str]:
     return [cid for cid, cell in cells_of.items() if cell is not None and cell[factor] == level]
 
@@ -819,9 +1093,12 @@ def comparison(cells, a, b, tasks, scope) -> dict | None:
                 per_task=c["per_task"])
 
 
-def verdict(c: dict | None, threshold: float, low="keep", high="drop") -> str:
+def verdict(c: dict | None, threshold, low="keep", high="drop") -> str:
+    """``threshold`` a number (GMR <= threshold: ``low``) or a band (lo, hi) (lo <= GMR <= hi: ``low``)."""
     if c is None or c["gmr"] is None or not math.isfinite(c["gmr"]):
         return "incomplete"
+    if isinstance(threshold, (tuple, list)):
+        return low if threshold[0] <= c["gmr"] <= threshold[1] else high
     return low if c["gmr"] <= threshold else high
 
 
@@ -837,8 +1114,10 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
     tasks = list(tasks) if explicit else list(dict.fromkeys(sg.FOCUS_GUARD + ACD_EXTRA))
 
     def scope(arm) -> tuple:
-        return tuple(tasks) if explicit else arm_tasks(arm)
-    cells, choice_rows, missing = {}, [], []
+        if not explicit:
+            return arm_tasks(arm)
+        return tuple(t for t in tasks if not (arm in ("mnca_s1", "wide2_par") and t in MNCA_SKIP))
+    cells, choice_rows, missing, spread = {}, [], [], []
 
     def add(name, stem, by_seed, options):
         ch = chosen(by_seed, options)
@@ -854,7 +1133,7 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
     fact_cells_of = entry_cells("wide_fact")
     for stem in tasks:
         for arm in SCREEN_ARMS:
-            if stem not in scope(arm):
+            if stem not in scope(arm) or arm == "wide2_par":   # wide2_par: one option per task, below
                 continue
             sc, miss = screen_scores(study, arm, stem, root=root)
             missing += miss
@@ -868,6 +1147,30 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
                         add(f"fact_{factor}_{level}", stem, sc, fact_options(fact_cells_of, factor, level))
             else:
                 add(arm, stem, sc, order[:N_EQUAL])
+            if arm in SPREAD_ARMS:
+                rows_5a, oracle = screen_spread(arm, stem, sc, order[:N_EQUAL])
+                spread += rows_5a
+                if len(oracle) == len(sg.DEV_SEEDS):
+                    cells[(f"{arm}_oracle", stem)] = {x: m.cell(v) for x, v in oracle.items()}
+            if arm == "mnca_s1" and (w := par_index(study, stem, root)) is not None:
+                add("mnca_s1_w", stem, sc, [order[w]])   # the recorded winner's grid point alone (no selection)
+        if stem in scope("wide2_par"):
+            w = par_index(study, stem, root)
+            if w is None:
+                missing.append(dict(arm="wide2_par", task=stem, unit="no readable modernnca_q winner and no unit",
+                                    seed=None))
+            else:
+                cid = declared("wide2_par")[w][0]
+                sc, miss = screen_scores(study, "wide2_par", stem, root=root, cids={cid})
+                missing += miss
+                add("wide2_par", stem, sc, [cid])
+        pfn = {}
+        for s in sg.DEV_SEEDS:   # S0-7 TabPFN v2 on this seed's half B: a reference line, no selection, no rule
+            u = m.try_unit(m.ukey(study, "s0_7", stem, "pfn8", s), root)
+            if u is not None:
+                pfn[s] = records.record(u, "row")["val"][SCORE_ROWS]
+        if len(pfn) == len(sg.DEV_SEEDS):
+            cells[("tabpfn8_B", stem)] = {s: m.cell(v) for s, v in pfn.items()}
         for arm in RF_ARMS:
             if stem not in scope(arm):
                 continue
@@ -890,14 +1193,19 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
         c = comparison(cells, a, b, on or rule_tasks, scope)
         row = dict(A=a, B=b, scope=scope, tasks=c["tasks"] if c else 0, wtl=c["wtl"] if c else "-",
                    gmr=c["gmr"] if c else None, rule=rule or "reference",
-                   threshold=threshold, verdict=verdict(c, threshold, *labels) if threshold else "-")
+                   threshold="-".join(map(str, threshold)) if isinstance(threshold, tuple) else threshold,
+                   verdict=verdict(c, threshold, *labels) if threshold else "-")
         comps.append(row)
         return c
 
     comp("wide_rf", "ac_rf", "S1-1 keep rule (a)", "GMR <= 0.95: keep", THRESHOLDS["wide_vs_ac_rf"])
-    comp("wide_rf", "mnca_q", "S1-1 keep rule (b)", "GMR <= 1.00, else another ModernNCA", THRESHOLDS["wide_vs_mnca"])
+    comp("wide_rf", "mnca_q", "S1-1 keep rule (b), mnca_q = leaky reference", "GMR <= 1.00, else another ModernNCA",
+         THRESHOLDS["wide_vs_mnca"])
+    comp("wide_rf", "mnca_s1", "S1-1 keep rule (b), twin vs the fair reference mnca_s1",
+         "GMR <= 1.00, else another ModernNCA", THRESHOLDS["wide_vs_mnca"])
     comp("wide", "ac", "S1-1 retrieval only")
-    comp("wide", "mnca_q", "S1-1 retrieval only vs ModernNCA-q")
+    comp("wide", "mnca_q", "S1-1 retrieval only vs ModernNCA-q (leaky reference)")
+    comp("wide", "mnca_s1", "S1-1 retrieval only vs ModernNCA-q under the Stage 1 protocol (twin)")
     comp("ac_rf", "ac", "pair RF on ac (parent)")
     comp("wide_rf", "wide", "pair RF on wide")
     for factor, (off, on) in FACT_FACTORS.items():
@@ -907,6 +1215,34 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
     comp("ac_hyg100", "ac_hyg", "S1-4 budget (100 vs 32)", "GMR <= 0.97: budget matters, final comparison uses 100",
          THRESHOLDS["hyg_budget"], ("budget matters", "not shown"))
     comp("acd", "ac", "S1-7 keep rule", "GMR <= 0.98: keep", THRESHOLDS["acd_vs_ac"], on=acd_tasks)
+    # ---- round 2 (DECLARATION section 10)
+    lo, hi = THRESHOLDS_R2["parity"]
+    band = f"{lo:.2f} <= GMR <= {hi:.2f}: at parity, else a difference remains"
+    # the only parity rule: the same grid point under the same protocol. wide2_par vs mnca_s1 also carries the
+    # selection difference (recorded winner, chosen on half B too, vs the cross-seed choice), so it is a reference row.
+    comp("wide2_par", "mnca_s1_w", "R2 parity, same grid point (mnca_s1's unit of the recorded winner)", band,
+         (lo, hi), ("parity", "difference"))
+    comp("wide2_par", "mnca_s1", "R2 wide2_par (recorded winner, no choice) vs mnca_s1 (cross-seed choice): "
+         "reference, includes the selection leak")
+    comp("mnca_q", "mnca_s1_w", "R2 leak: early stopping on A + B vs A (same configuration)")
+    comp("mnca_s1_w", "mnca_s1", "R2 leak: the winner picked on the scoring rows vs the cross-seed choice")
+    comp("mnca_q", "mnca_s1", "R2 leak: both together")
+    comp("wide2", "wide", "R2 retrieval only: corrected vs round-1 core")
+    comp("wide2", "mnca_s1", "R2 retrieval only vs the fair reference")
+    comp("wide2", "mnca_q", "R2 retrieval only vs ModernNCA-q (leaky reference)")
+    comp("be", "wide2", "R2 ensemble keep rule (paired configurations)", "GMR <= 0.98: keep",
+         THRESHOLDS_R2["be_vs_wide2"])
+    comp("be", "mnca_s1", "R2 ensemble vs the fair reference")
+    for arm, parent in (("wide2_rf", "wide2"), ("be_rf", "be")):
+        comp(arm, "ac_rf", f"R2 keep rule (a) for {arm}", "GMR <= 0.95: keep", THRESHOLDS_R2["rf_vs_ac_rf"])
+        comp(arm, "mnca_s1", f"R2 keep rule (b) for {arm} vs the fair reference",
+             "GMR <= 1.00, else another ModernNCA", THRESHOLDS_R2["rf_vs_mnca"])
+        comp(arm, "mnca_q", f"R2 {arm} vs ModernNCA-q (leaky reference)")
+        comp(arm, parent, f"R2 pair RF on {parent}")
+    for arm in ("wide2_rf", "be_rf", "be", "wide2"):
+        comp(arm, "tabpfn8_B", f"R2 {arm} vs the S0-7 TabPFN v2 line on the same rows (reference)")
+    for arm in SPREAD_ARMS:   # diagnosis 5a: best of 32 picked on the scoring rows (leaky like mnca_q)
+        comp(f"{arm}_oracle", "mnca_q", f"5a: {arm} oracle (best of 32 on its own half B) vs mnca_q (both leaky)")
 
     fmt = m._f
     m.write_csv(out_dir / "choices.csv", choice_rows)
@@ -920,6 +1256,7 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
     timing = timing_rows(study, root)
     m.write_csv(out_dir / "timing.csv", timing)
     m.write_csv(out_dir / "missing.csv", missing)
+    m.write_csv(out_dir / "screen_spread.csv", spread)
     md = [f"# {study}: Stage 1 screen (development seeds, scoring rows)", "",
           f"Status: {sg.STATUS}. Every number is a development-seed validation number. Each unit early-stopped on "
           f"validation half {EARLY_STOP_ROWS} of its own seed; options are chosen on the other seed's half "
@@ -932,6 +1269,13 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
           "wider ranges); the learning-rate schedule, Adam beta2 = 0.95 and the L2 penalty on per-case parameters "
           "are not in the arm (DECLARATION 9.2), so a 'drop' verdict for S1-4 does not refute H5 as the plan words "
           "it. S1-1 draws 32 wide configurations, not the plan's 48, to match the 32-configuration ac grid.", "",
+          "mnca_q (the S0-2 refit of the native_baselines_20261208 winner) is a leaky reference: its configuration "
+          "was chosen on all validation rows of both development seeds and it early-stopped on A + B. mnca_s1 is "
+          "ModernNCA-q under the Stage 1 protocol (its own 32-point grid, early stopping on A, cross-seed choice on "
+          "B) and is the fair reference of round 2 (DECLARATION section 10); mnca_s1_w is mnca_s1's unit of the "
+          "recorded winner's grid point (no choice). wide2_par is nnknn_wide2 in its ModernNCA-equivalent "
+          "configuration with that grid point. tabpfn8_B is the S0-7 TabPFN v2 line on the same half-B rows "
+          "(no selection; a reference, no rule).", "",
           "| A | vs B | scope | tasks | W/T/L | GMR (A/B) | rule | verdict |", "|---|---|---|---:|---|---:|---|---|"]
     md += [f"| {c['A']} | {c['B']} | {c['scope']} | {c['tasks']} | {c['wtl']} | {fmt(c['gmr'])} | {c['rule']} | "
            f"{c['verdict']} |" for c in comps]
@@ -955,7 +1299,7 @@ def timing_rows(study, root=None, epochs=TIMING_EPOCHS) -> list[dict]:
     m = tsg()
     rows = []
     for arm in SCREEN_ARMS:
-        devices = ("cpu", "cuda") if ARMS[arm]["family"] == "nnknn_wide" else ("cpu",)
+        devices = ("cpu", "cuda") if ARMS[arm]["family"] in GPU_FAMILIES else ("cpu",)
         for cid, _ in timing_entries(arm):
             for dev in devices:
                 u = m.try_unit(timing_key(study, arm, cid, dev, epochs), root)

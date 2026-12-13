@@ -1,0 +1,594 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "arm": "mnca_s1",
+ "family": "modernnca_q",
+ "stage": "s1",
+ "plan_item": "round 2 fair reference",
+ "role": "ModernNCA-q (model/t1/native_baselines.py), its 32-point grid under the Stage 1 protocol",
+ "epochs": 300,
+ "patience": 40,
+ "dev_seeds": [
+  20,
+  21
+ ],
+ "generator_seed": null,
+ "space": {
+  "grid": {
+   "dim": [
+    128,
+    512
+   ],
+   "n_blocks": [
+    0,
+    1
+   ],
+   "dropout": [
+    0.1,
+    0.3
+   ],
+   "lr": [
+    0.01,
+    0.001
+   ],
+   "sample_rate": [
+    0.3,
+    0.5
+   ],
+   "d_block": [
+    512
+   ],
+   "weight_decay": [
+    0.0002
+   ],
+   "temperature": [
+    1.0
+   ],
+   "n_frequencies": [
+    77
+   ],
+   "frequency_scale": [
+    0.04431360576139521
+   ],
+   "d_embedding": [
+    34
+   ]
+  },
+  "grid_source": "configs/t1/native_baselines_20261208/legacy_classification.yaml"
+ },
+ "n_configs": 32,
+ "equal_count": 32,
+ "configs": [
+  {
+   "cid": "628189de253bd138",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "7e3abf82c0a32be0",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "25a5ea920fb64c6e",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "0406a1762e77207e",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "fc0f567cccdf7322",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "3f9c0afa9cd0399c",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "1ad98b71e59afdc1",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "b8fc7eaacf302edf",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "c01c239269072527",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "39ac981086f69588",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "2323d1590bf9f6dd",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "c17ce2b6e7c04946",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "37ef2ecdd712ac99",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "a043b37299cc0bb0",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "f18fbc7122fd1a4b",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "80b7214b98f26cc6",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "725921267a74b01c",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "d6319b772b94c7da",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "df1356e0712a87a9",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "4f8ce74ccfe3a0cb",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "f19852bf223deb84",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "dc39d71a8eb2ed6b",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "12b122e01f5187fa",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "08ca54560e5f0d5e",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "cc3f14cb9aa5240b",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "2cb7afe06d2d4490",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "706d7de6a3804f43",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "4f12d04e1b964beb",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "e73148051c0510f0",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "d501ca7ea811c4d5",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "9a3f96000133a576",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "91af6b940730aa11",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  }
+ ],
+ "round": 2,
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#10",
+ "tasks": [
+  "regression__airfoil",
+  "regression__yacht",
+  "regression__tabarena_363625",
+  "regression__car",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "classification__tabarena_363711",
+  "classification__tabarena_363704",
+  "classification__tabarena_363681",
+  "classification__tabarena_363623",
+  "classification__tabarena_363626",
+  "classification__digits",
+  "classification__tabarena_363614",
+  "regression__wine",
+  "regression__abalone"
+ ]
+}

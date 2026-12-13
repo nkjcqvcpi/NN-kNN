@@ -21,6 +21,7 @@ Implemented, in the plan's priority order: S0-7, S0-11, S0-12, S0-3, S0-4, S0-9,
 Not implemented: **S0-8** (case-base size curve; needs the owner's decision to lift the 3000-row cap) and **S0-1**
 (ensemble of recorded arms; low priority). S0-5 was merged into S1-4 by the plan.
 Stage 1 arms S1-1, S1-4 (with the former S0-5 budget curve) and S1-7 are declared in section 9.
+Stage 1 round 2 (corrected wide core, parity check, fair ModernNCA reference, ensemble) is declared in section 10.
 
 ## 2. Seeds, rows, selection
 
@@ -362,3 +363,165 @@ with "screen units missing"); `summarize --stage 1` last. Job files are separate
 queue). GPU job names carry a short hash of their task list, so two task lists of the same size do not collide in the
 append-only r760 queue. CPU lines use `--threads 1`; the r760 budget of 32 is their only throttle, so the CPU timing
 line of `wide` should not run alongside many other lines.
+
+## 10. Stage 1 round 2: corrected wide core, parity check, fair ModernNCA reference, shared-weight ensemble (declared 2026-12-13, before any round-2 unit was run)
+
+Status: exploratory development, our choice, not a PI decision. Declared after the round-1 `wide` screen had been read
+(retrieval only, `wide` vs ModernNCA-q 0/0/15, GMR 1.1975) and before any unit of the arms below was run. Code:
+`model/t1/nnknn_wide2.py` (families `nnknn_wide2` and `nnknn_be`), `tools/t1_sota_stage1.py` (arms, summary),
+`tools/t1_sota_gap.py` (entry point), tests `tests/test_t1_sota_stage1_r2_20261213.py`; configuration lists
+`stage1/{wide2,wide2_par,mnca_s1,be}.json` and `stage1/plan_r2.json`. Unchanged: `model/t1/nnknn_wide.py`, the round-1
+arms, their files and `stage1/plan.json` (byte-identical, tested), every recorded unit, `model/nnknn_model.py`,
+`model/common/core.py`, Table 1 code.
+
+### 10.1 What the round-1 diagnosis found (read in the code; no hard bug in `nnknn_wide`)
+
+`nnknn_wide` does not contain ModernNCA-q as a special case, and the round-1 comparison was not equal:
+
+1. Protocol (favours ModernNCA-q). `mnca_q` is the S0-2 refit of the native_baselines_20261208 winner, whose
+   configuration was chosen on all validation rows of both development seeds and which early-stopped on rows A + B;
+   `wide` early-stopped on half A and was chosen on the other seed's half B. The gap was largest on the tasks with the
+   fewest scoring rows (yacht, tabarena_363625, 363626, 363614).
+2. Inputs: ModernNCA-q quantile-transforms the numeric columns (to a normal, fitted on the training rows with noise);
+   `wide` used the standardised inputs, on which PLR frequencies with \( \sigma > 1 \) (about a third of the draws) give
+   near-random codes.
+3. Encoder: ModernNCA's block is BN, Linear(dim, d_block), ReLU, Dropout, Linear(d_block, dim); `wide`'s is BN,
+   Linear(dim, dim), ReLU, Dropout. ModernNCA has a final BN only when `n_blocks` > 0; `wide` always.
+4. Training step: ModernNCA uses \( \max(2, \lceil N/1024 \rceil) \) batches per epoch and the batch itself plus
+   \( \lfloor r (N - B) \rfloor \) other rows as candidates (at least about 65% of the cases); `wide` used a uniform
+   share \( r \in [0.05, 0.6] \) of the cases in 75% of its draws, batches of 128-512 rows, one joint BN pass over
+   queries and candidates (ModernNCA: two passes).
+5. Search space misplaced: 27 of the 32 chosen `wide` configurations had \( \tau \ge 1 \) (three near the upper edge 4),
+   while the draw put about 62% of its mass below 1; about 10 of 32 draws had `lr` < 3e-4 with 1-4 steps per epoch;
+   `d_embedding` was capped at 32 (ModernNCA: 34).
+6. Per-case biases under AdamW moved every case each step through Adam momentum, also cases that were not sampled.
+7. `stop_metric` "error" duplicates "loss" for regression and is coarse on small half-A sets for classification.
+8. Classification loss: ModernNCA `nll(log(mixture + 1e-7))` (every query counts) vs the exact \( -\log \sum \) over
+   eligible same-class cases (a query without one is skipped).
+
+### 10.2 What changed: family `nnknn_wide2` (every difference a switch, ModernNCA-q's choice by default)
+
+| switch | values (first = ModernNCA-q's choice) | resolves |
+|---|---|---|
+| `input` | `quantile` (modernnca_q's `QuantileNumeric`, same fit and seed, tables stored in the state) / `standard` | 2 |
+| `block`, `d_block` | `mnca` (vendored `MLP_Block`) / `plain` (`nnknn_wide`'s block) | 3 |
+| `final_norm` | `mnca` (BN only with blocks) / `always` | 3 |
+| `sampling` | `mnca` (ModernNCA's batches and candidates; `batch_size` null) / `uniform` (`nnknn_wide`'s, `batch_size`) | 4 |
+| `encode` | `separate` (two train-mode BN passes) / `joint` | 4 |
+| `cls_loss` | `mnca` / `exact` | 8 |
+| `case_bias`, `lr_bias` | off / on with a lazy Adam step that updates only the step's candidate cases, no decay | 6 |
+| `learn_tau` | off / on | - |
+| `stop_metric` | `loss` / `error` | 7 |
+
+The prediction is unchanged in kind: \( \hat y(q) = \sum_i w_i y_i \) with \( w = \mathrm{softmax}((b - d)/\tau) \) over
+the stored training cases (own case excluded in training and for training queries), \( d \) the Euclidean distance of
+the encoder outputs. One AdamW group over the encoder (ModernNCA's). With `parity_params` (the switches above at their
+first value, no bias, \( \tau \) = ModernNCA's T) and copied weights the model gives ModernNCA-q's prediction and its
+training-step loss, encoder gradient and BatchNorm running statistics on a small fixture (tested, tolerance 1e-4). The
+whole training trajectory is not compared: the two codes draw batches and candidates from different random streams,
+which is expected and not a difference of the method. The retrieval interface (`retrieve`, `cases`, `labels`,
+`case_ids`, `biases`, `tau`) is the one `allcase_pair_adapter.build_context` and the deletion tools read (tested).
+
+Corrected space (`wide2`, 32 random configurations, generator seed 2026121321): `input` quantile, PLR on with
+`n_frequencies` integer uniform [48, 96], `frequency_scale` log-uniform [0.01, 0.2], `d_embedding` integer uniform
+[16, 64]; `dim` {128, 256, 512}, `n_blocks` {0, 1, 2}, `block` mnca with `d_block` {256, 512, 1024}, `final_norm` mnca;
+`dropout` uniform [0, 0.4]; `lr` log-uniform [3e-4, 1e-2], `weight_decay` log-uniform [1e-5, 1e-3]; \( \tau \) = 1 with
+probability 1/2, else log-uniform [0.5, 8] (round-1 winners sat at 1-4); `learn_tau` off; `case_bias` on with
+probability 1/4 (`lr_bias` log-uniform [1e-4, 1e-2]); `sampling` mnca with `sample_rate` uniform [0.2, 0.8]; `encode`
+separate; `cls_loss` mnca; `stop_metric` loss.
+
+### 10.3 Arms
+
+| arm | family / stage | configurations | device |
+|---|---|---|---|
+| `wide2` | `nnknn_wide2` / `s1` | the 32 of 10.2 | cuda, one sequential line |
+| `wide2_par` | `nnknn_wide2` / `s1p` | `parity_params` of each of the 32 ModernNCA-q grid points (declared); per task only the point of the recorded native_baselines_20261208 `modernnca_q` winner is run (its trial parameters only, `t1_sota_gap.mnca_winner`; one option) | cuda, one sequential line |
+| `mnca_s1` | `modernnca_q` / `s1` | the 32 points of `grids.modernnca_q` (configs/t1/native_baselines_20261208, the same in its 4 yamls) in declared order | cpu, chunked lines |
+| `be` | `nnknn_be` / `s1` | `wide2` configuration j with `members` 8 (j even) or 16 (j odd): paired with `wide2` | cuda, one sequential line |
+| `wide2_rf`, `be_rf` | pair RF on the finalists (as `wide_rf`) | 3 finalists per seed x 4 adapter options | cpu |
+
+`mnca_s1` and `wide2_par` skip classification tabarena_363702 (no numeric column: modernnca_q equals modernnca); the
+other arms run focus 12 + guard 4. Every arm uses the Stage 1 protocol of 9.1: development seeds 20 and 21, 300 / 40,
+early stopping and best-state restore on half A, cross-seed choice on half B, scored on half B.
+
+`nnknn_be` (TabM-mini style shared-weight ensemble): the encoder input after the PLR embeddings is multiplied by a
+per-member trainable adapter (initialised with random signs, one per source column); every other layer is shared and
+BatchNorm sees the members' rows as one batch. Member j forms its own attention \( w_j \) over the stored cases and its
+own prediction \( w_j^\top Y \); training minimises the mean of the member losses on the same batch and candidates; the
+prediction is the mean of the member predictions, \( \bar w^\top Y \) with \( \bar w = \frac{1}{k} \sum_j w_j \): still a
+convex combination of stored-case labels, with the mean attention as the retrieval output (`weights`; `scores` =
+\( \tau \log \bar w \), so that \( \mathrm{softmax}(\text{scores} / \tau) = \bar w \)). The pair forest reads the member-mean
+embeddings; the deletion tools renormalise \( \bar w \) over the remaining cases (for k > 1 an approximation of
+renormalising each member, declared). The sign rows of the members are distinct whenever the
+\( 2^{c} \) sign patterns of the \( c \) source columns allow it (\( 2^{c} \ge k \); drawn without replacement), so no
+two members start identical on the few-column tasks (airfoil 5, yacht 6, car 7 columns); with \( 2^{c} < k \) repeats
+are unavoidable. The adapters sit in the encoder's AdamW group and get its weight decay (our choice: one optimiser group
+as in ModernNCA; the decay pulls the adapters slowly towards zero and is small at the declared `weight_decay` of at
+most 1e-3).
+
+### 10.4 Decision rules (development-seed scoring rows; thresholds our choice)
+
+| rule | comparison | conclusion |
+|---|---|---|
+| parity | `wide2_par` vs `mnca_s1_w` (mnca_s1's unit of the winner's grid point, no choice: the same configuration under the same protocol) | \( 0.97 \le \) GMR \( \le 1.03 \): the implementation is at parity; otherwise a difference remains |
+| ensemble | `be` vs `wide2` (paired configurations) | GMR \( \le 0.98 \): keep |
+| (a) twins | `wide2_rf` / `be_rf` vs `ac_rf` | GMR \( \le 0.95 \): keep |
+| (b) twins | `wide_rf`, `wide2_rf`, `be_rf` vs `mnca_s1` | GMR \( \le 1.00 \), else another ModernNCA |
+
+Every round-1 "vs `mnca_q`" row keeps its place, labelled "leaky reference", and gets a twin row against `mnca_s1`.
+`wide2_par` vs `mnca_s1` is not a parity test: `wide2_par` runs the recorded native_baselines_20261208 winner, which was
+chosen on all validation rows of both development seeds (half B included), while `mnca_s1` makes the cross-seed choice
+among 32 points. Its GMR therefore contains the selection leak (`mnca_s1_w` vs `mnca_s1`) even when the two
+implementations are at parity, and it is a reference row.
+
+The parity band is read against ModernNCA's own run-to-run noise. The parity row leaves only noise differences: the
+order in which the parameters are built (PLR, Linear, blocks in `nnknn_wide2`; blocks, Linear, PLR in ModernNCA), so
+the same seed gives different initial weights; an explicit generator for batches and subsamples against the global
+RNG; cuda against cpu; the expanded-form distance against `cdist`. Before reading a GMR inside the band as tight, compare
+it with the per-task spread of `mnca_s1` across the two seeds.
+
+Verdicts are printed on whichever tasks are complete on both sides; a partly finished round can print a verdict on
+fewer than the declared tasks. Read the `tasks` column before acting on any verdict.
+
+Reference rows (no rule): `wide2_par` vs `mnca_s1` (recorded winner vs cross-seed choice, includes the selection
+leak), `wide2` vs `wide`, `wide2` / `be` vs `mnca_s1`; the leak split `mnca_q` vs `mnca_s1_w`
+(early stopping on A + B vs A, same configuration), `mnca_s1_w` vs `mnca_s1` (choice on the scoring rows vs the
+cross-seed choice), `mnca_q` vs `mnca_s1` (both); `wide2_rf` / `be_rf` vs their screens; `wide2_rf`, `be_rf`, `be`,
+`wide2` vs `tabpfn8_B` (the S0-7 TabPFN v2 prediction on the same half-B rows, no selection); and the diagnosis-5a
+rows `<arm>_oracle` vs `mnca_q` for `wide`, `wide2`, `be`, `mnca_s1` (the best of 32 on the arm's own half B: as leaky
+as `mnca_q`; if the oracle of `wide` stays above `mnca_q`, the round-1 gap is the model and its inputs, not the
+protocol). `screen_spread.csv` lists per arm, task and seed the diverged count, min / median / max half-B error of
+the 32 configurations, the cross-seed pick and its rank, and the oracle. The optional `mnca_fix` arm of the analysis
+is not added: `mnca_s1_w` gives the same two leak measurements from units that `mnca_s1` runs anyway.
+
+### 10.5 Units, jobs and estimated cost (estimates, not measured)
+
+Units as 9.4: `runs/t1/<study>/<task>/nnknn_wide2/s1/<cid>/s<seed>` (`wide2`), `.../nnknn_wide2/s1p/...`
+(`wide2_par`), `.../modernnca_q/s1/...` (`mnca_s1`; state `model` = the quantile transform and the network together,
+`records.pack`, as S0-2), `.../nnknn_be/s1/...` (`be`); pair RF under `s1rf_wide2` / `s1rf_be`. `wide2_par` needs the
+native_baselines_20261208 evaluation units under the run root (or `--source-runs`), read for the winner's parameters
+only.
+
+| arm | job lines | estimate (a guess until the timing lines have run) |
+|---|---|---|
+| `wide2` | 1 sequential `--device cuda` line | about 10 GPU-h (150 epochs x (0.05 s + 0.02 s per step), 2-4 steps per epoch) |
+| `be` | 1 sequential `--device cuda` line | about 19 GPU-h (the per-epoch cost of `wide2` x 3) |
+| `wide2_par` | 1 sequential `--device cuda` line | about 0.3 GPU-h (one configuration per task and seed) |
+| `mnca_s1` | 30 (task x seed; all 32 configurations fit in one chunk of at most about 4 h) | about 24 CPU-h (S0-2's per-epoch cost x 110 epochs x 1.2 per unit) |
+| `wide2_rf`, `be_rf` | 192 each | at most about 300 CPU-h each (as `wide_rf`; 256-d features assumed) |
+
+Order: `timing --arm wide2|be --device cuda` and `timing --arm mnca_s1` first; then `wide2_par` and `mnca_s1` (the
+parity check); then `wide2` and `be` (GPU, one process at a time); then `wide2_rf` / `be_rf` after their screens;
+`summarize --stage 1` last.
+
+Before queueing on r760:
+
+- `wide2_par`: its job line passes no `--source-runs`, so `$NNKNN_RUNS` on r760 must hold
+  `native_baselines_20261208/<task>/modernnca_q/evaluation/<one candidate>/`. Check one real winner first:
+  `python -c "from tools import t1_sota_stage1 as s1; print(s1.winner_index('regression__airfoil'))"` must print a grid
+  index, not None and not an AssertionError (more than one candidate directory, or recorded parameters that are not a
+  grid point).
+- GPU memory is not estimated in the job lines (`mem_gb` there is host RAM). A hand estimate for the worst task,
+  classification tabarena_363681 (N 3000, D 120), with k = 16, `d_embedding` 64, `d_block` 1024, 2 blocks and
+  `sample_rate` 0.8, is a peak of about 5-8 GB. The `timing --arm be --device cuda` line runs on that task and records
+  `peak_gpu_gb`; read it before the `be` line is queued.

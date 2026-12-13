@@ -96,9 +96,12 @@ STAGE1_HELP = """Stage 1 arms (development seeds 20 and 21 only, 300 / 40, cross
     run --arm ARM --study S [--tasks ..] [--seeds ..] [--configs lo:hi] [--device cuda] [--finalist I]
                                           screen arms ac, acd, ac_hyg (CPU), wide, wide_fact (GPU); pair-RF arms ac_rf,
                                           wide_rf on the screen finalists (after the screen)
+                                          round 2 (DECLARATION section 10): wide2, be (GPU), wide2_par (GPU, the
+                                          recorded ModernNCA-q winner only; --source-runs), mnca_s1 (CPU); pair-RF arms
+                                          wide2_rf, be_rf
     jobs --arm ARM [--timing] --out FILE.jsonl
     summarize --stage 1 --study S         results/t1/<study>/stage1/ (choices, comparisons with the decision rules,
-                                          timing, missing)"""
+                                          timing, missing, screen_spread)"""
 
 
 def ll_options():
@@ -1518,7 +1521,7 @@ def main(argv=None) -> int:
                    "probe's declared set)")
     r.add_argument("--seeds", nargs="+", type=int, default=None)
     r.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto",
-                   help="TabPFN probes (s0_7, s0_6) and the nnknn_wide arms")
+                   help="TabPFN probes (s0_7, s0_6) and the GPU arms (nnknn_wide, nnknn_wide2, nnknn_be)")
     r.add_argument("--threads", type=int, default=1, help="torch threads (CPU)")
     r.add_argument("--root", default=None, help="run root (default $NNKNN_RUNS)")
     r.add_argument("--source-runs", default=None, help=f"run root holding {MNCA_STUDY} (default: --root)")

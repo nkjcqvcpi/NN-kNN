@@ -1,0 +1,196 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#10",
+ "arms": {
+  "wide2": {
+   "family": "nnknn_wide2",
+   "stage": "s1",
+   "kind": "screen",
+   "device": "cuda",
+   "round": 2,
+   "plan": "S1-1 round 2 (corrected core)",
+   "role": "the corrected wide core (ModernNCA-q's choice of every switch by default), 32 random configurations of the corrected space"
+  },
+  "wide2_par": {
+   "family": "nnknn_wide2",
+   "stage": "s1p",
+   "kind": "screen",
+   "device": "cuda",
+   "round": 2,
+   "plan": "round 2 parity check",
+   "role": "nnknn_wide2 in its ModernNCA-equivalent configuration with the task's recorded ModernNCA-q winner (one option per task)"
+  },
+  "mnca_s1": {
+   "family": "modernnca_q",
+   "stage": "s1",
+   "kind": "screen",
+   "device": "cpu",
+   "round": 2,
+   "plan": "round 2 fair reference",
+   "role": "ModernNCA-q (model/t1/native_baselines.py), its 32-point grid under the Stage 1 protocol"
+  },
+  "be": {
+   "family": "nnknn_be",
+   "stage": "s1",
+   "kind": "screen",
+   "device": "cuda",
+   "round": 2,
+   "plan": "round 2 ensemble",
+   "role": "shared-weight ensemble of 8 or 16 case-based members on nnknn_wide2 (TabM-mini adapters), paired with the wide2 configurations"
+  },
+  "wide2_rf": {
+   "kind": "rf",
+   "of": "wide2",
+   "round": 2,
+   "plan": "round 2 (wide2 + pair RF)",
+   "role": "pair RF on the wide2 finalists"
+  },
+  "be_rf": {
+   "kind": "rf",
+   "of": "be",
+   "round": 2,
+   "plan": "round 2 (be + pair RF)",
+   "role": "pair RF on the be finalists"
+  }
+ },
+ "epochs": 300,
+ "patience": 40,
+ "dev_seeds": [
+  20,
+  21
+ ],
+ "arm_tasks": {
+  "wide2": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ],
+  "wide2_par": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ],
+  "mnca_s1": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ],
+  "be": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ],
+  "wide2_rf": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ],
+  "be_rf": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ]
+ },
+ "equal_count": 32,
+ "finalists": 3,
+ "be_members": [
+  8,
+  16
+ ],
+ "thresholds": {
+  "parity": [
+   0.97,
+   1.03
+  ],
+  "be_vs_wide2": 0.98,
+  "rf_vs_ac_rf": 0.95,
+  "rf_vs_mnca": 1.0
+ },
+ "mnca_grid_source": "configs/t1/native_baselines_20261208/legacy_classification.yaml",
+ "parity_rule": "wide2_par vs mnca_s1_w only (same grid point, same protocol); wide2_par vs mnca_s1 is a reference row (it includes the selection leak of the recorded winner)",
+ "mnca_winner": "the single modernnca_q evaluation candidate of native_baselines_20261208 (its trial parameters only; t1_sota_gap.mnca_winner)",
+ "references": {
+  "mnca_q": "leaky reference (grid chosen on the scoring rows, early-stopped on A + B)",
+  "mnca_s1_w": "mnca_s1's unit of the recorded winner's grid point (one option)",
+  "tabpfn8_B": "S0-7 TabPFN v2 (8 estimators) on each seed's half B, no selection"
+ },
+ "early_stop_rows": "validation half A of the unit's own seed",
+ "selection": "cross-seed: chosen on the other development seed's half B, scored on this seed's half B"
+}
