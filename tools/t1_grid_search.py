@@ -40,6 +40,11 @@ weight mixing frozen; ``{model_state, info}``, reload with ``ablate_core.from_st
 ``allcase_fix_diagnostics`` with the arm's ``ablation`` spec and learned-parameter counts.
 Opt-in audit ablation families (configs/t1/audit_ablate_20261208/DECLARATION.md): ``nnknn_aa_*`` (model/t1/audit_ablate.py,
 ``{model_state, info}``, reload with ``audit_ablate.from_state``); their evaluation trial rows hold ``allcase_fix_diagnostics``.
+Opt-in Stage 1 families of the SOTA-gap plan (configs/t1/sota_gap_20261213/DECLARATION.md): ``nnknn_wide``
+(model/t1/nnknn_wide.py: all-case retrieval behind a learned wide encoder; ``{model_state, info}``, reload with
+``nnknn_wide.from_state``; with ``plr`` it takes the leading numeric column count as ModernNCA does) and ``nnknn_ac_hyg`` /
+``nnknn_acd`` (model/t1/allcase_hyg.py: the nnknn_ac core with training-loop hygiene / duplicate-excluding leave-one-out;
+reload with ``allcase_hyg.from_state``).
 A unit complete with the same trial config (see ``trial_config``: data definition and runtime included; the source
 fingerprint is provenance, recorded in the trial row and the unit's session header, not part of the config) is
 read back and never fitted again, one complete with another config raises ConfigMismatchError; a failed trial is
@@ -172,6 +177,12 @@ def prediction(model, family, X, task, num_classes=None):
     if family in AUDIT_ABLATE:  # opt-in audit ablation of the all-case core (configs/t1/audit_ablate_20261208)
         from model.t1.audit_ablate import predict
         return predict(model, X)
+    if family in NNKNN_WIDE:  # opt-in Stage 1 S1-1 of the SOTA-gap plan (configs/t1/sota_gap_20261213)
+        from model.t1.nnknn_wide import predict
+        return predict(model, X)
+    if family in ALLCASE_HYG:  # opt-in Stage 1 S1-4 / S1-7 of the SOTA-gap plan (configs/t1/sota_gap_20261213)
+        from model.t1.allcase_hyg import predict
+        return predict(model, X)
     model.eval()
     parts = []
     with torch.no_grad():
@@ -191,6 +202,8 @@ ALLCASE_FIX = frozenset({"nnknn_ac", "nnknn_acg", "nnknn_acl", "nnknn_acr", "nnk
 PREP_VARIANTS = frozenset({"nnknn_q", "nnknn_ple", "nnknn_plet", "nnknn_cb", "nnknn_cbq", "nnknn_q_tau", "nnknn_ple_tau"})
 ABLATE_CORE = frozenset({"nnknn_abl_nob", "nnknn_abl_shw", "nnknn_abl_wknn", "nnknn_abl_knn"})
 AUDIT_ABLATE = frozenset(audit_ablate.FAMILIES)
+NNKNN_WIDE = frozenset({"nnknn_wide"})  # opt-in, model/t1/nnknn_wide.py
+ALLCASE_HYG = frozenset({"nnknn_ac_hyg", "nnknn_acd"})  # opt-in, model/t1/allcase_hyg.py
 RF_PARAMETERS = frozenset({"n_estimators", "max_features", "min_samples_leaf", "min_samples_split"})
 
 
@@ -271,6 +284,12 @@ def fit_candidate(family, params, data, seed, epochs, patience, *, run=None):
         return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family in AUDIT_ABLATE:  # opt-in: the nnknn_ac candidate with the audit's switches (one change per family)
         return audit_ablate.fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
+    if family in NNKNN_WIDE:  # opt-in: all-case retrieval behind a learned wide encoder (device: $NNKNN_DEVICE)
+        from model.t1.nnknn_wide import fit
+        return fit(params, data, seed, epochs, patience)
+    if family in ALLCASE_HYG:  # opt-in: the nnknn_ac core with training-loop hygiene / duplicate-excluding LOO
+        from model.t1.allcase_hyg import fit
+        return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family == "catboost":
         from catboost import CatBoostClassifier, CatBoostRegressor
         ctor = CatBoostClassifier if data["task"] == "classification" else CatBoostRegressor
@@ -575,6 +594,8 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
             allowed.update(variant_data(family, full, seed))
         if family in PREP_VARIANTS:  # opt-in preprocessing: numeric columns and one-hot groups
             allowed.update(prep_data(full, seed))
+        if family in NNKNN_WIDE and params.get("plr"):  # opt-in: PLR embeddings take the leading numeric columns
+            allowed["numeric_columns"] = numeric_column_count(full, seed)
         model, info = fit_candidate(family, params, allowed, seed, epochs, patience)
         val_prediction = prediction(model, family, full.X_val, full.task_type, *extra_classes(family, full))
         metrics = numeric_metrics(val_prediction, full.y_val.numpy(), full.task_type, full.y_scale)
@@ -593,7 +614,8 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
             row["inference_queries"] = len(full.y_test)
             row["training_case_count"] = len(full.y_train)
             row["active_case_count"] = (model.case_count() if family in {"nnknn", *NNKNN_VARIANTS, *ALLCASE_FIX,
-                                                                         *PREP_VARIANTS} else
+                                                                         *PREP_VARIANTS, *NNKNN_WIDE,
+                                                                         *ALLCASE_HYG} else
                                         len(full.y_train) if family in {"knn", "modernnca"} else None)
             row["test_metrics"] = numeric_metrics(pred, full.y_test.numpy(), full.task_type, full.y_scale)
             if full.meta.get("shift") and full.test_groups:  # opt-in covariate-shift split (p4): per-half metrics

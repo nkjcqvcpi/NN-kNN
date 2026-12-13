@@ -40,6 +40,8 @@ results/t1/<study>/. Sub-commands, in the order a runner uses them:
         reads runs/ only; writes results/t1/<study>/ (one csv and one md table per probe, summary.md, missing.csv).
         Every decision uses development-seed scoring rows; evaluation-seed numbers (S0-7 only) are written to their
         own reference file and enter no rule.
+
+Stage 1 (tools/t1_sota_stage1.py; DECLARATION section 9) uses the same entry point; see the epilogue below.
 """
 from __future__ import annotations
 
@@ -86,6 +88,17 @@ RF_OPTIONS = tuple(f"{c}_{m}" for c in FORESTS for m in MODES)   # declared orde
 NONE = "none"
 PROBES = ("s0_7", "base", "s0_12", "s0_3", "s0_4", "s0_10", "s0_2", "s0_6")
 ROWS = ("all", "A", "B")
+STAGE1_HELP = """Stage 1 arms (development seeds 20 and 21 only, 300 / 40, cross-seed selection; no evaluation seed):
+    configs [--check] [--arm ARM ..]      stage1/<arm>.json: the declared configuration lists (ac and acd: the ac grid,
+                                          32; ac_hyg: 100 random; wide: 32 random; wide_fact: 8 cells x 8 paired)
+    timing --arm ARM --study S --device cpu|cuda
+                                          3 configurations on tabarena_363681, 5 epochs: seconds per epoch, peak memory
+    run --arm ARM --study S [--tasks ..] [--seeds ..] [--configs lo:hi] [--device cuda] [--finalist I]
+                                          screen arms ac, acd, ac_hyg (CPU), wide, wide_fact (GPU); pair-RF arms ac_rf,
+                                          wide_rf on the screen finalists (after the screen)
+    jobs --arm ARM [--timing] --out FILE.jsonl
+    summarize --stage 1 --study S         results/t1/<study>/stage1/ (choices, comparisons with the decision rules,
+                                          timing, missing)"""
 
 
 def ll_options():
@@ -1447,26 +1460,83 @@ def cmd_summarize(a) -> int:
 # ============================================================================ main
 
 
+def stage1():
+    from tools import t1_sota_stage1 as s1
+    return s1
+
+
+def cmd_configs_all(a) -> int:
+    """No --arm: the Stage 0 plan.json and every Stage 1 file; --arm: that arm's Stage 1 file (and stage1/plan.json)."""
+    if a.arm:
+        return stage1().write_or_check(a.check, a.arm)
+    rc = cmd_configs(a)
+    return max(rc, stage1().write_or_check(a.check))
+
+
+def cmd_run_any(a) -> int:
+    if a.arm:
+        return stage1().cmd_run(a)
+    if a.configs or a.finalist is not None:
+        raise SystemExit("--configs and --finalist belong to --arm")
+    return cmd_run(a)
+
+
+def cmd_jobs_any(a) -> int:
+    if a.arm:
+        return stage1().cmd_jobs(a)
+    if a.timing:
+        raise SystemExit("--timing belongs to --arm")
+    return cmd_jobs(a)
+
+
+def cmd_summarize_any(a) -> int:
+    if a.stage == 1:
+        records.check_study(a.study, a.root)
+        out = Path(a.out) / "stage1" if a.out else None
+        return stage1().summarize(a.study, out, a.root, [resolve_task(t) for t in a.tasks] if a.tasks else None)
+    return cmd_summarize(a)
+
+
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    s1 = stage1()
+    p = argparse.ArgumentParser(description=__doc__ + "\n" + STAGE1_HELP,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("configs")
     c.add_argument("--check", action="store_true")
+    c.add_argument("--arm", nargs="+", choices=s1.SCREEN_ARMS, default=None,
+                   help="Stage 1: write (or check) configs/t1/sota_gap_20261213/stage1/<arm>.json only")
     r = sub.add_parser("run")
-    r.add_argument("--probe", required=True, choices=PROBES)
+    which = r.add_mutually_exclusive_group(required=True)
+    which.add_argument("--probe", choices=PROBES)
+    which.add_argument("--arm", choices=tuple(s1.ARMS), help="Stage 1 arm (development seeds only)")
+    r.add_argument("--configs", default=None, help="Stage 1 screen arms: configuration index range lo:hi of the "
+                   "arm's declared list (default all)")
+    r.add_argument("--finalist", type=int, default=None, help="Stage 1 rf arms: only the finalist with this index")
     r.add_argument("--study", required=True, help=f"run study (the declared one is {DEFAULT_STUDY})")
     r.add_argument("--tasks", nargs="+", default=None, help="config stems or bare dataset names (default: the "
                    "probe's declared set)")
     r.add_argument("--seeds", nargs="+", type=int, default=None)
-    r.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto", help="TabPFN probes (s0_7, s0_6)")
+    r.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto",
+                   help="TabPFN probes (s0_7, s0_6) and the nnknn_wide arms")
     r.add_argument("--threads", type=int, default=1, help="torch threads (CPU)")
     r.add_argument("--root", default=None, help="run root (default $NNKNN_RUNS)")
     r.add_argument("--source-runs", default=None, help=f"run root holding {MNCA_STUDY} (default: --root)")
     j = sub.add_parser("jobs")
-    j.add_argument("--probe", required=True, choices=PROBES + ("summary",))
+    jw = j.add_mutually_exclusive_group(required=True)
+    jw.add_argument("--probe", choices=PROBES + ("summary",))
+    jw.add_argument("--arm", choices=tuple(s1.ARMS), help="Stage 1 arm")
+    j.add_argument("--timing", action="store_true", help="Stage 1: the timing lines of --arm (run these first)")
     j.add_argument("--out", required=True)
     j.add_argument("--study", default=DEFAULT_STUDY)
     j.add_argument("--tasks", nargs="+", default=None)
+    t = sub.add_parser("timing", help="Stage 1: time the arm's configurations on tabarena_363681 (recorded)")
+    t.add_argument("--arm", required=True, choices=s1.SCREEN_ARMS)
+    t.add_argument("--study", required=True)
+    t.add_argument("--device", choices=("auto", "cuda", "cpu"), default="cpu")
+    t.add_argument("--epochs", type=int, default=s1.TIMING_EPOCHS)
+    t.add_argument("--threads", type=int, default=1)
+    t.add_argument("--root", default=None)
     cv = sub.add_parser("curves", help="S0-11 for given tasks (read-only)")
     cv.add_argument("--study", required=True)
     cv.add_argument("--tasks", nargs="+", default=None, help=f"default: {', '.join(sg.H10_TASKS)}")
@@ -1475,10 +1545,12 @@ def main(argv=None) -> int:
     s = sub.add_parser("summarize")
     s.add_argument("--study", required=True)
     s.add_argument("--root", default=None)
-    s.add_argument("--out", default=None, help="default results/t1/<study>")
+    s.add_argument("--out", default=None, help="default results/t1/<study> (Stage 1: <out>/stage1)")
+    s.add_argument("--stage", type=int, choices=(0, 1), default=0)
+    s.add_argument("--tasks", nargs="+", default=None, help="Stage 1: the tasks summarised (default focus 12 + guard 4)")
     a = p.parse_args(argv)
-    return {"configs": cmd_configs, "run": cmd_run, "jobs": cmd_jobs, "curves": cmd_curves,
-            "summarize": cmd_summarize}[a.cmd](a)
+    return {"configs": cmd_configs_all, "run": cmd_run_any, "jobs": cmd_jobs_any, "curves": cmd_curves,
+            "timing": s1.cmd_timing, "summarize": cmd_summarize_any}[a.cmd](a)
 
 
 if __name__ == "__main__":

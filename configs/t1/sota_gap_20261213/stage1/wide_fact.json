@@ -1,0 +1,1787 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "arm": "wide_fact",
+ "family": "nnknn_wide",
+ "stage": "s1f",
+ "plan_item": "S1-1 factorial (H1)",
+ "role": "PLR x width x (AdamW + dropout), 8 cells x 8 paired configurations",
+ "epochs": 300,
+ "patience": 40,
+ "dev_seeds": [
+  20,
+  21
+ ],
+ "generator_seed": 2026121312,
+ "space": {
+  "plr": "on",
+  "n_frequencies": "int uniform [16, 96]",
+  "frequency_scale": "log-uniform [0.01, 10]",
+  "d_embedding": "int uniform [16, 32]",
+  "dim": [
+   128,
+   256,
+   512
+  ],
+  "n_blocks": [
+   1,
+   2
+  ],
+  "dropout": "uniform [0, 0.5]",
+  "lr": "log-uniform [1e-4, 1e-2]",
+  "weight_decay": "log-uniform [1e-6, 1e-3]",
+  "tau": "log-uniform [0.1, 4]",
+  "learn_tau": [
+   false,
+   true
+  ],
+  "case_bias": [
+   false,
+   true
+  ],
+  "lr_bias": "log-uniform [1e-3, 1e-1] (case_bias on)",
+  "sample_rate": "1.0 (all cases) with probability 0.25, else uniform [0.05, 0.6]",
+  "batch_size": [
+   128,
+   256,
+   512
+  ],
+  "stop_metric": [
+   "loss",
+   "error"
+  ],
+  "cells": "plr {off, on} x dim {32, 256} x (AdamW weight decay + dropout) {off: 0 and 0, on: the drawn values}; the other values are drawn once per configuration index and shared by the 8 cells (paired cells)"
+ },
+ "n_configs": 64,
+ "equal_count": 32,
+ "configs": [
+  {
+   "cid": "35fef2e9593e5bd3",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 2,
+    "dropout": 0.0,
+    "lr": 0.003843,
+    "weight_decay": 0.0,
+    "tau": 2.307,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.2932,
+    "batch_size": 128,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 0
+  },
+  {
+   "cid": "0f935995e3bd5d1d",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0002265,
+    "weight_decay": 0.0,
+    "tau": 0.1387,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.4374,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 1
+  },
+  {
+   "cid": "c34504d8c2265dbd",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.001898,
+    "weight_decay": 0.0,
+    "tau": 0.2307,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.004148,
+    "sample_rate": 1.0,
+    "batch_size": 512,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 2
+  },
+  {
+   "cid": "6158f6f68194ef95",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0007283,
+    "weight_decay": 0.0,
+    "tau": 3.644,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.01124,
+    "sample_rate": 0.1651,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 3
+  },
+  {
+   "cid": "3f9a322374bfa1a4",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.001872,
+    "weight_decay": 0.0,
+    "tau": 1.905,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.1033,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 4
+  },
+  {
+   "cid": "7eb8e286e57d84fc",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0003027,
+    "weight_decay": 0.0,
+    "tau": 0.1214,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.3322,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 5
+  },
+  {
+   "cid": "e26b180c135b02e1",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 2,
+    "dropout": 0.0,
+    "lr": 0.003725,
+    "weight_decay": 0.0,
+    "tau": 0.5125,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.001035,
+    "sample_rate": 0.1591,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 6
+  },
+  {
+   "cid": "aeb90bf7bb8829e3",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0001931,
+    "weight_decay": 0.0,
+    "tau": 1.226,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.06642,
+    "batch_size": 256,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 7
+  },
+  {
+   "cid": "4688fb05bed12394",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 2,
+    "dropout": 0.4813,
+    "lr": 0.003843,
+    "weight_decay": 0.000862,
+    "tau": 2.307,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.2932,
+    "batch_size": 128,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 0
+  },
+  {
+   "cid": "933efa429dd57a99",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.06691,
+    "lr": 0.0002265,
+    "weight_decay": 1.695e-06,
+    "tau": 0.1387,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.4374,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 1
+  },
+  {
+   "cid": "f06049699cb307db",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.4471,
+    "lr": 0.001898,
+    "weight_decay": 1.679e-06,
+    "tau": 0.2307,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.004148,
+    "sample_rate": 1.0,
+    "batch_size": 512,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 2
+  },
+  {
+   "cid": "1ef3fbeb12b671b7",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0942,
+    "lr": 0.0007283,
+    "weight_decay": 0.0002793,
+    "tau": 3.644,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.01124,
+    "sample_rate": 0.1651,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 3
+  },
+  {
+   "cid": "58366373864f9b8e",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.2361,
+    "lr": 0.001872,
+    "weight_decay": 0.0005166,
+    "tau": 1.905,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.1033,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 4
+  },
+  {
+   "cid": "d848fc84edf48387",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.03057,
+    "lr": 0.0003027,
+    "weight_decay": 0.0001713,
+    "tau": 0.1214,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.3322,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 5
+  },
+  {
+   "cid": "41cc185fb46c68a4",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 2,
+    "dropout": 0.01702,
+    "lr": 0.003725,
+    "weight_decay": 1.328e-05,
+    "tau": 0.5125,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.001035,
+    "sample_rate": 0.1591,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 6
+  },
+  {
+   "cid": "c1aa7e201f52ab31",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.09633,
+    "lr": 0.0001931,
+    "weight_decay": 1.408e-05,
+    "tau": 1.226,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.06642,
+    "batch_size": 256,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 7
+  },
+  {
+   "cid": "49de4934f2578f8f",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 2,
+    "dropout": 0.0,
+    "lr": 0.003843,
+    "weight_decay": 0.0,
+    "tau": 2.307,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.2932,
+    "batch_size": 128,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 0
+  },
+  {
+   "cid": "7145e081417e6e31",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0002265,
+    "weight_decay": 0.0,
+    "tau": 0.1387,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.4374,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 1
+  },
+  {
+   "cid": "09383197314ffe45",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.001898,
+    "weight_decay": 0.0,
+    "tau": 0.2307,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.004148,
+    "sample_rate": 1.0,
+    "batch_size": 512,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 2
+  },
+  {
+   "cid": "b246245f8c5888f1",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0007283,
+    "weight_decay": 0.0,
+    "tau": 3.644,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.01124,
+    "sample_rate": 0.1651,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 3
+  },
+  {
+   "cid": "825068dccfbdae02",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.001872,
+    "weight_decay": 0.0,
+    "tau": 1.905,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.1033,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 4
+  },
+  {
+   "cid": "0096bd9acc8c58ed",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0003027,
+    "weight_decay": 0.0,
+    "tau": 0.1214,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.3322,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 5
+  },
+  {
+   "cid": "692848b57713380a",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 2,
+    "dropout": 0.0,
+    "lr": 0.003725,
+    "weight_decay": 0.0,
+    "tau": 0.5125,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.001035,
+    "sample_rate": 0.1591,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 6
+  },
+  {
+   "cid": "3e5a296e79ccb27c",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0001931,
+    "weight_decay": 0.0,
+    "tau": 1.226,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.06642,
+    "batch_size": 256,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 7
+  },
+  {
+   "cid": "8eb47e698cac74dc",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 2,
+    "dropout": 0.4813,
+    "lr": 0.003843,
+    "weight_decay": 0.000862,
+    "tau": 2.307,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.2932,
+    "batch_size": 128,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 0
+  },
+  {
+   "cid": "47e00987cbb8c056",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.06691,
+    "lr": 0.0002265,
+    "weight_decay": 1.695e-06,
+    "tau": 0.1387,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.4374,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 1
+  },
+  {
+   "cid": "1d86da54fd70b763",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.4471,
+    "lr": 0.001898,
+    "weight_decay": 1.679e-06,
+    "tau": 0.2307,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.004148,
+    "sample_rate": 1.0,
+    "batch_size": 512,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 2
+  },
+  {
+   "cid": "42e9a30420b0fde8",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0942,
+    "lr": 0.0007283,
+    "weight_decay": 0.0002793,
+    "tau": 3.644,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.01124,
+    "sample_rate": 0.1651,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 3
+  },
+  {
+   "cid": "dc6943f099a41c60",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.2361,
+    "lr": 0.001872,
+    "weight_decay": 0.0005166,
+    "tau": 1.905,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.1033,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 4
+  },
+  {
+   "cid": "218dfc65dc830b91",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.03057,
+    "lr": 0.0003027,
+    "weight_decay": 0.0001713,
+    "tau": 0.1214,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.3322,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 5
+  },
+  {
+   "cid": "49c23cda0a18596c",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 2,
+    "dropout": 0.01702,
+    "lr": 0.003725,
+    "weight_decay": 1.328e-05,
+    "tau": 0.5125,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.001035,
+    "sample_rate": 0.1591,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 6
+  },
+  {
+   "cid": "ea4a282b32c7b66d",
+   "params": {
+    "plr": false,
+    "n_frequencies": null,
+    "frequency_scale": null,
+    "d_embedding": null,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.09633,
+    "lr": 0.0001931,
+    "weight_decay": 1.408e-05,
+    "tau": 1.226,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.06642,
+    "batch_size": 256,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "off",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 7
+  },
+  {
+   "cid": "a6470744d83b471d",
+   "params": {
+    "plr": true,
+    "n_frequencies": 84,
+    "frequency_scale": 2.973,
+    "d_embedding": 16,
+    "dim": 32,
+    "n_blocks": 2,
+    "dropout": 0.0,
+    "lr": 0.003843,
+    "weight_decay": 0.0,
+    "tau": 2.307,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.2932,
+    "batch_size": 128,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 0
+  },
+  {
+   "cid": "3ef3315cfd17b2f2",
+   "params": {
+    "plr": true,
+    "n_frequencies": 53,
+    "frequency_scale": 0.2718,
+    "d_embedding": 25,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0002265,
+    "weight_decay": 0.0,
+    "tau": 0.1387,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.4374,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 1
+  },
+  {
+   "cid": "7d7e13d9bc191edd",
+   "params": {
+    "plr": true,
+    "n_frequencies": 24,
+    "frequency_scale": 0.6056,
+    "d_embedding": 29,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.001898,
+    "weight_decay": 0.0,
+    "tau": 0.2307,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.004148,
+    "sample_rate": 1.0,
+    "batch_size": 512,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 2
+  },
+  {
+   "cid": "7c046de61a4b4e1a",
+   "params": {
+    "plr": true,
+    "n_frequencies": 34,
+    "frequency_scale": 0.1071,
+    "d_embedding": 20,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0007283,
+    "weight_decay": 0.0,
+    "tau": 3.644,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.01124,
+    "sample_rate": 0.1651,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 3
+  },
+  {
+   "cid": "13456b640954b5d3",
+   "params": {
+    "plr": true,
+    "n_frequencies": 78,
+    "frequency_scale": 4.9,
+    "d_embedding": 27,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.001872,
+    "weight_decay": 0.0,
+    "tau": 1.905,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.1033,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 4
+  },
+  {
+   "cid": "fd2888245ed0fc81",
+   "params": {
+    "plr": true,
+    "n_frequencies": 78,
+    "frequency_scale": 3.116,
+    "d_embedding": 23,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0003027,
+    "weight_decay": 0.0,
+    "tau": 0.1214,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.3322,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 5
+  },
+  {
+   "cid": "952a31e2fcd54153",
+   "params": {
+    "plr": true,
+    "n_frequencies": 79,
+    "frequency_scale": 8.847,
+    "d_embedding": 18,
+    "dim": 32,
+    "n_blocks": 2,
+    "dropout": 0.0,
+    "lr": 0.003725,
+    "weight_decay": 0.0,
+    "tau": 0.5125,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.001035,
+    "sample_rate": 0.1591,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 6
+  },
+  {
+   "cid": "1c87642bb6a5623d",
+   "params": {
+    "plr": true,
+    "n_frequencies": 37,
+    "frequency_scale": 1.041,
+    "d_embedding": 20,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0001931,
+    "weight_decay": 0.0,
+    "tau": 1.226,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.06642,
+    "batch_size": 256,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "off"
+   },
+   "index": 7
+  },
+  {
+   "cid": "a148d58dd6221f67",
+   "params": {
+    "plr": true,
+    "n_frequencies": 84,
+    "frequency_scale": 2.973,
+    "d_embedding": 16,
+    "dim": 32,
+    "n_blocks": 2,
+    "dropout": 0.4813,
+    "lr": 0.003843,
+    "weight_decay": 0.000862,
+    "tau": 2.307,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.2932,
+    "batch_size": 128,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 0
+  },
+  {
+   "cid": "e75cd9a5dc9d0f43",
+   "params": {
+    "plr": true,
+    "n_frequencies": 53,
+    "frequency_scale": 0.2718,
+    "d_embedding": 25,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.06691,
+    "lr": 0.0002265,
+    "weight_decay": 1.695e-06,
+    "tau": 0.1387,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.4374,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 1
+  },
+  {
+   "cid": "af3d1a36bc2e4fb8",
+   "params": {
+    "plr": true,
+    "n_frequencies": 24,
+    "frequency_scale": 0.6056,
+    "d_embedding": 29,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.4471,
+    "lr": 0.001898,
+    "weight_decay": 1.679e-06,
+    "tau": 0.2307,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.004148,
+    "sample_rate": 1.0,
+    "batch_size": 512,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 2
+  },
+  {
+   "cid": "991776b04f5d17a4",
+   "params": {
+    "plr": true,
+    "n_frequencies": 34,
+    "frequency_scale": 0.1071,
+    "d_embedding": 20,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.0942,
+    "lr": 0.0007283,
+    "weight_decay": 0.0002793,
+    "tau": 3.644,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.01124,
+    "sample_rate": 0.1651,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 3
+  },
+  {
+   "cid": "5efda35c04b23ffd",
+   "params": {
+    "plr": true,
+    "n_frequencies": 78,
+    "frequency_scale": 4.9,
+    "d_embedding": 27,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.2361,
+    "lr": 0.001872,
+    "weight_decay": 0.0005166,
+    "tau": 1.905,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.1033,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 4
+  },
+  {
+   "cid": "4f7abda02f5b1b49",
+   "params": {
+    "plr": true,
+    "n_frequencies": 78,
+    "frequency_scale": 3.116,
+    "d_embedding": 23,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.03057,
+    "lr": 0.0003027,
+    "weight_decay": 0.0001713,
+    "tau": 0.1214,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.3322,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 5
+  },
+  {
+   "cid": "aa1dffa37d14b8a6",
+   "params": {
+    "plr": true,
+    "n_frequencies": 79,
+    "frequency_scale": 8.847,
+    "d_embedding": 18,
+    "dim": 32,
+    "n_blocks": 2,
+    "dropout": 0.01702,
+    "lr": 0.003725,
+    "weight_decay": 1.328e-05,
+    "tau": 0.5125,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.001035,
+    "sample_rate": 0.1591,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 6
+  },
+  {
+   "cid": "fd4c9c084a1fdaaa",
+   "params": {
+    "plr": true,
+    "n_frequencies": 37,
+    "frequency_scale": 1.041,
+    "d_embedding": 20,
+    "dim": 32,
+    "n_blocks": 1,
+    "dropout": 0.09633,
+    "lr": 0.0001931,
+    "weight_decay": 1.408e-05,
+    "tau": 1.226,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.06642,
+    "batch_size": 256,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 32,
+    "reg": "on"
+   },
+   "index": 7
+  },
+  {
+   "cid": "dcaf27c77c669a27",
+   "params": {
+    "plr": true,
+    "n_frequencies": 84,
+    "frequency_scale": 2.973,
+    "d_embedding": 16,
+    "dim": 256,
+    "n_blocks": 2,
+    "dropout": 0.0,
+    "lr": 0.003843,
+    "weight_decay": 0.0,
+    "tau": 2.307,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.2932,
+    "batch_size": 128,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 0
+  },
+  {
+   "cid": "cdf2589aa7399e80",
+   "params": {
+    "plr": true,
+    "n_frequencies": 53,
+    "frequency_scale": 0.2718,
+    "d_embedding": 25,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0002265,
+    "weight_decay": 0.0,
+    "tau": 0.1387,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.4374,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 1
+  },
+  {
+   "cid": "83912430066a8791",
+   "params": {
+    "plr": true,
+    "n_frequencies": 24,
+    "frequency_scale": 0.6056,
+    "d_embedding": 29,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.001898,
+    "weight_decay": 0.0,
+    "tau": 0.2307,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.004148,
+    "sample_rate": 1.0,
+    "batch_size": 512,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 2
+  },
+  {
+   "cid": "d6dd951b8b340cde",
+   "params": {
+    "plr": true,
+    "n_frequencies": 34,
+    "frequency_scale": 0.1071,
+    "d_embedding": 20,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0007283,
+    "weight_decay": 0.0,
+    "tau": 3.644,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.01124,
+    "sample_rate": 0.1651,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 3
+  },
+  {
+   "cid": "2ae9028f14945d43",
+   "params": {
+    "plr": true,
+    "n_frequencies": 78,
+    "frequency_scale": 4.9,
+    "d_embedding": 27,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.001872,
+    "weight_decay": 0.0,
+    "tau": 1.905,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.1033,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 4
+  },
+  {
+   "cid": "dbef27892ac13d71",
+   "params": {
+    "plr": true,
+    "n_frequencies": 78,
+    "frequency_scale": 3.116,
+    "d_embedding": 23,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0003027,
+    "weight_decay": 0.0,
+    "tau": 0.1214,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.3322,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 5
+  },
+  {
+   "cid": "38fefb433abca67e",
+   "params": {
+    "plr": true,
+    "n_frequencies": 79,
+    "frequency_scale": 8.847,
+    "d_embedding": 18,
+    "dim": 256,
+    "n_blocks": 2,
+    "dropout": 0.0,
+    "lr": 0.003725,
+    "weight_decay": 0.0,
+    "tau": 0.5125,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.001035,
+    "sample_rate": 0.1591,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 6
+  },
+  {
+   "cid": "15fd08aae78b03d2",
+   "params": {
+    "plr": true,
+    "n_frequencies": 37,
+    "frequency_scale": 1.041,
+    "d_embedding": 20,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0,
+    "lr": 0.0001931,
+    "weight_decay": 0.0,
+    "tau": 1.226,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.06642,
+    "batch_size": 256,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "off"
+   },
+   "index": 7
+  },
+  {
+   "cid": "55fed4e8d3ef0e23",
+   "params": {
+    "plr": true,
+    "n_frequencies": 84,
+    "frequency_scale": 2.973,
+    "d_embedding": 16,
+    "dim": 256,
+    "n_blocks": 2,
+    "dropout": 0.4813,
+    "lr": 0.003843,
+    "weight_decay": 0.000862,
+    "tau": 2.307,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.2932,
+    "batch_size": 128,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 0
+  },
+  {
+   "cid": "0e84e5d387cdbe06",
+   "params": {
+    "plr": true,
+    "n_frequencies": 53,
+    "frequency_scale": 0.2718,
+    "d_embedding": 25,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.06691,
+    "lr": 0.0002265,
+    "weight_decay": 1.695e-06,
+    "tau": 0.1387,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.4374,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 1
+  },
+  {
+   "cid": "8e4df439162e6a23",
+   "params": {
+    "plr": true,
+    "n_frequencies": 24,
+    "frequency_scale": 0.6056,
+    "d_embedding": 29,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.4471,
+    "lr": 0.001898,
+    "weight_decay": 1.679e-06,
+    "tau": 0.2307,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.004148,
+    "sample_rate": 1.0,
+    "batch_size": 512,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 2
+  },
+  {
+   "cid": "45cbca1439f9332d",
+   "params": {
+    "plr": true,
+    "n_frequencies": 34,
+    "frequency_scale": 0.1071,
+    "d_embedding": 20,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.0942,
+    "lr": 0.0007283,
+    "weight_decay": 0.0002793,
+    "tau": 3.644,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.01124,
+    "sample_rate": 0.1651,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 3
+  },
+  {
+   "cid": "95c9e3e64d2c96b8",
+   "params": {
+    "plr": true,
+    "n_frequencies": 78,
+    "frequency_scale": 4.9,
+    "d_embedding": 27,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.2361,
+    "lr": 0.001872,
+    "weight_decay": 0.0005166,
+    "tau": 1.905,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.1033,
+    "batch_size": 128,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 4
+  },
+  {
+   "cid": "e42e6cb39920a580",
+   "params": {
+    "plr": true,
+    "n_frequencies": 78,
+    "frequency_scale": 3.116,
+    "d_embedding": 23,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.03057,
+    "lr": 0.0003027,
+    "weight_decay": 0.0001713,
+    "tau": 0.1214,
+    "learn_tau": true,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.3322,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 5
+  },
+  {
+   "cid": "63037aec1fa9021d",
+   "params": {
+    "plr": true,
+    "n_frequencies": 79,
+    "frequency_scale": 8.847,
+    "d_embedding": 18,
+    "dim": 256,
+    "n_blocks": 2,
+    "dropout": 0.01702,
+    "lr": 0.003725,
+    "weight_decay": 1.328e-05,
+    "tau": 0.5125,
+    "learn_tau": true,
+    "case_bias": true,
+    "lr_bias": 0.001035,
+    "sample_rate": 0.1591,
+    "batch_size": 512,
+    "stop_metric": "error"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 6
+  },
+  {
+   "cid": "4f73d9d7e0fcbc8c",
+   "params": {
+    "plr": true,
+    "n_frequencies": 37,
+    "frequency_scale": 1.041,
+    "d_embedding": 20,
+    "dim": 256,
+    "n_blocks": 1,
+    "dropout": 0.09633,
+    "lr": 0.0001931,
+    "weight_decay": 1.408e-05,
+    "tau": 1.226,
+    "learn_tau": false,
+    "case_bias": false,
+    "lr_bias": null,
+    "sample_rate": 0.06642,
+    "batch_size": 256,
+    "stop_metric": "loss"
+   },
+   "cell": {
+    "plr": "on",
+    "width": 256,
+    "reg": "on"
+   },
+   "index": 7
+  }
+ ]
+}

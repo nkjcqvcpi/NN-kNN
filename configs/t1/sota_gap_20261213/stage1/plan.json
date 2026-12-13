@@ -1,0 +1,259 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#9",
+ "arms": {
+  "ac": {
+   "family": "nnknn_ac",
+   "stage": "s1",
+   "kind": "screen",
+   "device": "cpu",
+   "plan": "parent of S1-1, S1-4, S1-7",
+   "role": "the all-case grid (32 configurations) re-selected on the development seeds at 300/40"
+  },
+  "acd": {
+   "family": "nnknn_acd",
+   "stage": "s1",
+   "kind": "screen",
+   "device": "cpu",
+   "plan": "S1-7 (H11 b)",
+   "role": "ac with duplicate-excluding leave-one-out (loo id_or_distance), the ac grid"
+  },
+  "ac_hyg": {
+   "family": "nnknn_ac_hyg",
+   "stage": "s1",
+   "kind": "screen",
+   "device": "cpu",
+   "plan": "S1-4 (H5, H7, H10)",
+   "role": "ac with training-loop hygiene, 100 random configurations"
+  },
+  "wide": {
+   "family": "nnknn_wide",
+   "stage": "s1",
+   "kind": "screen",
+   "device": "cuda",
+   "plan": "S1-1 (H1)",
+   "role": "learned wide encoder in front of the all-case retrieval, 32 random configurations"
+  },
+  "wide_fact": {
+   "family": "nnknn_wide",
+   "stage": "s1f",
+   "kind": "screen",
+   "device": "cuda",
+   "plan": "S1-1 factorial (H1)",
+   "role": "PLR x width x (AdamW + dropout), 8 cells x 8 paired configurations"
+  },
+  "ac_rf": {
+   "kind": "rf",
+   "of": "ac",
+   "plan": "parent of S1-1 (ac + pair RF)",
+   "role": "pair RF on the ac finalists"
+  },
+  "wide_rf": {
+   "kind": "rf",
+   "of": "wide",
+   "plan": "S1-1 (wide + pair RF)",
+   "role": "pair RF on the wide finalists"
+  }
+ },
+ "epochs": 300,
+ "patience": 40,
+ "dev_seeds": [
+  20,
+  21
+ ],
+ "tasks_first": [
+  "regression__airfoil",
+  "regression__yacht",
+  "regression__tabarena_363625",
+  "regression__car",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "classification__tabarena_363711",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363681",
+  "classification__tabarena_363623",
+  "classification__tabarena_363626",
+  "classification__digits",
+  "classification__tabarena_363614",
+  "regression__wine",
+  "regression__abalone"
+ ],
+ "arm_tasks": {
+  "ac": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone",
+   "regression__tabarena_363705"
+  ],
+  "acd": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone",
+   "regression__tabarena_363705"
+  ],
+  "ac_hyg": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ],
+  "wide": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ],
+  "wide_fact": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ],
+  "ac_rf": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ],
+  "wide_rf": [
+   "regression__airfoil",
+   "regression__yacht",
+   "regression__tabarena_363625",
+   "regression__car",
+   "regression__tabarena_363686",
+   "regression__tabarena_363693",
+   "classification__tabarena_363711",
+   "classification__tabarena_363702",
+   "classification__tabarena_363704",
+   "classification__tabarena_363681",
+   "classification__tabarena_363623",
+   "classification__tabarena_363626",
+   "classification__digits",
+   "classification__tabarena_363614",
+   "regression__wine",
+   "regression__abalone"
+  ]
+ },
+ "equal_count": 32,
+ "hyg_n": 100,
+ "fact_per_cell": 8,
+ "fact_factors": {
+  "plr": [
+   "off",
+   "on"
+  ],
+  "width": [
+   32,
+   256
+  ],
+  "reg": [
+   "off",
+   "on"
+  ]
+ },
+ "finalists": 3,
+ "thresholds": {
+  "wide_vs_ac_rf": 0.95,
+  "wide_vs_mnca": 1.0,
+  "factor": 0.97,
+  "hyg_vs_ac": 0.98,
+  "hyg_budget": 0.97,
+  "acd_vs_ac": 0.98
+ },
+ "acd_watch": [
+  "regression__car",
+  "regression__tabarena_363705",
+  "regression__wine"
+ ],
+ "early_stop_rows": "validation half A of the unit's own seed",
+ "selection": {
+  "rule": "cross_seed",
+  "select": "the other development seed's validation half B",
+  "score": "this seed's validation half B",
+  "rf_options": "finalists of the other development seed x the 4 adapter options",
+  "diverged": "error and loss inf on every row set (worst option)",
+  "tie_order": "error, loss, declared configuration order"
+ },
+ "timing": {
+  "task": "classification__tabarena_363681",
+  "seed": 20,
+  "configs": 3,
+  "epochs": 5
+ }
+}

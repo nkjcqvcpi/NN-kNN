@@ -1,4 +1,4 @@
-# sota_gap_20261213_r760: Stage 0 diagnostic probes of the SOTA-gap plan
+# sota_gap_20261213_r760: Stage 0 diagnostic probes and Stage 1 arms of the SOTA-gap plan
 
 Status: **exploratory development, our choice, not a PI decision.** Every choice below is exploratory, our choice, not a
 PI decision. Declared 2026-12-13 before any unit of this study was run; no result is known. Nothing here is
@@ -20,6 +20,7 @@ unchanged.
 Implemented, in the plan's priority order: S0-7, S0-11, S0-12, S0-3, S0-4, S0-9, S0-10, S0-2, S0-6.
 Not implemented: **S0-8** (case-base size curve; needs the owner's decision to lift the 3000-row cap) and **S0-1**
 (ensemble of recorded arms; low priority). S0-5 was merged into S1-4 by the plan.
+Stage 1 arms S1-1, S1-4 (with the former S0-5 budget curve) and S1-7 are declared in section 9.
 
 ## 2. Seeds, rows, selection
 
@@ -202,3 +203,162 @@ tabarena_363681 first and rescale.
 - `pairrf_diff` and the local linear correction work in the core's standardised representation (raw inputs for 19
   tasks, the core's MLP features for 10).
 - S0-6 fits one TabPFN per query: exact but slow; the 500-row cap bounds it.
+
+## 9. Stage 1 arms S1-1, S1-4, S1-7 (declared 2026-12-13, before any Stage 1 unit was run)
+
+Status: exploratory development, our choice, not a PI decision; no Stage 1 result is known. Plan section 4.2 (S1-1,
+S1-4, S1-7 as they stand after the reviewer corrections). Not implemented yet: S1-2 `nnknn_be`, S1-3 `nnknn_val`, S1-5
+(`pairrf_diff` as a reuse option of the new cores), S1-6 (conditional on S0-6).
+
+Code: `model/t1/nnknn_wide.py` (family `nnknn_wide`), `model/t1/allcase_hyg.py` (families `nnknn_ac_hyg`,
+`nnknn_acd`), `tools/t1_sota_stage1.py` (arms, configurations, units, jobs, timing, summary), driven through
+`tools/t1_sota_gap.py` (`configs --arm`, `run --arm`, `jobs --arm [--timing]`, `timing`, `summarize --stage 1`); the
+families are registered in `tools/t1_grid_search.py` (`fit_candidate`, `prediction`, `fit_trial`'s numeric-column
+extra and case count; the existing families' sets and code paths are unchanged, tested). Configuration lists:
+`configs/t1/sota_gap_20261213/stage1/<arm>.json` and `stage1/plan.json` (`configs --check` compares them with the
+code). Tests: `tests/test_t1_sota_stage1_20261213.py`. Not edited: `model/nnknn_model.py`, `model/common/core.py`,
+`model/t1/allcase_fix.py`, any Table 1 code path, any finished unit.
+
+### 9.1 Protocol
+
+- **Development seeds 20 and 21, validation rows only.** `run --arm` refuses every other seed; no evaluation seed is
+  run and no test row enters a choice. As in Stage 0 (section 2), the pair-RF contexts (`build_context`) also retrieve
+  the development seed's test split and keep its targets in the context state; nothing reads them for a choice or a
+  score. Evaluation seeds 50-52 are run later only for arms declared here first.
+- **Budget:** every arm and its parent train at 300 epochs, patience 40 (the evaluation budget is the selection budget,
+  plan S1-4).
+- **Early-stopping rows are separate from scoring rows:** every Stage 1 unit, parents included, early-stops and
+  restores its best epoch on validation half A of its own seed (`val_halves`, section 2); its prediction covers all
+  validation rows and is scored on the rows all / A / B. The unit config records `early_stop_rows = "A"`. Reason: the
+  arms `ac_hyg`, `wide` and `wide_fact` may stop on the validation error, so stopping and scoring on the same rows
+  would favour them over `ac` (which stops on the loss) in S1-1 and S1-4, the H10 test itself.
+- **Selection and scoring rows are separate (cross-seed rule, section 2):** per task, the configuration (and for the
+  pair-RF arms the configuration x adapter option) is chosen on one development seed's validation half B (error, then
+  loss, then the declared order) and scored on the other seed's validation half B, both ways. Half A of either seed
+  enters no choice and no score.
+- **Diverged configurations:** a fit with a non-finite training loss (`nnknn_wide`) or a non-finite validation
+  prediction (any family) is recorded as a complete unit with error and loss inf on every row set (and a non-finite
+  score of a finished fit becomes inf): it is the worst option on both seeds, never a finalist, and it cannot leave a
+  task incomplete.
+- **Equal counts:** every comparison of an arm with its parent selects from 32 configurations on each side (the size
+  of the all-case grid). The parent `ac` is the all-case grid (representation {raw, mlp} x `lr_case` {0.001, 0.01} x
+  S {1, 4} x \( \tau \) {0.25, 0.5, 1, 2}, `top_k` 10, `pre_topk_mask` false) re-run on the development seeds at 300 / 40
+  as new units of this study: the recorded grid screened at 150 / 30 and refitted at 600 / 60, and kept no weights for
+  its screen units, so its recorded choice cannot be the parent (plan section 4.0).
+- **Pair RF (arms `ac_rf`, `wide_rf`):** on each seed the 3 best screen configurations by half-B validation error
+  (then loss, then order; a diverged configuration is never a finalist) are that seed's finalists; their union is given
+  the pair random forest on both seeds (Heuzi's local pair forest, K = 10, leaf 5 / 20, modes res / ren: the 4 options
+  of the current pair RF; S0-9 decides later whether "no adapter" joins). The options for scoring seed s are the
+  finalists of the other seed x adapter option, chosen on the other seed's half B and scored on seed s's half B, so no
+  scoring seed's own rows filter its option set. A finalist whose adapter context is unavailable on either seed (for
+  example a class absent from the retrieved cases) is dropped on both seeds alike. The parent `ac_rf` uses the same
+  rule on the ac finalists.
+- **Tasks:** focus 12 + guard 4 first (section 3), plus `regression__tabarena_363705` for `ac` and `acd` (S1-7: the
+  task with 1,206 conflicting duplicate test rows that motivates H11). S1-7 and its watch table are read on focus +
+  guard + tabarena_363705; every other rule on focus + guard. The same commands take `--tasks` for the extension to 29
+  tasks, which is development data as well.
+- **Timing before queueing:** `jobs --arm ARM --timing` (or `timing --arm ARM --device cpu|cuda`) trains 3
+  configurations of the arm on tabarena_363681 seed 20 for 5 epochs (no early stop) and records seconds per epoch and
+  peak memory (GPU: torch peak allocated; CPU: the process's peak resident set, an upper bound including the data).
+  These are recorded units (`s1timing/...`) and enter no rule.
+
+### 9.2 Arms, families and search spaces
+
+| arm | family | configurations | device | plan item |
+|---|---|---|---|---|
+| `ac` | `nnknn_ac` (allcase_fix, unchanged) | the all-case grid, 32 | CPU | parent of S1-1, S1-4, S1-7 |
+| `acd` | `nnknn_acd` | the all-case grid, 32 (the same list) | CPU | S1-7 (H11 b) |
+| `ac_hyg` | `nnknn_ac_hyg` | 100 random (seed 2026121341); the first 32 are the equal-count set | CPU | S1-4 (H5, H7, H10) |
+| `wide` | `nnknn_wide` | 32 random (seed 2026121311) | GPU | S1-1 (H1) |
+| `wide_fact` | `nnknn_wide` | 8 cells x 8 paired configurations (seed 2026121312) | GPU | S1-1 factorial (H1) |
+| `ac_rf` | pair RF on `ac` finalists | finalists x 4 options | CPU | parent of S1-1 |
+| `wide_rf` | pair RF on `wide` finalists | finalists x 4 options | CPU | S1-1 |
+
+**`nnknn_wide`** (model docstring): encoder = optional PLR-lite embeddings of the leading numeric columns (ModernNCA's
+`PLREmbeddings`, lite) -> `Linear(., dim)` -> `n_blocks` x (BatchNorm, Linear(dim, dim), ReLU, Dropout) -> BatchNorm;
+distance \( d_i(q) = \lVert e(q) - e(c_i) \rVert_2 \) from one matrix product (no [B, N, D] tensor); score
+\( z_i = b_i - d_i \); attention \( w = \mathrm{softmax}(z / \tau) \) over the eligible cases; output
+\( \sum_i w_i y_i \) (class mass or value: a convex combination of stored labels). The final BatchNorm's affine scale
+is the learned global diagonal weight of the embedding that the plan names. Training: leave-one-out by case id (the
+query's own case is never eligible), candidates per batch = all cases or a uniform sample of `sample_rate`, AdamW
+(encoder: `lr`, `weight_decay`; biases: `lr_bias`, no decay; log temperature: `lr`, no decay), classification loss
+\( -\log \sum_{i \text{ eligible}, y_i = y} w_i \) in log space, regression MSE; early stopping on the validation loss
+or error (`stop_metric`). The whole training set sits on the device. Main space (`wide`): PLR on, `n_frequencies`
+integer uniform [16, 96], `frequency_scale` log-uniform [0.01, 10], `d_embedding` integer uniform [16, 32], `dim`
+{128, 256, 512}, `n_blocks` {0, 1, 2}, `dropout` uniform [0, 0.5], `lr` log-uniform [1e-4, 1e-2], `weight_decay`
+log-uniform [1e-6, 1e-3], \( \tau \) log-uniform [0.1, 4], `learn_tau` {off, on}, `case_bias` {off, on} (searched, not
+fixed; plan section 6 item 6), `lr_bias` log-uniform [1e-3, 1e-1] when the bias is on, `sample_rate` 1.0 (all cases)
+with probability 0.25 else uniform [0.05, 0.6], `batch_size` {128, 256, 512}, `stop_metric` {loss, error}.
+
+The plan asks for 48 random configurations; S1-1 draws 32 so that `wide` selects from as many configurations as the
+32-configuration `ac` grid (equal-count rule). The plan's "weighted Euclidean distance with global diagonal weights"
+is the plain Euclidean distance after the final BatchNorm, whose affine scale is that diagonal weight in eval mode.
+AdamW's weight decay also acts on the encoder's BatchNorm and Linear biases (as in ModernNCA).
+
+**Factorial (`wide_fact`, the H1 test):** PLR {off, on} x width (`dim`) {32, 256} x (AdamW weight decay + dropout)
+{off: both 0, on: the drawn values}. Configuration index j (8 per cell) draws every other value once from the main
+space (with `n_blocks` {1, 2}, so dropout acts) and is shared by the 8 cells (paired cells). Each factor level is the
+union of its 4 cells: 32 configurations per level, equal counts.
+
+**`nnknn_ac_hyg`** (S1-4, training-loop hygiene only, the ac model unchanged): `stop_metric` {loss, error},
+`case_bias` {on, off} (off: the biases stay at the warm-start constant, which the softmax ignores), `learn_tau` {off,
+on} (a log-scale parameter at `lr_case`, no decay; `base.tau` follows it), `clip` {total 0.5 (ac), each optimizer
+group 1.0, none}, and the wider ranges \( \tau \) log-uniform [0.0625, 8], `lr_case` log-uniform [1e-3, 1e-1], S {1, 2,
+4, 8}, representation {raw, mlp}. With the ac settings the loop is `allcase_fix.train` step for step (tested). Not
+included from the plan's S1-4 list: the learning-rate schedule, Adam \( \beta_2 = 0.95 \) and an L2 penalty on the
+per-case parameters (left for a later declared arm). A "drop" verdict for S1-4 therefore does not refute H5 as the
+plan words it (`summary.md` says so). The clip set adds `total 0.5` (the ac setting) to the plan's options.
+
+**`nnknn_acd`** (S1-7): `allcase_fix.build` and `allcase_fix.train` unchanged with the ac switches and `loo =
+id_or_distance` (a case at learned distance below 1e-8 from a training query is also left out). This is the switch set
+of `nnknn_aa_idd` (audit ablation), which was evaluated on seeds 50-52 with each task's fixed ac candidate; `nnknn_acd`
+is the development-seed arm with the ac grid re-selected. No new code path.
+
+### 9.3 Decision rules (development-seed scoring rows; thresholds from the plan, our choice)
+
+| rule | comparison | keep / conclusion when |
+|---|---|---|
+| S1-1 (a) | `wide_rf` vs `ac_rf` (32 vs 32, finalists + pair RF) | GMR \( \le 0.95 \) |
+| S1-1 (b) | `wide_rf` vs ModernNCA-q (the S0-2 refit, retrieval only) | GMR \( \le 1.00 \), else "another ModernNCA" |
+| S1-1 factorial | factor on vs off (32 vs 32 configurations, each of PLR, width, AdamW + dropout) | GMR \( \le 0.97 \): the factor is a component of H1 |
+| S1-4 | `ac_hyg` (first 32) vs `ac` (32) | GMR \( \le 0.98 \) |
+| S1-4 budget | `ac_hyg` 100 vs `ac_hyg` 32 (same scoring rows) | GMR \( \le 0.97 \): budget matters, the final comparison uses 100 |
+| S1-7 | `acd` vs `ac` (32 vs 32) | GMR \( \le 0.98 \); per-task errors of car, tabarena_363705, regression wine listed |
+
+Reference rows (no rule): `wide` vs `ac` and `wide` vs ModernNCA-q (retrieval only), `ac_rf` vs `ac`, `wide_rf` vs
+`wide`. W/T/L and GMR are those of section 5 (`tools/t1_pair_gate.compare` on the scoring-row errors). Caveat for
+S1-1 (b): ModernNCA-q's configuration was chosen by its own grid on the validation rows of both development seeds, so
+that comparison does not have separate selection and scoring rows on the ModernNCA side, and the S0-2 refit
+early-stopped on all validation rows of its seed. ModernNCA-q is read on the same half-B scoring rows as `wide_rf`;
+both of these favour ModernNCA, so they make rule (b) harder to pass, not easier.
+
+### 9.4 Units
+
+`runs/t1/sota_gap_20261213_r760/<task>/<family>/<stage>/<cid>/s<seed>` (stage `s1`, the factorial `s1f`): per-epoch
+numbers as TensorBoard steps, `validation_prediction` / `validation_target`, records `row` and `scores` (rows all / A /
+B), state `model` (weights and info; every unit keeps its weights). Pair RF: `runs/t1/<study>/s1rf_<arm>/<task>/
+<cid>_{ctx,rf_l0,rf_l1,preds}/s<seed>` (the Stage 0 unit functions). Timing: `runs/t1/<study>/s1timing/
+tabarena_363681/<arm>/<cid>_<device>_e<epochs>/s20`. `summarize --stage 1` reads these only and writes
+`results/t1/<study>/stage1/` (`choices.csv`, `comparisons.csv`, `scoring_errors.csv`, `timing.csv`, `missing.csv`,
+`summary.md`; exit 2 while a unit is missing). A unit is not checkpointed inside its fit: a killed fit restarts.
+
+### 9.5 Jobs and estimated cost (estimates, not measured; focus 12 + guard 4, plus tabarena_363705 for `ac` / `acd`, 2 seeds)
+
+| arm | job lines | estimate |
+|---|---|---|
+| `ac` | 52 (task x seed x chunk of at most about 4 h; 12 of them tabarena_363705) | about 128 CPU-h (89 + 39 for tabarena_363705) |
+| `acd` | 52 | about 128 CPU-h |
+| `ac_hyg` | 122 | about 420 CPU-h (likely low: lr up to 0.1 and S up to 8 may run to the 300-epoch cap) |
+| `wide` | 1 sequential `--device cuda` line | about 12 GPU-h (a guess; replace by the timing run) |
+| `wide_fact` | 1 sequential `--device cuda` line | about 24 GPU-h (a guess) |
+| `ac_rf` | 192 (task x seed x finalist index 0..5; an index past the finalists does nothing) | at most about 92 CPU-h |
+| `wide_rf` | 192 | at most about 300 CPU-h (pair forests on 128-512-d embeddings are costly) |
+
+CPU estimates scale the recorded r760 `nnknn_ac` fit seconds of each task (`allcase_fix_20261206_r760`) by 1.3 (1.5 more
+for hygiene configurations); the GPU numbers assume about 120 epochs of 0.01 s steps. Order: timing lines first; then
+`ac`, `acd`, `ac_hyg` (CPU queue) and `wide`, `wide_fact` (GPU, one process at a time on the shared H100); `ac_rf` /
+`wide_rf` after their screens (`jobs` prints a warning for them: a line queued before its screen is complete stops
+with "screen units missing"); `summarize --stage 1` last. Job files are separate per arm (no dependencies in the
+queue). GPU job names carry a short hash of their task list, so two task lists of the same size do not collide in the
+append-only r760 queue. CPU lines use `--threads 1`; the r760 budget of 32 is their only throttle, so the CPU timing
+line of `wide` should not run alongside many other lines.
