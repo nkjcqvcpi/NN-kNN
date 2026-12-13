@@ -1127,6 +1127,110 @@ def topk_scores(sc, preds, task_type, options, k) -> dict:
     return out
 
 
+# DECLARATION section 12: selection rules that never read the scoring rows (seed s half B); summary only
+SEL_RULES = ("selA", "selAB", "selAB_top5", "greedy")
+SEL_RULE_CANDIDATES = ("top5",) + SEL_RULES   # with the cross-seed pick itself (GMR 1 vs itself, never <= 0.97)
+SEL_RULE = dict(arm="wide2", threshold=0.97, guard_arm="mnca_s1", guard=1.00, fallback="top5")
+GREEDY_PICKS = 10
+
+
+def ranked_selection(sc, s, options, rule) -> list[int]:
+    """Indices of ``options`` in the order of ``rule`` for scoring seed ``s``: ``selA`` on seed s's own half A
+    (error, loss, declared order), ``selAB`` / ``selAB_top5`` on the mean of that rank and the rank on the other
+    seed's half B, ties by the other seed's half-B error then declared order. Only configurations with a finite
+    error on every selection row set are ranked. Seed s's half B is never read."""
+    own = lambda i: sc[s][options[i]][EARLY_STOP_ROWS]   # noqa: E731
+    ok = [i for i in range(len(options)) if math.isfinite(own(i)["err"])]
+    by_a = sorted(ok, key=lambda i: sg.selection_key(own(i), i))
+    if rule == "selA":
+        return by_a
+    o = other_seed(s)
+    oth = lambda i: sc[o][options[i]][SELECT_ROWS]   # noqa: E731
+    ok = [i for i in ok if math.isfinite(oth(i)["err"])]
+    ra = {i: r for r, i in enumerate(x for x in by_a if x in ok)}
+    rb = {i: r for r, i in enumerate(sorted(ok, key=lambda i: sg.selection_key(oth(i), i)))}
+    return sorted(ok, key=lambda i: ((ra[i] + rb[i]) / 2, oth(i)["err"], i))
+
+
+def greedy_members(sc_s, p, y, task_type, a, options) -> list[str] | None:
+    """Caruana-style greedy selection with replacement on seed s's own half A (``a``): start from the best single
+    configuration there (``ranked_selection`` selA order), then add the configuration that most lowers the half-A
+    error of the averaged prediction (ties by declared order), at most ``GREEDY_PICKS`` picks, stop when no pick
+    lowers it. The pool is every configuration with a finite half-A error; None when a pool member has no finite
+    stored prediction (the cell is then inf, as in section 11), so the choice never depends on the scoring rows."""
+    pool = [i for i in range(len(options)) if math.isfinite(sc_s[options[i]][EARLY_STOP_ROWS]["err"])]
+    if not pool or any(p.get(options[i]) is None for i in pool):
+        return None
+    pool.sort(key=lambda i: sg.selection_key(sc_s[options[i]][EARLY_STOP_ROWS], i))
+    pa = {i: np.asarray(p[options[i]], dtype=np.float64)[a] for i in pool}
+    picks, total = [pool[0]], pa[pool[0]].copy()
+    best = sg.score_rows(total, np.asarray(y)[a], task_type)["err"]
+    while len(picks) < GREEDY_PICKS:
+        errs = [(sg.score_rows((total + pa[i]) / (len(picks) + 1), np.asarray(y)[a], task_type)["err"], i)
+                for i in sorted(pool)]
+        err, i = min(errs)
+        if not err < best:
+            break
+        picks.append(i)
+        total += pa[i]
+        best = err
+    return [options[i] for i in picks]
+
+
+def selection_scores(sc, preds, task_type, options, rule) -> dict:
+    """{scoring seed s: half-B score of ``rule`` (``SEL_RULES``)}: pick-1 (selA, selAB), the mean of the best five
+    (selAB_top5, averaged as ``topk_scores``) or the greedy ensemble (members repeated by their pick count). A kept
+    member without a finite prediction on seed s makes the cell inf; no member is dropped or replaced."""
+    out = {}
+    for s in sg.DEV_SEEDS:
+        y, p = preds[s]
+        a, b = sg.val_halves(y, task_type, s)
+        if rule == "greedy":
+            members = greedy_members(sc[s], p, y, task_type, a, options)
+            on = f"{s}:{EARLY_STOP_ROWS}"
+        else:
+            r = ranked_selection(sc, s, options, rule)
+            members = [options[i] for i in r[:5 if rule.endswith("_top5") else 1]]
+            on = f"{s}:{EARLY_STOP_ROWS}" if rule == "selA" else f"{s}:{EARLY_STOP_ROWS}+{other_seed(s)}:{SELECT_ROWS}"
+        if members and all(p.get(c) is not None for c in members):
+            score = sg.score_rows(np.mean([p[c] for c in members], axis=0), y, task_type, b)
+        else:
+            score = dict(err=math.inf, wrong=None, loss=math.inf, n=int(len(b)))
+        out[s] = dict(score, option=f"{rule}:" + ("+".join(members) if members is not None else "unusable pool"),
+                      selected_on=on, members=len(members or []))
+    return out
+
+
+def selection_rule_verdict(cells, tasks) -> tuple[str, str]:
+    """(verdict, note) of the pre-stated section 12 rule, read literally: first take the candidate with the lowest
+    GMR vs the cross-seed pick on ``SEL_RULE['arm']`` (the pick itself counts with GMR 1; ties by candidate order),
+    then check it: its GMR <= the threshold and the same rule's mnca_s1 GMR <= the guard. If it fails either, top5
+    stays (no second candidate is tried). "incomplete" when a needed comparison is missing. As everywhere,
+    ``compare`` leaves an inf cell out of the GMR (it counts only as a W/T/L loss); the note gives how many tasks
+    had a finite log ratio."""
+    arm, g = SEL_RULE["arm"], SEL_RULE["guard_arm"]
+    found = []
+    for r in SEL_RULE_CANDIDATES:
+        c = comparison(cells, f"{arm}_{r}", arm, tasks, "")
+        if c is None or c["gmr"] is None or not math.isfinite(c["gmr"]):
+            return "incomplete", f"{r}: comparison missing"
+        found.append((c["gmr"], len(found), r, c))
+    lowest = min(found, key=lambda x: x[:2])
+    if 1.0 < lowest[0]:   # the cross-seed pick itself (GMR 1 vs itself) is the lowest; it never passes
+        return SEL_RULE["fallback"], f"lowest is the cross-seed pick (best candidate GMR {lowest[0]:.4f})"
+    gmr, _, r, c = lowest
+    cg = comparison(cells, f"{g}_{r}", g, tasks, "")
+    if cg is None or cg["gmr"] is None or not math.isfinite(cg["gmr"]):
+        return "incomplete", f"{g}_{r}: comparison missing"
+
+    def fin(x):
+        return f"{sum(math.isfinite(t['log_ratio']) for t in x['per_task'])}/{x['tasks']} finite"
+    note = f"lowest {r}: GMR {gmr:.4f} ({fin(c)}), {g}_{r} GMR {cg['gmr']:.4f} ({fin(cg)})"
+    if gmr <= SEL_RULE["threshold"] and cg["gmr"] <= SEL_RULE["guard"]:
+        return r, note
+    return SEL_RULE["fallback"], note + "; fails"
+
+
 def fact_options(cells_of: dict, factor: str, level) -> list[str]:
     return [cid for cid, cell in cells_of.items() if cell is not None and cell[factor] == level]
 
@@ -1210,6 +1314,14 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
                                              selected_on=v["selected_on"], option=v["option"], err=v["err"],
                                              loss=v["loss"], n=v["n"], n_options=len(opts),
                                              rows=f"select {SELECT_ROWS}, score {SCORE_ROWS}") for s, v in tk.items()]
+                    for rule in SEL_RULES:   # DECLARATION 12: selection rules that never read seed s half B
+                        sl = selection_scores(sc, pr, sg.task_type_of(stem), opts, rule)
+                        cells[(f"{arm}_{rule}", stem)] = {s: m.cell(v) for s, v in sl.items()}
+                        choice_rows += [dict(arm=f"{arm}_{rule}", task=stem, scoring_seed=s,
+                                             selected_on=v["selected_on"], option=v["option"], err=v["err"],
+                                             loss=v["loss"], n=v["n"], n_options=len(opts),
+                                             rows=f"select {v['selected_on']}, score {SCORE_ROWS}")
+                                        for s, v in sl.items()]
             if arm == "mnca_s1" and (w := par_index(study, stem, root)) is not None:
                 add("mnca_s1_w", stem, sc, [order[w]])   # the recorded winner's grid point alone (no selection)
         if stem in scope("wide2_par"):
@@ -1315,6 +1427,26 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
             comp(f"{arm}_top{k}", f"mnca_s1_top{k}", f"11: {arm} top-{k} vs mnca_s1 top-{k} (same treatment)")
             comp(f"{arm}_top{k}", "mnca_s1", f"11: {arm} top-{k} vs mnca_s1 (pick-1, the fair reference)")
             comp(f"{arm}_top{k}", "tabpfn8_B", f"11: {arm} top-{k} vs the S0-7 TabPFN v2 line on the same rows")
+    # ---- DECLARATION section 12: selection rules that never read the scoring rows (exploratory; one rule)
+    for arm in SPREAD_ARMS:
+        for rule in SEL_RULES:
+            comp(f"{arm}_{rule}", arm, f"12: {arm} {rule} vs its cross-seed pick-1")
+            comp(f"{arm}_{rule}", f"{arm}_top5", f"12: {arm} {rule} vs its top-5 (cross-seed)")
+    for arm in ("wide2", "be"):
+        for rule in SEL_RULES:
+            comp(f"{arm}_{rule}", f"mnca_s1_{rule}", f"12: {arm} {rule} vs mnca_s1 {rule} (same treatment)")
+            comp(f"{arm}_{rule}", "mnca_q", f"12: {arm} {rule} vs ModernNCA-q (leaky reference)")
+            comp(f"{arm}_{rule}", "tabpfn8_B", f"12: {arm} {rule} vs the S0-7 TabPFN v2 line on the same rows")
+    for arm in ("wide", "wide2", "be"):
+        comp(f"{arm}_top5", "mnca_q", f"12: {arm} top-5 vs ModernNCA-q (leaky reference)")
+    sel, note = selection_rule_verdict(cells, rule_tasks)
+    comps.append(dict(A=f"{SEL_RULE['arm']}_<rule>", B=SEL_RULE["arm"], scope="12: selection rule for later rounds",
+                      tasks=len(rule_tasks), wtl="-", gmr=None,
+                      rule=f"take the lowest GMR vs the pick among the pick, {', '.join(SEL_RULE_CANDIDATES)}; "
+                           f"it wins if that GMR <= {SEL_RULE['threshold']:.2f} and {SEL_RULE['guard_arm']}_<rule> "
+                           f"vs {SEL_RULE['guard_arm']} <= {SEL_RULE['guard']:.2f}, else {SEL_RULE['fallback']}; "
+                           f"inf cells are left out of a GMR ({note})",
+                      threshold=SEL_RULE["threshold"], verdict=sel))
 
     fmt = m._f
     m.write_csv(out_dir / "choices.csv", choice_rows)
@@ -1351,6 +1483,10 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
           "<arm>_top3 / _top5 / _top8 (DECLARATION section 11, summary only): for scoring seed s the 32 screen "
           "configurations are ranked on the other seed's half B and the mean prediction of the best k is scored on "
           "seed s's half B (regression mean value, classification mean class probability, then argmax).", "",
+          "<arm>_selA / _selAB / _selAB_top5 / _greedy (DECLARATION section 12, summary only): selA ranks on seed "
+          "s's own half A (the early-stopping half, a mild optimistic reuse), selAB on the mean of that rank and the "
+          "other seed's half-B rank, greedy is a Caruana ensemble (at most 10 picks with replacement) on seed s's own "
+          "half A; every one is scored on seed s's half B and none reads it to choose.", "",
           "| A | vs B | scope | tasks | W/T/L | GMR (A/B) | rule | verdict |", "|---|---|---|---:|---|---:|---|---|"]
     md += [f"| {c['A']} | {c['B']} | {c['scope']} | {c['tasks']} | {c['wtl']} | {fmt(c['gmr'])} | {c['rule']} | "
            f"{c['verdict']} |" for c in comps]

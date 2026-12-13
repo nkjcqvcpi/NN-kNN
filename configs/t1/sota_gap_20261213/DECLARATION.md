@@ -555,3 +555,47 @@ verdicts: `wide`, `wide2`, `be`, `mnca_s1`), and \( k \) is fixed or dropped for
 `screen_spread.csv` and all earlier rows are unchanged; `choices.csv` gets the top-k rows (option `top<k>:` followed by
 the member configurations; `n_options` is the size of the pool, 32, and the members are the `+`-joined ids, at most \( k
 \)).
+
+## 12. Selection rules that never read the scoring rows (summary only; declared 2026-12-13, before any section 12 number was computed)
+
+Status: exploratory development, our choice, not a PI decision; development seeds 20, 21 only. Declared after the
+section 11 numbers had been read: the best of 32 on a seed's own half B beats the reference (GMR 0.92), the cross-seed
+pick loses (GMR 1.143), the pick ranks about 10 of 32 on the scoring seed (median), and top-5 averaging recovers 4.5%.
+Selection is the weak step. No unit is trained; `summarize --stage 1` computes the arms below from the stored
+`validation_prediction` / `validation_target` arrays and the recorded half-A / half-B scores, for `wide`, `wide2`, `be`
+and `mnca_s1` (the baseline gets identical treatment). For scoring seed \( s \) with other seed \( s' \):
+
+- `<arm>_selA`: rank by seed \( s \)'s own half-A error (then loss, then declared order); pick-1.
+- `<arm>_selAB`: rank by the mean of the two ranks (own half A, seed \( s' \) half B), ties by seed \( s' \) half-B
+  error, then declared order; pick-1.
+- `<arm>_selAB_top5`: the mean prediction of the best five under the selAB ranking (averaged as in section 11).
+- `<arm>_greedy`: Caruana-style greedy ensemble selection with replacement on seed \( s \)'s own half A: start from the
+  best single configuration there (selA order), add the configuration that most lowers the half-A error of the averaged
+  prediction (ties by declared order), at most 10 picks, stop when no pick lowers it; a member counts once per pick.
+  The starting configuration is ranked as selA (error, then loss, then declared order); later picks compare the
+  half-A error only. On classification the error is the 0/1 error, so greedy often stops after one or two picks and
+  is expected to sit close to selA there.
+
+Every arm is scored on seed \( s \)'s half B, and none of the rules reads those rows to choose. selA and greedy reuse
+half A, the half each unit early-stopped on; this is a mild optimistic reuse, applied equally to all four arms. A
+configuration is ranked only with a finite error on every row set the rule ranks on; a kept member without a finite
+stored prediction on seed \( s \) makes the cell inf (section 11 rule; no member is dropped or replaced). For greedy, a
+pool member (finite half-A error) without a finite stored prediction makes the cell inf, even a member that greedy
+would never pick; this makes greedy stricter than selA, selAB and selAB_top5 (charged only for a kept member), and it
+is the same for all four arms. A stored prediction counts as non-finite when any of its validation rows is, including
+seed \( s \)'s half-B rows; this changes only the score (the cell becomes inf), never which members are chosen.
+
+Rows (`comparisons.csv`, all reference rows): each new arm vs `<arm>` (the cross-seed pick) and vs `<arm>_top5`; for
+`wide2` and `be`, each new arm vs the same-named `mnca_s1` arm, vs `mnca_q` (leaky reference) and vs `tabpfn8_B`; and
+`wide_top5`, `wide2_top5`, `be_top5` vs `mnca_q` (leaky reference). One pre-stated rule, one row (`wide2_<rule>` vs
+`wide2`, verdict = the chosen rule): the selection rule for later rounds is the one among {cross-seed pick, top5, selA,
+selAB, selAB_top5, greedy} with the lowest GMR vs the cross-seed pick on `wide2`, provided that GMR is <= 0.97 and the
+same rule's `mnca_s1_<rule>` vs `mnca_s1` GMR is <= 1.00; otherwise top5 stays (with its section 11 rule). Read
+literally: first take the single candidate with the lowest GMR (ties by the order listed), then check both conditions
+on it; if it fails either, top5 stays and no other candidate is tried. The cross-seed pick has GMR 1 against itself,
+so it never qualifies; if it is the lowest, top5 stays. As in section 11, `tools/t1_pair_gate.compare` leaves a task
+whose cell is inf out of the GMR (the task counts only as a W/T/L loss), so a rule that diverges on some tasks has its
+GMR taken over fewer tasks; the rule row's note gives the number of tasks with a finite log ratio for the candidate
+and for its `mnca_s1` guard. Existing rows
+and files are unchanged; `choices.csv` gets the new rows (option `<rule>:` and the `+`-joined members, `selected_on`
+naming the seeds and halves read).
