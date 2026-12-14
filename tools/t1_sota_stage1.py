@@ -13,6 +13,12 @@ top-k training rows of each scoring row by the be core's mean attention, and fit
 (S0-6 mechanics, k in {32, 128, 512} chosen on the other seed); ``be_pfn_mix`` (summary only) averages it with the be
 pick-1. Rows: half B capped at 500 per seed; every round-3 comparison is on those rows. Its file is stage1/be_pfn.json.
 
+Round 6 (DECLARATION section 16): ``bea`` is the family ``nnknn_bea`` (``nnknn_be`` plus an adaptation network trained
+jointly with the retrieval, model/t1/nnknn_wide2.py) on the same 32 hyperparameter draws as ``be`` (paired; the
+configuration ids differ only by the family's fixed adaptation settings ``nnknn_wide2.ADAPT_FIXED``), the 16 Stage 1
+tasks, the development seeds, the be run, timing and job path. Its file is stage1/bea.json; the earlier files are
+unchanged (``config_files`` without ``rounds`` still gives exactly the round 1-3 set).
+
 Exploratory, our choice, not a PI decision (configs/t1/sota_gap_20261213/DECLARATION.md section 9; plan
 reports/2026-12-13-nnknn-vs-sota-diagnosis.md section 4.2). Driven through tools/t1_sota_gap.py (``configs --arm``,
 ``run --arm``, ``jobs --arm``, ``timing``, ``summarize --stage 1``); this module holds the logic. Families:
@@ -110,10 +116,16 @@ BE_SPACE = dict(WIDE2_SPACE, members="8 for even configuration index j, 16 for o
 PAR_SPACE = dict(rule="nnknn_wide2.parity_params of each point of the ModernNCA-q grid; per task only the point of "
                       "the recorded native_baselines_20261208 modernnca_q winner is run (one option)",
                  grid_source=MNCA_GRID_SOURCE)
-GPU_FAMILIES = ("nnknn_wide", "nnknn_wide2", "nnknn_be")
-W2_FAMILIES = ("nnknn_wide2", "nnknn_be")
+GPU_FAMILIES = ("nnknn_wide", "nnknn_wide2", "nnknn_be", "nnknn_bea")
+W2_FAMILIES = ("nnknn_wide2", "nnknn_be", "nnknn_bea")
 MNCA_SKIP = ("classification__tabarena_363702",)   # no numeric column: modernnca_q equals modernnca (not applicable)
 THRESHOLDS_R2 = dict(parity=(0.97, 1.03), be_vs_wide2=0.98, rf_vs_ac_rf=0.95, rf_vs_mnca=1.00)
+
+# ---- round 6 (DECLARATION section 16): be with a jointly trained adaptation step (family nnknn_bea)
+DECLARATION_R6 = "configs/t1/sota_gap_20261213/DECLARATION.md#16"
+THRESHOLDS_R6 = dict(bea_vs_be=0.98)
+BEA_COST = 2.0          # per-unit cost of nnknn_bea relative to nnknn_be (a guess until the timing line has run)
+R6_SUMMARY_ARMS = ("bea",)   # get the section 11 / 12 summary-only arms (top-k, selection rules) like SPREAD_ARMS
 
 ARMS = {
     "ac": dict(family="nnknn_ac", stage="s1", kind="screen", device="cpu", plan="parent of S1-1, S1-4, S1-7",
@@ -145,6 +157,10 @@ ARMS = {
     "wide2_rf": dict(kind="rf", of="wide2", round=2, plan="round 2 (wide2 + pair RF)",
                      role="pair RF on the wide2 finalists"),
     "be_rf": dict(kind="rf", of="be", round=2, plan="round 2 (be + pair RF)", role="pair RF on the be finalists"),
+    "bea": dict(family="nnknn_bea", stage="s1", kind="screen", device="cuda", round=6,
+                plan="round 6 adaptation (DECLARATION section 16)",
+                role="be plus an adaptation network delta(q, i) on [h_q - h_i, h_q, h_i] trained jointly with the "
+                     "retrieval (each case contributes y_i + delta), paired with the be configurations"),
     "be_pfn": dict(kind="pfn", of="be", device="cuda", round=3, plan="round 3 hybrid route (DECLARATION section 13)",
                    role="TabPFN v2 (8 estimators, raw columns) fitted per query on the top-k cases of the be pick's "
                         "mean-attention retrieval, k in {32, 128, 512} chosen cross-seed (S0-6 mechanics)"),
@@ -279,6 +295,12 @@ def be_configs() -> list[dict]:
     return [dict(p, members=BE_MEMBERS[j % 2]) for j, p in enumerate(wide2_configs())]
 
 
+def bea_configs() -> list[dict]:
+    """be configuration j with the fixed adaptation settings (``nnknn_wide2.ADAPT_FIXED``): paired with be."""
+    from model.t1.nnknn_wide2 import ADAPT_FIXED
+    return [dict(p, **ADAPT_FIXED) for p in be_configs()]
+
+
 def mnca_grid() -> dict:
     """The recorded ModernNCA-q grid (``grids.modernnca_q`` of native_baselines_20261208; the same in its 4 yamls)."""
     import yaml
@@ -339,6 +361,8 @@ def arm_entries(arm: str) -> list[dict]:
         rows = [dict(params=p) for p in wide2_configs()]
     elif arm == "be":
         rows = [dict(params=p, paired_with=config_id(w)) for p, w in zip(be_configs(), wide2_configs())]
+    elif arm == "bea":
+        rows = [dict(params=p, paired_with=config_id(b)) for p, b in zip(bea_configs(), be_configs())]
     elif arm == "mnca_s1":
         rows = [dict(params=p) for p in mnca_configs()]
     elif arm == "wide2_par":
@@ -364,7 +388,7 @@ def arm_entries(arm: str) -> list[dict]:
 def arm_document(arm: str) -> dict:
     a = ARMS[arm]
     space = {"ac": AC_GRID, "acd": AC_GRID, "ac_hyg": HYG_SPACE, "wide": WIDE_SPACE, "wide_fact": FACT_SPACE,
-             "wide2": WIDE2_SPACE, "be": BE_SPACE, "wide2_par": PAR_SPACE,
+             "wide2": WIDE2_SPACE, "be": BE_SPACE, "wide2_par": PAR_SPACE, "bea": bea_space(),
              "mnca_s1": dict(grid=mnca_grid() if arm == "mnca_s1" else None, grid_source=MNCA_GRID_SOURCE)}[arm]
     entries = arm_entries(arm)
     doc = dict(study=sg.STUDY, status=sg.STATUS, arm=arm, family=a["family"], stage=a["stage"], plan_item=a["plan"],
@@ -373,7 +397,22 @@ def arm_document(arm: str) -> dict:
                equal_count=N_EQUAL, configs=records.jsonable(entries))
     if a.get("round") == 2:
         doc.update(round=2, declaration=DECLARATION_R2, tasks=list(arm_tasks(arm)))
+    elif a.get("round") == 6:
+        doc.update(round=6, declaration=DECLARATION_R6, tasks=list(arm_tasks(arm)), paired_arm="be",
+                   thresholds=THRESHOLDS_R6)
     return doc
+
+
+def bea_space() -> dict:
+    from model.t1.nnknn_wide2 import ADAPT_FIXED
+    return dict(BE_SPACE, **ADAPT_FIXED,
+                adaptation="delta(q, i) = Linear(H, out)(Dropout(ReLU(Linear(3 dim, H)([h_q - h_i, h_q, h_i])))), "
+                           "H = round(adapt_frac x d_block), dropout = the block's, last layer zero-initialised; "
+                           "on each member's top adapt_topk cases by attention weight (delta = 0 on the rest), in "
+                           "training and at inference; regression y_i + delta (standardised target), classification "
+                           "softmax(adapt_scale onehot(y_i) + delta); trained in the encoder's AdamW group",
+                pairing="be configuration j plus the fixed adaptation settings (configuration ids differ only by "
+                        "them; the family differs in the unit path)")
 
 
 def stage1_plan_r2() -> dict:
@@ -411,19 +450,25 @@ def stage1_plan() -> dict:
                 timing=dict(task=TIMING_TASK, seed=TIMING_SEED, configs=TIMING_CONFIGS, epochs=TIMING_EPOCHS))
 
 
-def config_files() -> dict:
-    """{path: text} of every Stage 1 configuration file."""
+ALL_ROUNDS = (1, 2, 3, 6)
+
+
+def config_files(rounds=(1, 2, 3)) -> dict:
+    """{path: text} of the Stage 1 configuration files of ``rounds`` (rounds 1-3 by default: that file set is pinned
+    by the earlier tests; ``write_or_check`` covers every round). plan.json and plan_r2.json are always included."""
     d = tsg().PACK / STAGE1_DIR
     out = {d / "plan.json": json.dumps(stage1_plan(), indent=1, default=float) + "\n",
            d / "plan_r2.json": json.dumps(stage1_plan_r2(), indent=1, default=float) + "\n"}
     for arm in SCREEN_ARMS:
-        out[d / f"{arm}.json"] = json.dumps(arm_document(arm), indent=1, default=float) + "\n"
-    out[d / "be_pfn.json"] = json.dumps(pfn_document(), indent=1, default=float) + "\n"
+        if ARMS[arm].get("round", 1) in rounds:
+            out[d / f"{arm}.json"] = json.dumps(arm_document(arm), indent=1, default=float) + "\n"
+    if 3 in rounds:
+        out[d / "be_pfn.json"] = json.dumps(pfn_document(), indent=1, default=float) + "\n"
     return out
 
 
 def write_or_check(check: bool, arms=None) -> int:
-    files = config_files()
+    files = config_files(rounds=ALL_ROUNDS)
     if arms:
         keep = {f"{a}.json" for a in arms} | {"plan.json", "plan_r2.json"}
         files = {p: t for p, t in files.items() if p.name in keep}
@@ -1299,6 +1344,7 @@ def config_seconds(arm, stem) -> float:
     nnknn_wide on the GPU: 120 epochs x (steps x 0.01 s + 0.02 s) + 30 s, a guess to be replaced by the timing run.
     Round 2 (guesses, to be replaced by the timing run): nnknn_wide2 150 epochs x (0.05 s + steps x 0.02 s) + 20 s
     with ModernNCA's max(2, ceil(N / 1024)) steps per epoch; nnknn_be the same x 3 (12 members on average);
+    nnknn_bea (round 6) the nnknn_be per-epoch part x ``BEA_COST``;
     modernnca_q (mnca_s1, CPU, one thread): S0-2's per-epoch cost (``t1_native_baselines``' recorded accel hours of
     the task / 3 per epoch) x 110 epochs x 1.2."""
     n, _, fit, _, _ = tsg()._sizes(stem)
@@ -1307,6 +1353,8 @@ def config_seconds(arm, stem) -> float:
         return 30.0 + 120 * (math.ceil(n / 256) * 0.01 + 0.02)
     if family in W2_FAMILIES:
         steps = max(2, math.ceil(n / 1024))
+        if family == "nnknn_bea":
+            return 20.0 + 150 * (0.05 + 0.02 * steps) * 3.0 * BEA_COST
         return 20.0 + 150 * (0.05 + 0.02 * steps) * (3.0 if family == "nnknn_be" else 1.0)
     if family == "modernnca_q":
         from tools import t1_native_baselines as nbt
@@ -1686,7 +1734,7 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
                         add(f"fact_{factor}_{level}", stem, sc, fact_options(fact_cells_of, factor, level))
             else:
                 add(arm, stem, sc, order[:N_EQUAL])
-            if arm in SPREAD_ARMS:
+            if arm in SPREAD_ARMS + R6_SUMMARY_ARMS:
                 rows_5a, oracle = screen_spread(arm, stem, sc, order[:N_EQUAL])
                 spread += rows_5a
                 if len(oracle) == len(sg.DEV_SEEDS):
@@ -1853,6 +1901,24 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
     comp("be_pfn", "mnca_q" + R, "13: be_pfn vs ModernNCA-q (leaky reference), rows R")
     comp("be_pfn", "mnca_s1" + R, "13: be_pfn vs mnca_s1 (pick-1, the fair reference), rows R")
     comp("be_pfn_mix", "mnca_s1" + R, "13: be_pfn_mix vs mnca_s1 (pick-1, the fair reference), rows R")
+    # ---- DECLARATION section 16 (round 6): bea = be + a jointly trained adaptation step, paired configurations
+    thr6 = THRESHOLDS_R6["bea_vs_be"]
+    reg6 = [t for t in rule_tasks if sg.task_type_of(t) == "regression"]
+    cls6 = [t for t in rule_tasks if sg.task_type_of(t) == "classification"]
+    comp("bea", "be", "16 rule: bea vs be (paired configurations), all tasks",
+         f"GMR <= {thr6:.2f}: keep and carry to the evaluation seeds; else H7 not supported in this form", thr6,
+         ("keep", "H7 not supported"))
+    comp("bea", "be", "16 secondary (pre-stated): bea vs be, regression tasks",
+         f"GMR <= {thr6:.2f}: the adaptation step helps on regression (secondary reading, does not decide)", thr6,
+         ("helps on regression", "not shown"), on=reg6)
+    comp("bea", "be", "16: bea vs be, classification tasks (reference)", on=cls6)
+    comp("bea", "mnca_s1", "16: bea vs the fair reference")
+    comp("bea", "tabpfn8_B", "16: bea vs the S0-7 TabPFN v2 line on the same rows (reference)")
+    for t in ("top5", "selAB_top5"):
+        comp(f"bea_{t}", "tabpfn8_B", f"16: bea {t} vs the S0-7 TabPFN v2 line on the same rows (reference)")
+        comp(f"bea_{t}", f"be_{t}", f"16: bea {t} vs be {t} (same treatment)")
+        comp(f"bea_{t}", "tabpfn8_B", f"16: bea {t} vs the S0-7 TabPFN v2 line, regression tasks", on=reg6)
+        comp(f"bea_{t}", f"be_{t}", f"16: bea {t} vs be {t} (same treatment), regression tasks", on=reg6)
     sel, note = selection_rule_verdict(cells, rule_tasks)
     comps.append(dict(A=f"{SEL_RULE['arm']}_<rule>", B=SEL_RULE["arm"], scope="12: selection rule for later rounds",
                       tasks=len(rule_tasks), wtl="-", gmr=None,
@@ -1913,6 +1979,12 @@ def summarize(study, out_dir=None, root=None, tasks=None) -> int:
           f"predicted every validation row, and `tabpfn8_B{R}` scores that same prediction on R (the unrestricted "
           "`tabpfn8_B` rows above score it on all of half B). be_pfn uses TabPFN v2 as its reuse stage: a result is "
           "a statement about the hybrid, not about NN-kNN alone.", "",
+          "Round 6 (DECLARATION section 16): bea is be plus an adaptation network delta(q, i) trained jointly with the "
+          "retrieval (a learned adaptation step of the model, not a post-hoc stage): each case contributes y_i + delta "
+          "(regression) or softmax(a onehot(y_i) + delta) (classification) on each member's top-K cases by attention "
+          "weight. Same 32 draws as be (paired). Rule: bea vs be on all 16 tasks GMR <= 0.98 keeps it for the "
+          "evaluation seeds; the regression-subset row is the pre-stated secondary reading; bea_top5 / "
+          "bea_selAB_top5 are the section 11 / 12 summary-only arms of bea.", "",
           "| A | vs B | scope | tasks | W/T/L | GMR (A/B) | rule | verdict |", "|---|---|---|---:|---|---:|---|---|"]
     md += [f"| {c['A']} | {c['B']} | {c['scope']} | {c['tasks']} | {c['wtl']} | {fmt(c['gmr'])} | {c['rule']} | "
            f"{c['verdict']} |" for c in comps]

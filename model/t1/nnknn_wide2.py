@@ -53,6 +53,13 @@ inside. ``weights`` = the (mean) attention; for k = 1 ``scores`` = b - d and ``d
 ``distances`` = the member-mean distance, ``query_features`` / ``case_features`` = the member-mean embeddings (the pair
 forest's inputs). The deletion tools renormalise the mean attention over the remaining cases, not each member's (an
 approximation for k > 1, declared).
+
+``nnknn_bea`` (DECLARATION section 16, round 6): ``nnknn_be`` plus an adaptation network ``delta`` trained jointly with
+the retrieval (section "nnknn_bea" at the end of this module). Same encoder, inputs, sampling, loss form and training
+loop (the hooks ``adaptation_parameters``, ``step_extras``, ``predict_rows`` and ``epoch_extras`` of ``WideCBR2`` are
+no-ops for ``nnknn_wide2`` / ``nnknn_be``); each case's contribution to member j's prediction becomes
+``y_i + delta(q, i)`` (regression) or ``softmax(a onehot(y_i) + delta(q, i))`` (classification) on the member's top
+``adapt_topk`` cases by attention weight, ``delta`` = 0 on the rest.
 """
 from __future__ import annotations
 
@@ -71,13 +78,18 @@ from model.t1.modernnca_baseline import MAX_BATCH, MLP_Block, PLREmbeddings
 
 FAMILY = "nnknn_wide2"
 BE = "nnknn_be"
-FAMILIES = (FAMILY, BE)
+BEA = "nnknn_bea"
+FAMILIES = (FAMILY, BE, BEA)
 NonFiniteLoss = nw.NonFiniteLoss
 PLR_KEYS = nw.PLR_KEYS
 PARAMETERS = frozenset({"input", "plr", *PLR_KEYS, "dim", "n_blocks", "block", "d_block", "final_norm", "dropout", "lr",
                         "weight_decay", "tau", "learn_tau", "case_bias", "lr_bias", "sampling", "sample_rate",
                         "batch_size", "encode", "cls_loss", "stop_metric"})
 BE_PARAMETERS = PARAMETERS | {"members"}
+# nnknn_bea's fixed adaptation settings (DECLARATION 16.2): hidden width = adapt_frac x d_block, delta on each member's
+# top adapt_topk cases by attention weight, classification scale a = -ln(1e-7) (the 1e-7 floor of be's loss)
+ADAPT_FIXED = dict(adapt_frac=0.125, adapt_topk=256, adapt_scale=-math.log(MNCA_EPS))
+BEA_PARAMETERS = BE_PARAMETERS | set(ADAPT_FIXED)
 CHOICES = dict(input=("quantile", "standard"), block=("mnca", "plain"), final_norm=("mnca", "always"),
                sampling=("mnca", "uniform"), encode=("separate", "joint"), cls_loss=("mnca", "exact"),
                stop_metric=nw.STOP_METRICS)
@@ -97,8 +109,9 @@ def _is_int(v) -> bool:
 
 
 def check_parameters(params: dict, family: str = FAMILY) -> dict:
-    """The candidate's parameters, validated: exactly ``PARAMETERS`` (``BE_PARAMETERS`` for nnknn_be)."""
-    want = BE_PARAMETERS if family == BE else PARAMETERS
+    """The candidate's parameters, validated: exactly ``PARAMETERS`` (``BE_PARAMETERS`` for nnknn_be,
+    ``BEA_PARAMETERS`` for nnknn_bea)."""
+    want = {BE: BE_PARAMETERS, BEA: BEA_PARAMETERS}.get(family, PARAMETERS)
     if family not in FAMILIES:
         raise ValueError(f"unknown family {family!r}; expected one of {FAMILIES}")
     if set(params) != want:
@@ -141,6 +154,14 @@ def check_parameters(params: dict, family: str = FAMILY) -> dict:
         raise ValueError("sampling mnca fixes the batches (max(2, ceil(N / 1024)) per epoch): batch_size must be null")
     if family == BE and not (_is_int(p["members"]) and p["members"] >= 2):
         raise ValueError("nnknn_be needs an int members >= 2")
+    if family == BEA:
+        if not (_is_int(p["members"]) and p["members"] >= 2):
+            raise ValueError("nnknn_bea needs an int members >= 2")
+        if not (0.0 < float(p["adapt_frac"]) <= 1.0 and _is_int(p["adapt_topk"]) and p["adapt_topk"] >= 1
+                and float(p["adapt_scale"]) > 0):
+            raise ValueError("nnknn_bea needs adapt_frac in (0, 1], an int adapt_topk >= 1 and adapt_scale > 0")
+        if p["cls_loss"] != "mnca":
+            raise ValueError("nnknn_bea trains on the adapted mixture: cls_loss must be mnca")
     return p
 
 
@@ -389,7 +410,8 @@ class WideCBR2(nn.Module):
             scores = self.temperature() * (torch.logsumexp(torch.log_softmax(s, dim=-1), dim=0) - math.log(k))
             dist = d.mean(0)
         return dict(scores=scores, distances=dist, weights=wk.mean(0), member_weights=wk, excluded=excluded,
-                    query_features=q.mean(0), case_features=c.mean(0), case_indices=idx)
+                    query_features=q.mean(0), case_features=c.mean(0), case_indices=idx, member_query_features=q,
+                    member_case_features=c)
 
     def retrieve(self, X: torch.Tensor, *, query_case_ids=None, exclude_identical: bool = False,
                  distance_exclusion: bool = False) -> dict:
@@ -403,6 +425,24 @@ class WideCBR2(nn.Module):
 
     def forward(self, X: torch.Tensor) -> torch.Tensor:
         return self.aggregate(self.retrieve(X)["weights"])
+
+    # -- hooks of the training loop (no-ops here; ``AdaptiveCBR`` overrides them)
+
+    def adaptation_parameters(self) -> list:
+        """Parameters trained in the encoder's AdamW group besides the encoder's own (none here)."""
+        return []
+
+    def step_extras(self, r: dict) -> dict:
+        """A training step's retrieval as ``task_loss`` reads it (unchanged here)."""
+        return r
+
+    def epoch_extras(self) -> dict:
+        """Extra numbers for the epoch's history record (none here)."""
+        return {}
+
+    def predict_rows(self, Xin: torch.Tensor) -> torch.Tensor:
+        """The prediction of encoder-input rows (one chunk)."""
+        return self.aggregate(self.retrieve_in(Xin)["weights"])
 
     def eval_rows(self) -> int:
         return int(max(1, min(MAX_BATCH, EVAL_ELEMENTS // max(1, self.members * self.case_count()))))
@@ -461,7 +501,7 @@ def step_retrieval(model: WideCBR2, Xin: torch.Tensor, batch: torch.Tensor, cand
     z = model.biases[cand][None, None, :] - d
     logits = (z / model.temperature()).masked_fill(excluded[None], float("-inf"))
     return dict(scores=z, distances=d, logits=logits, weights=torch.softmax(logits, dim=-1), excluded=excluded,
-                case_index=cand)
+                case_index=cand, query_features=q, case_features=c)
 
 
 def task_loss(model: WideCBR2, r: dict, y: torch.Tensor) -> tuple[torch.Tensor, int]:
@@ -471,11 +511,11 @@ def task_loss(model: WideCBR2, r: dict, y: torch.Tensor) -> tuple[torch.Tensor, 
     cand = r["case_index"]
     labels = model.labels[cand]
     if model.task_type != "classification":
-        pred = (r["weights"] @ labels)[..., 0]
+        pred = (r["mixture"] if "mixture" in r else r["weights"] @ labels)[..., 0]   # mixture: nnknn_bea
         return torch.mean((pred - y.float().view(1, -1)) ** 2), 0
     yl = y.long().view(-1)
     if model.spec["params"]["cls_loss"] == "mnca":
-        mix = r["weights"] @ labels                                   # [k, B, C]
+        mix = r["mixture"] if "mixture" in r else r["weights"] @ labels   # [k, B, C]
         p_true = mix.gather(-1, yl.view(1, -1, 1).expand(mix.shape[0], -1, 1))[..., 0]
         return -torch.log(p_true + MNCA_EPS).mean(), 0
     same = labels.argmax(1)[None, :] == yl[:, None]
@@ -520,8 +560,7 @@ def predict_in(model: WideCBR2, Xin: torch.Tensor) -> torch.Tensor:
     was = model.training
     model.eval()
     step = model.eval_rows()
-    out = torch.cat([model.aggregate(model.retrieve_in(Xin[s:s + step])["weights"])
-                     for s in range(0, Xin.shape[0], step)])
+    out = torch.cat([model.predict_rows(Xin[s:s + step]) for s in range(0, Xin.shape[0], step)])
     model.train(was)
     return out
 
@@ -533,8 +572,8 @@ def predict(model: WideCBR2, X: torch.Tensor) -> np.ndarray:
 
 
 def make_optimizer(model: WideCBR2, p: dict) -> torch.optim.Optimizer:
-    groups = [dict(params=list(model.encoder.parameters()), lr=float(p["lr"]), weight_decay=float(p["weight_decay"]),
-                   name="encoder")]
+    groups = [dict(params=list(model.encoder.parameters()) + model.adaptation_parameters(), lr=float(p["lr"]),
+                   weight_decay=float(p["weight_decay"]), name="encoder")]
     if p["learn_tau"]:
         groups.append(dict(params=[model.log_tau], lr=float(p["lr"]), weight_decay=0.0, name="tau"))
     return torch.optim.AdamW(groups)
@@ -551,7 +590,7 @@ def build(params: dict, data: dict, seed: int, device=None, family: str = FAMILY
                 n_features=int(data["X_train"].shape[1]), d_num=d_num, params=p)
     quantile = fit_quantile(data["X_train"], d_num, int(seed)) if (p["input"] == "quantile" and d_num) else None
     torch.manual_seed(int(seed))
-    return WideCBR2(spec, data["X_train"], data["y_train"], quantile).to(nw.resolve_device(device))
+    return model_class(family)(spec, data["X_train"], data["y_train"], quantile).to(nw.resolve_device(device))
 
 
 def train(model: WideCBR2, y: torch.Tensor, X_val: torch.Tensor, y_val: torch.Tensor, seed: int, epochs: int,
@@ -588,7 +627,7 @@ def train(model: WideCBR2, y: torch.Tensor, X_val: torch.Tensor, y_val: torch.Te
                 cand = torch.cat([b, extra])
             else:
                 cand = nw.sample_candidates(n, float(p["sample_rate"]), gen)
-            r = step_retrieval(model, Xin, b, cand, queries_are_candidates=mnca)
+            r = model.step_extras(step_retrieval(model, Xin, b, cand, queries_are_candidates=mnca))
             loss, sk = task_loss(model, r, y[b.to(dev)])
             skipped += sk
             if not torch.isfinite(loss):
@@ -606,7 +645,8 @@ def train(model: WideCBR2, y: torch.Tensor, X_val: torch.Tensor, y_val: torch.Te
         if cuda:
             torch.cuda.synchronize(dev)
         rec = dict(epoch=ep, train_loss=tot / max(nb, 1), val_loss=sc["loss"], val_error=sc["error"], tau=model.tau,
-                   train_queries_left_out=skipped, batches=nb, epoch_seconds=time.perf_counter() - started)
+                   train_queries_left_out=skipped, batches=nb, epoch_seconds=time.perf_counter() - started,
+                   **model.epoch_extras())
         history.append(rec)
         if log_step is not None:
             log_step(ep, {k: v for k, v in rec.items() if k != "epoch"})
@@ -659,7 +699,7 @@ def from_state(state: dict, device="cpu") -> WideCBR2:
     labels = weights["labels"]
     y = labels.argmax(1) if spec["task"] == "classification" else labels.view(-1)
     quantile = (weights["q_quantiles"].numpy(), weights["q_references"].numpy()) if "q_quantiles" in weights else None
-    model = WideCBR2(spec, weights["cases"], y, quantile)
+    model = model_class(spec["family"])(spec, weights["cases"], y, quantile)
     model.load_state_dict(weights)
     model.eval()
     return model.to(torch.device(device))
@@ -683,3 +723,161 @@ def copy_from_modernnca(model: WideCBR2, net) -> None:
             mine.load_state_dict(theirs.state_dict())
         enc.norm.load_state_dict(net.post_encoder[-1].state_dict())
     model._case_cache = None
+
+
+# ----------------------------------------------------------------------------- nnknn_bea (DECLARATION section 16)
+
+DELTA_ELEMENTS = 1 << 25   # members x rows x top-k x hidden width per adaptation chunk (fp32: 128 MB a tensor)
+
+
+def adapt_width(p: dict) -> int:
+    """The adaptation network's hidden width: ``adapt_frac`` x ``d_block`` (``dim`` for a plain block), at least 1."""
+    return max(1, int(round(float(p["adapt_frac"]) * int(p["d_block"] or p["dim"]))))
+
+
+class AdaptiveCBR(WideCBR2):
+    """``nnknn_be`` with a learned adaptation step. For query q, member j and case i with encoder outputs h_q, h_i
+    (member j's, the embeddings the be distance is computed on), ``delta(q, i)`` = Linear(H, out)(Dropout(ReLU(
+    Linear(3 dim, H)([h_q - h_i, h_q, h_i])))), shared by the members; the last layer starts at zero. Member j's
+    prediction is ``sum_i w_ji c_ji`` with c_ji = y_i + delta (regression, standardised target) or
+    softmax(a onehot(y_i) + delta) (classification), where delta is computed for member j's top ``adapt_topk`` cases by
+    w_ji and is 0 for the others; the model's prediction is the mean over the members, as in be.
+
+    The first Linear acts on the concatenation, so it splits exactly into a query part and a case part:
+    W [h_q - h_i; h_q; h_i] = (W_d + W_q) h_q + (W_c - W_d) h_i; only the [k, B, top-k, H] hidden layer is formed, in
+    query chunks of at most ``DELTA_ELEMENTS`` elements, each under activation checkpointing while training (only the
+    chunk's [k, b, out] correction is kept for the backward pass)."""
+
+    def __init__(self, spec: dict, X_train: torch.Tensor, y_train: torch.Tensor, quantile=None) -> None:
+        super().__init__(spec, X_train, y_train, quantile)
+        p = self.spec["params"]
+        dim, width, out = int(p["dim"]), adapt_width(p), int(self.labels.shape[1])
+        self.delta = nn.Sequential(nn.Linear(3 * dim, width), nn.ReLU(), nn.Dropout(float(p["dropout"])),
+                                   nn.Linear(width, out))
+        nn.init.zeros_(self.delta[3].weight)
+        nn.init.zeros_(self.delta[3].bias)
+        self._mass = [0.0, 0]
+
+    @property
+    def topk(self) -> int:
+        return int(self.spec["params"]["adapt_topk"])
+
+    @property
+    def scale(self) -> float:
+        return float(self.spec["params"]["adapt_scale"])
+
+    @property
+    def classification(self) -> bool:
+        return self.task_type == "classification"
+
+    def adaptation_parameters(self) -> list:
+        return list(self.delta.parameters())
+
+    def base_contributions(self, labels: torch.Tensor) -> torch.Tensor:
+        """[M, out] each case's contribution at delta = 0: y_i, or softmax(a onehot(y_i)) (off-class share
+        exp(-a) / (1 + (C - 1) exp(-a)) <= 1e-7)."""
+        return torch.softmax(self.scale * labels, dim=-1) if self.classification else labels
+
+    def _parts(self, q: torch.Tensor, c: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """(u [k, B, H], v [k, M, H]): the query and case parts of the first Linear on [h_q - h_i, h_q, h_i]."""
+        lin = self.delta[0]
+        d = q.shape[-1]
+        wd, wq, wc = lin.weight[:, :d], lin.weight[:, d:2 * d], lin.weight[:, 2 * d:]
+        return q @ (wd + wq).T + lin.bias, c @ (wc - wd).T
+
+    def _adapted(self, u: torch.Tensor, v: torch.Tensor, idx: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+        """[k, b, K, out] adapted contributions c_ji of the cases ``idx`` [k, b, K] (indices into v's rows)."""
+        k = idx.shape[0]
+        hidden = u[:, :, None, :] + v[torch.arange(k, device=idx.device)[:, None, None], idx]
+        delta = self.delta[3](self.delta[2](self.delta[1](hidden)))
+        if not self.classification:
+            return labels[idx] + delta
+        return torch.softmax(self.scale * labels[idx] + delta, dim=-1)
+
+    def _chunk_rows(self, k: int, K: int) -> int:
+        return max(1, DELTA_ELEMENTS // max(1, k * K * int(self.delta[0].out_features)))
+
+    def mixture(self, wk: torch.Tensor, q: torch.Tensor, c: torch.Tensor, labels: torch.Tensor) -> dict:
+        """Member mixtures [k, B, out] of the attention ``wk`` [k, B, M] over cases with embeddings ``c`` [k, M, D] and
+        labels [M, out], queries ``q`` [k, B, D]: ``wk @ c0`` plus, on each member's top-K, w (c_ji - c0_i).
+        Returns dict(mixture, top_weights, top_index, mass = the share of the attention on the adapted cases)."""
+        K = min(self.topk, wk.shape[-1])
+        tw, idx = wk.topk(K, dim=-1)
+        c0 = self.base_contributions(labels)
+        u, v = self._parts(q, c)
+        step = self._chunk_rows(wk.shape[0], K)
+        grad = torch.is_grad_enabled() and self.training
+
+        def corr(u_, idx_, tw_, v_):
+            return (tw_[..., None] * (self._adapted(u_, v_, idx_, labels) - c0[idx_])).sum(-2)
+        parts = []
+        for s in range(0, wk.shape[1], step):
+            args = (u[:, s:s + step], idx[:, s:s + step], tw[:, s:s + step], v)
+            if grad:
+                from torch.utils.checkpoint import checkpoint
+                parts.append(checkpoint(corr, *args, use_reentrant=False))
+            else:
+                parts.append(corr(*args))
+        mix = wk @ c0 + torch.cat(parts, dim=1)
+        return dict(mixture=mix, top_weights=tw, top_index=idx, mass=tw.sum(-1))
+
+    # -- training hooks
+
+    def step_extras(self, r: dict) -> dict:
+        m = self.mixture(r["weights"], r["query_features"], r["case_features"], self.labels[r["case_index"]])
+        self._mass[0] += float(m["mass"].detach().mean())
+        self._mass[1] += 1
+        return dict(r, mixture=m["mixture"])
+
+    def epoch_extras(self) -> dict:
+        """``adapted_mass``: the mean share of each member's attention on its top-K (adapted) cases over the epoch's
+        training steps."""
+        total, n = self._mass
+        self._mass = [0.0, 0]
+        return dict(adapted_mass=total / n) if n else {}
+
+    # -- retrieval and prediction
+
+    def retrieve_in(self, Xin: torch.Tensor, query_case_ids=None, contributions: bool = False) -> dict:
+        """be's retrieval plus ``prediction`` [B, out] (the mean of the member mixtures), ``adapted_mass`` [B] and,
+        with ``contributions``, ``contributions`` [B, N, out]: case i's adapted contribution, the attention-weighted
+        mean over the members of c_ji (y_i, or softmax(a onehot(y_i)), where no member adapts it or its mean weight is
+        0), so that ``prediction = sum_i weights_i contributions_i`` exactly."""
+        r = super().retrieve_in(Xin, query_case_ids)
+        wk, q, c = r["member_weights"], r["member_query_features"], r["member_case_features"]
+        m = self.mixture(wk, q, c, self.labels)
+        r.update(prediction=m["mixture"].mean(0), adapted_mass=m["mass"].mean(0))
+        if contributions:
+            r["contributions"] = self._dense_contributions(wk, q, c, m["top_index"])
+        return r
+
+    def _dense_contributions(self, wk, q, c, idx) -> torch.Tensor:
+        k, B, N = wk.shape
+        c0 = self.base_contributions(self.labels)
+        u, v = self._parts(q, c)
+        step = self._chunk_rows(k, idx.shape[-1])
+        num = wk.sum(0)[..., None] * c0[None]                                    # [B, N, out]
+        for s in range(0, B, step):
+            i = idx[:, s:s + step]
+            w = wk[:, s:s + step].gather(-1, i)                                  # [k, b, K]
+            d = w[..., None] * (self._adapted(u[:, s:s + step], v, i, self.labels) - c0[i])
+            for j in range(k):
+                num[s:s + step].scatter_add_(1, i[j][..., None].expand(-1, -1, d.shape[-1]), d[j])
+        den = wk.sum(0)[..., None]
+        return torch.where(den > 0, num / den.clamp_min(1e-30), c0[None].expand_as(num))
+
+    def retrieve(self, X: torch.Tensor, *, query_case_ids=None, exclude_identical: bool = False,
+                 distance_exclusion: bool = False, contributions: bool = False) -> dict:
+        if exclude_identical or distance_exclusion:
+            raise ValueError(f"{self.spec['family']} retrieval excludes by case id only")
+        return self.retrieve_in(self.prep(X), query_case_ids, contributions)
+
+    def forward(self, X: torch.Tensor) -> torch.Tensor:
+        return self.retrieve(X)["prediction"]
+
+    def predict_rows(self, Xin: torch.Tensor) -> torch.Tensor:
+        return self.retrieve_in(Xin)["prediction"]
+
+
+def model_class(family: str) -> type:
+    return AdaptiveCBR if family == BEA else WideCBR2

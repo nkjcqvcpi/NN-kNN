@@ -764,3 +764,98 @@ one unit on tabarena_363681 against the formula and the arm's total scaled by th
 | `mnca_eval` | 90 | about 77 CPU-h (`mnca_s1`'s unit estimate: S0-2's per-epoch cost x 110 epochs x 1.2 + 10 s; 28 tasks x 3 seeds x 32) |
 | `tabm_eval` | 90 | about 54 CPU-h (`t1_native_baselines.job_estimate` per epoch x 110 epochs x 1.2 + 10 s; 29 x 3 x 32) |
 | `catboost_eval` | 87 | about 5 CPU-h (`t1_native_baselines.job_estimate` per trial (job / 73 trials) x 1.2 + 5 s; 29 x 3 x 32) |
+
+## 16. Round 6: a learned adaptation step inside the be core (declared 2026-12-14, before any bea unit was run or any bea number was computed)
+
+Status: exploratory, our choice, not a PI decision; development seeds 20, 21 only; the 16 Stage 1 tasks (focus 12 +
+guard 4). Declared after the round-4 numbers had been read on the evaluation seeds: `be_eval_top5` is level with
+TabPFN v2 overall (GMR 0.9973) but behind on regression (GMR 1.0385, W/T/L 4/0/11), worst on small regression tasks
+with smooth targets (yacht 1.44, body_fat 1.13, airfoil 1.11, energy_efficiency 1.08), and level with or behind TabM
+on regression. A post-hoc pair random-forest adapter on `be` gave nothing (`be_rf` vs `be` GMR 1.0329).
+
+H7: `be` predicts a weighted mean of stored labels, \( \hat y = \sum_i w_i y_i \). A weighted mean of labels cannot
+move a prediction off the range of its neighbours' labels, which biases it on smooth targets and near class
+boundaries. An adaptation term trained jointly with the retrieval, in the encoder's representation, can correct each
+case's label towards the query.
+
+### 16.1 Family `nnknn_bea`
+
+`nnknn_bea` is `nnknn_be` (section 10.3) with one addition; the code reuses `nnknn_be`'s classes and training loop
+(`model/t1/nnknn_wide2.py`, `AdaptiveCBR`): the same encoder, inputs, sampling, candidate sets and own-case masks,
+attention, loss form, optimiser, early stopping and best-state restore. For query \( q \), ensemble member \( j \) and
+case \( i \), let \( h_q, h_i \) be member \( j \)'s encoder outputs (after the member's sign adapters, the vectors
+the `be` distance is computed on). The adaptation network
+\( \delta_\theta(q, i) = W_2\,\mathrm{Dropout}(\mathrm{ReLU}(W_1 [h_q - h_i, h_q, h_i] + b_1)) + b_2 \) is a
+one-hidden-layer MLP shared by all cases and all members (the members differ only through their \( h \)). Member
+\( j \)'s prediction is \( \sum_i w_{ji} c_{ji} \) with
+
+- regression: \( c_{ji} = y_i + \delta_\theta(q, i) \), in the train-standardised target scale;
+- classification: \( c_{ji} = \mathrm{softmax}(a \cdot \mathrm{onehot}(y_i) + \delta_\theta(q, i)) \), with
+  \( \delta_\theta \in \mathbb{R}^C \);
+
+and the model's prediction is the mean over the members, as in `be`. The training loss is `be`'s on these member
+mixtures: the mean over members of the MSE (regression) or of \( -\log(\text{mixture}_{y} + 10^{-7}) \)
+(classification, `cls_loss` mnca; `bea` refuses `exact`). The adaptation network is part of the model, a learned
+adaptation step trained with the encoder in the same AdamW group (same learning rate and weight decay), not a
+post-hoc stage fitted after the retrieval.
+
+### 16.2 Fixed adaptation settings (`nnknn_wide2.ADAPT_FIXED`)
+
+- Hidden width \( H = \mathrm{round}(0.125 \cdot d_\text{block}) \) (32, 64 or 128 for `d_block` 256, 512, 1024): a
+  small network next to the encoder; its first layer has \( 3 \cdot \text{dim} \cdot H \) weights. Dropout = the
+  configuration's block dropout.
+- Zero-initialised last layer (\( W_2 = 0, b_2 = 0 \)): at step 0 \( \delta = 0 \), so `bea` with the same seed has
+  `be`'s encoder weights and gives `be`'s prediction and training loss (tested, within a numerical tolerance).
+- \( a = -\ln(10^{-7}) \approx 16.118 \). At \( \delta = 0 \) each contribution puts \( e^{-a} / (1 + (C - 1)
+  e^{-a}) \le 10^{-7} \) on each other class, the size of the \( 10^{-7} \) floor that `be`'s loss already adds, so
+  the contribution is numerically `be`'s one-hot vote (prediction differences at most \( (C - 1) \cdot 10^{-7} \)). A
+  larger \( a \) would saturate the softmax further and leave \( \delta \) almost no gradient; a smaller one would no
+  longer reproduce `be` at step 0. A consequence, stated now: to change a vote, \( \delta \) has to grow to the order
+  of \( a \), so classification can move more slowly than regression. On a synthetic 3-class test fixture (200
+  cases, 2 steps per epoch, `lr` 3e-3) the largest change of a predicted probability was about \( 2 \cdot 10^{-7} \)
+  after 100 epochs and 0.03 after 300; on the real tasks early stopping may end training before \( \delta \) acts. If
+  `bea` ties `be` on classification, this parametrisation is the first suspect (a variant with \( \delta \) multiplied
+  by \( a \) would be a new arm, not a change of this one).
+- Top-K restriction, \( K = 256 \): \( \delta \) is computed for each member's \( K \) cases with the largest attention
+  weight among the candidates the attention already uses (training: the step's sampled candidates, own case masked;
+  inference: all stored cases, own case masked when query case ids are given); the remaining weight mass contributes
+  with \( \delta = 0 \) (\( c = y_i \), or \( \mathrm{softmax}(a \cdot \mathrm{onehot}(y_i)) \)). The same rule holds
+  in training and at inference. Reason: over all candidates the hidden layer has
+  \( k \times B \times M \times H \) elements (on a 3,000-case task up to 16 x 1,000 x 2,600 x 128), too much memory
+  and time per step; with \( K = 256 \) every candidate is adapted on tasks with at most 256 candidates. The history of
+  each unit records `adapted_mass` per epoch, the mean share of the attention on the adapted cases.
+- Memory: the first layer splits exactly into a query part \( (W_d + W_q) h_q \) and a case part \( (W_c - W_d) h_i \),
+  so only the \( [k, B, K, H] \) hidden layer is formed, in query chunks of at most \( 2^{25} \) elements, each under
+  activation checkpointing in training (chunked and unchunked predictions agree; tested). Expected extra peak GPU memory
+  over `be` (estimate, not measured): about 1-1.5 GB.
+
+### 16.3 Arm `bea`
+
+`bea` (GPU arm, `run --arm bea`, family `nnknn_bea`, stage `s1`): the same 32 hyperparameter draws as `be`
+(configuration \( j \) of `be` plus the fixed settings of 16.2; the configuration ids differ only by those settings,
+and the family differs in the unit path `runs/t1/<study>/<task>/nnknn_bea/s1/<cid>/s<seed>`), the 16 Stage 1 tasks,
+development seeds 20 and 21, the Stage 1 protocol of 9.1 (300 / 40, early stopping and best-state restore on half A,
+cross-seed choice on half B, scored on half B), `be`'s run, timing and job path. File `stage1/bea.json`; no earlier
+file changes. Retrieval interface: as `be`, plus per query the adapted prediction, `adapted_mass`, and on request
+(`retrieve(..., contributions=True)`) each case's adapted contribution (the attention-weighted mean over the members of
+\( c_{ji} \)), so that the prediction is \( \sum_i \bar w_i \bar c_i \) over named cases, each with an explicit
+adaptation (tested).
+
+### 16.4 Rule and rows (development-seed scoring rows)
+
+- Rule: `bea` vs `be` (paired configurations, both pick-1 cross-seed choices) on all 16 tasks: GMR \( \le 0.98 \),
+  keep `bea` and carry it to the evaluation seeds; otherwise H7 is not supported in this form.
+- Pre-stated secondary reading: the same comparison on the 8 regression tasks (GMR \( \le 0.98 \): the adaptation
+  step helps on regression); it does not decide. The 8 classification tasks are a reference row.
+- Reference rows: `bea` vs `mnca_s1`, vs `tabpfn8_B`; `bea_top5` and `bea_selAB_top5` (sections 11 and 12, summary
+  only, the same code as for `be`) vs `tabpfn8_B` and vs `be_top5` / `be_selAB_top5`, on all tasks and on the
+  regression tasks.
+
+Two of the four regression tasks that motivated H7 (body_fat, energy_efficiency) are not among the 16 Stage 1 tasks;
+yacht and airfoil are. No result of this round is a win.
+
+Cost (estimate, not measured): one sequential `--device cuda` line, 16 tasks x 2 seeds x 32 configurations = 1,024
+units. The `be` screen took about 2 GPU-hours; `bea` is guessed at about twice that (the per-step adaptation work and
+the recomputation under checkpointing), about 4 GPU-hours. `timing --arm bea --device cuda` first (the 3 timing
+configurations on tabarena_363681, peak GPU memory recorded); the job line's estimate is the Stage 1 formula
+(`config_seconds`, the `be` formula x 2) and, like `be`'s, overstates the measured cost.
