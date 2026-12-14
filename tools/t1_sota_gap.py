@@ -104,7 +104,16 @@ STAGE1_HELP = """Stage 1 arms (development seeds 20 and 21 only, 300 / 40, cross
                                           be_pfn --device cuda times 20 rows of tabarena_363681 first)
     jobs --arm ARM [--timing] --out FILE.jsonl
     summarize --stage 1 --study S         results/t1/<study>/stage1/ (choices, comparisons with the decision rules,
-                                          timing, missing, screen_spread)"""
+                                          timing, missing, screen_spread)
+Stage 2 (tools/t1_sota_stage2.py; DECLARATION section 14; evaluation seeds 50-52, test rows):
+    run --arm be_eval --study S [--tasks ..] [--seeds 50 51 52] [--configs lo:hi] --device cuda
+                                          the 32 be configurations on all 29 tasks, trained as be screen units, with
+                                          test predictions recorded
+    timing --arm be_eval                  the be timing units (read back when recorded)
+    jobs --arm be_eval [--timing] --out FILE.jsonl
+    summarize --stage 2 --study S [--baselines ..]
+                                          results/t1/<study>/stage2/ (be_eval_top5 / be_eval_pick1 vs the recorded
+                                          evaluation-seed baselines on the test rows, split digests checked)"""
 
 
 def ll_options():
@@ -1471,15 +1480,27 @@ def stage1():
     return s1
 
 
+def stage2():
+    from tools import t1_sota_stage2 as s2
+    return s2
+
+
 def cmd_configs_all(a) -> int:
-    """No --arm: the Stage 0 plan.json and every Stage 1 file; --arm: that arm's Stage 1 file (and stage1/plan.json)."""
+    """No --arm: the Stage 0 plan.json and every Stage 1 and Stage 2 file; --arm: those arms' files (Stage 1 arms also
+    stage1/plan.json)."""
     if a.arm:
-        return stage1().write_or_check(a.check, a.arm)
+        s2 = stage2()
+        one = [x for x in a.arm if x not in s2.ARMS]
+        two = [x for x in a.arm if x in s2.ARMS]
+        rc = stage1().write_or_check(a.check, one) if one else 0
+        return max(rc, s2.write_or_check(a.check, two) if two else 0)
     rc = cmd_configs(a)
-    return max(rc, stage1().write_or_check(a.check))
+    return max(rc, stage1().write_or_check(a.check), stage2().write_or_check(a.check))
 
 
 def cmd_run_any(a) -> int:
+    if a.arm in stage2().ARMS:
+        return stage2().cmd_run(a)
     if a.arm:
         return stage1().cmd_run(a)
     if a.configs or a.finalist is not None:
@@ -1488,6 +1509,8 @@ def cmd_run_any(a) -> int:
 
 
 def cmd_jobs_any(a) -> int:
+    if a.arm in stage2().ARMS:
+        return stage2().cmd_jobs(a)
     if a.arm:
         return stage1().cmd_jobs(a)
     if a.timing:
@@ -1495,7 +1518,20 @@ def cmd_jobs_any(a) -> int:
     return cmd_jobs(a)
 
 
+def cmd_timing_any(a) -> int:
+    if a.arm in stage2().ARMS:
+        return stage2().cmd_timing(a)
+    return stage1().cmd_timing(a)
+
+
 def cmd_summarize_any(a) -> int:
+    if a.stage == 2:
+        records.check_study(a.study, a.root)
+        out = Path(a.out) / "stage2" if a.out else None
+        return stage2().summarize(a.study, out, a.root, [resolve_task(t) for t in a.tasks] if a.tasks else None,
+                                  a.baselines)
+    if a.baselines:
+        raise SystemExit("--baselines belongs to --stage 2")
     if a.stage == 1:
         records.check_study(a.study, a.root)
         out = Path(a.out) / "stage1" if a.out else None
@@ -1504,18 +1540,19 @@ def cmd_summarize_any(a) -> int:
 
 
 def main(argv=None) -> int:
-    s1 = stage1()
+    s1, s2 = stage1(), stage2()
     p = argparse.ArgumentParser(description=__doc__ + "\n" + STAGE1_HELP,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("configs")
     c.add_argument("--check", action="store_true")
-    c.add_argument("--arm", nargs="+", choices=s1.SCREEN_ARMS + s1.PFN_ARMS, default=None,
-                   help="Stage 1: write (or check) configs/t1/sota_gap_20261213/stage1/<arm>.json only")
+    c.add_argument("--arm", nargs="+", choices=s1.SCREEN_ARMS + s1.PFN_ARMS + tuple(s2.ARMS), default=None,
+                   help="write (or check) configs/t1/sota_gap_20261213/stage1/<arm>.json (stage2/ for Stage 2 arms) only")
     r = sub.add_parser("run")
     which = r.add_mutually_exclusive_group(required=True)
     which.add_argument("--probe", choices=PROBES)
-    which.add_argument("--arm", choices=tuple(s1.ARMS), help="Stage 1 arm (development seeds only)")
+    which.add_argument("--arm", choices=tuple(s1.ARMS) + tuple(s2.ARMS),
+                       help="Stage 1 arm (development seeds only) or Stage 2 arm (evaluation seeds only)")
     r.add_argument("--configs", default=None, help="Stage 1 screen arms: configuration index range lo:hi of the "
                    "arm's declared list (default all)")
     r.add_argument("--finalist", type=int, default=None, help="Stage 1 rf arms: only the finalist with this index")
@@ -1531,13 +1568,13 @@ def main(argv=None) -> int:
     j = sub.add_parser("jobs")
     jw = j.add_mutually_exclusive_group(required=True)
     jw.add_argument("--probe", choices=PROBES + ("summary",))
-    jw.add_argument("--arm", choices=tuple(s1.ARMS), help="Stage 1 arm")
+    jw.add_argument("--arm", choices=tuple(s1.ARMS) + tuple(s2.ARMS), help="Stage 1 or Stage 2 arm")
     j.add_argument("--timing", action="store_true", help="Stage 1: the timing lines of --arm (run these first)")
     j.add_argument("--out", required=True)
     j.add_argument("--study", default=DEFAULT_STUDY)
     j.add_argument("--tasks", nargs="+", default=None)
     t = sub.add_parser("timing", help="Stage 1: time the arm's configurations on tabarena_363681 (recorded)")
-    t.add_argument("--arm", required=True, choices=s1.SCREEN_ARMS + s1.PFN_ARMS)
+    t.add_argument("--arm", required=True, choices=s1.SCREEN_ARMS + s1.PFN_ARMS + tuple(s2.ARMS))
     t.add_argument("--study", required=True)
     t.add_argument("--device", choices=("auto", "cuda", "cpu"), default="cpu")
     t.add_argument("--epochs", type=int, default=s1.TIMING_EPOCHS)
@@ -1552,11 +1589,14 @@ def main(argv=None) -> int:
     s.add_argument("--study", required=True)
     s.add_argument("--root", default=None)
     s.add_argument("--out", default=None, help="default results/t1/<study> (Stage 1: <out>/stage1)")
-    s.add_argument("--stage", type=int, choices=(0, 1), default=0)
-    s.add_argument("--tasks", nargs="+", default=None, help="Stage 1: the tasks summarised (default focus 12 + guard 4)")
+    s.add_argument("--stage", type=int, choices=(0, 1, 2), default=0)
+    s.add_argument("--tasks", nargs="+", default=None, help="Stage 1: the tasks summarised (default focus 12 + guard 4); "
+                   "Stage 2: default all 29")
+    s.add_argument("--baselines", nargs="+", default=None, help="Stage 2: the baselines read (default all of "
+                   "t1_sota_stage2.BASELINES)")
     a = p.parse_args(argv)
     return {"configs": cmd_configs_all, "run": cmd_run_any, "jobs": cmd_jobs_any, "curves": cmd_curves,
-            "timing": s1.cmd_timing, "summarize": cmd_summarize_any}[a.cmd](a)
+            "timing": cmd_timing_any, "summarize": cmd_summarize_any}[a.cmd](a)
 
 
 if __name__ == "__main__":

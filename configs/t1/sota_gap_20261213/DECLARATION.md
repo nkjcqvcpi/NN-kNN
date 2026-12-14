@@ -649,3 +649,52 @@ earlier configuration file changes). One sequential `--device cuda` job line ove
 --device cuda` first (the seed-20 pick of tabarena_363681 on 20 rows, all three \( k \), seconds per query and peak
 GPU memory). Estimate, not measured: per task 2 seeds x at most 2 configurations x at most 500 rows x 3 \( k \) x
 about 0.3 s per TabPFN fit, about the cost of the S0-6 job per task (twice the units of S0-6, 16 of its 29 tasks).
+
+## 14. Round 4: be on the evaluation seeds (declared 2026-12-14, before any be_eval unit was run or any evaluation-seed number of be was computed)
+
+Status: exploratory, our choice, not a PI decision. Declared after the round-2 and section 12 numbers had been read on
+the development seeds (validation rows): `be` vs `mnca_s1` GMR 0.8743 (13/0/2), `be_selAB_top5` vs `tabpfn8_B` GMR
+1.0198 (7/3/6). Section 12's pre-stated rule chose `selAB_top5`. This round asks whether that holds on the test rows of
+the evaluation seeds, on all 29 tasks, against the recorded evaluation-seed baselines.
+
+Arm `be_eval` (GPU arm, `run --arm be_eval`): all 29 T1 tasks, evaluation seeds 50, 51, 52, the same 32 `nnknn_be`
+configurations as arm `be` (the same configuration ids, read from `stage1/be.json`). Each unit is trained exactly as a
+`be` screen unit: 300 epochs, patience 40, early stopping and the best-state restore on validation half A of its own
+seed. Units `runs/t1/<study>/<task>/nnknn_be/s2e/<cid>/s<seed>` hold what a `be` screen unit holds (history,
+validation prediction and target, scores on the validation rows all / A / B, weights) and, for this arm only, the test
+prediction, the test target and the test score. Nothing of an earlier arm changes. A diverged configuration is recorded
+with inf scores (section 9.1). `stage2/be_eval.json` holds the declaration; `timing --arm be_eval` reads (or runs) the
+`be` timing units.
+
+Selection, fixed now (`summarize --stage 2`): for each task and evaluation seed \( s \), the 32 configurations are
+ranked by the mean of their rank on seed \( s \)'s validation half A and their rank on seed \( s \)'s validation half
+B (each by error, then loss, then declared order, among the configurations finite on both halves; ties of the mean by
+the half-B error, then declared order). This is the evaluation-time form of section 12's selAB: there the second rank
+came from the other development seed, here it comes from the seed's own half B, because each evaluation seed is
+scored on its test rows. Half A is also the half every unit early-stopped on, so its rank reuses those rows. No test
+row and no other seed is read to rank. `be_eval_top5` = the mean test prediction of the best 5 (regression the mean
+value, classification the mean class probability, then argmax); `be_eval_pick1` = the best single configuration, a
+reference. A kept member without a finite test prediction makes the cell inf (sections 11 and 12): left out of the GMR,
+a loss in W/T/L; no member is dropped or replaced.
+
+Comparisons (test rows of seeds 50-52, per-task mean over the 3 seeds; error: classification 1 - accuracy,
+regression RMSE of the train-standardised target, as in the earlier final comparison; W/T/L and GMR by
+`tools/t1_pair_gate.compare`): `be_eval_top5` and `be_eval_pick1` against every recorded evaluation-seed baseline the
+summary can read: TabPFN v2 (S0-7, this study), CatBoost (native), TabM (native) and ModernNCA (quantile) of
+native_baselines_20261208, the ac core retrieval only (allcase_fix_20261206_r760) and ac + pair RF (insert_clean_20261207_r760
+arm full, the evaluation-seed counterpart of `rf4`), and F + pair RF (handoff_pairrf_r760); plus `be_eval_top5` vs
+`be_eval_pick1`. Scopes: all tasks, classification, regression, and the 13 tasks never used by the `be` development
+screen (the 29 minus the 16 of `FOCUS_GUARD`), labelled "tasks not used in development". Every baseline cell's split
+digest and test size must equal the `be_eval` units' for the same task and seed (the summary stops otherwise); a
+baseline that cannot be read is an absent row. The summary header states, per baseline, how its configuration was
+selected in its own study and whether it is a single model or an ensemble.
+
+This is exploratory with 3 seeds. The 16 development tasks informed the design of `be` and of its selection rule; the
+baselines were tuned in earlier studies under their own protocols (their configurations chosen on the development
+seeds, or not at all for TabPFN v2), while `be_eval` chooses among 32 configurations per evaluation seed on that
+seed's validation rows and averages 5 of them. No claim of a win is made from this round. One rule row per baseline, for
+orientation only: `be_eval_top5` vs the baseline GMR <= 0.98 "ahead", >= 1.02 "behind", else "level".
+
+Cost (estimate, not measured): one sequential `--device cuda` job line, 29 tasks x 3 seeds x 32 configurations = 2,784
+units. The `be` screen (16 tasks x 2 seeds x 32 = 1,024 units) took about 2 GPU-hours; scaling the Stage 1 per-task
+formula (`config_seconds`) to that measurement gives about 5.3 GPU-hours.
