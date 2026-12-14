@@ -1,0 +1,451 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "arm": "tabm_eval",
+ "round": 5,
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#15",
+ "family": "tabm_native",
+ "stage": "s2e",
+ "device": "cpu",
+ "plan_item": "round 5: the native baselines under be_eval's treatment (DECLARATION section 15)",
+ "role": "TabM's (native inputs) 32-point native grid on the evaluation seeds 50-52, early stopping on validation half A, ranked and averaged as be_eval",
+ "grid_source": "configs/t1/native_baselines_20261208/*.yaml grids.tabm_native (the same in its 4 yamls), unchanged",
+ "grid": {
+  "d_block": [
+   64,
+   128
+  ],
+  "n_blocks": [
+   1,
+   2
+  ],
+  "lr": [
+   0.001,
+   0.003
+  ],
+  "weight_decay": [
+   0.0,
+   0.001
+  ],
+  "k": [
+   8,
+   16
+  ]
+ },
+ "native_study": "native_baselines_20261208",
+ "training": {
+  "fit": "model/t1/native_baselines.fit, as tools/t1_native_baselines.fit_trial fits a trial",
+  "epochs": 300,
+  "patience": 40,
+  "torch_threads": 1,
+  "inputs": "the raw view without its test rows (CatBoost, TabM) or the numeric-column count (ModernNCA-q), as the native study",
+  "early_stop_rows": "validation half A of the unit's own seed (the native study: all validation rows of the seed)"
+ },
+ "eval_seeds": [
+  50,
+  51,
+  52
+ ],
+ "tasks": [
+  "classification__balance",
+  "classification__breast_cancer",
+  "classification__digits",
+  "classification__iris",
+  "classification__tabarena_363614",
+  "classification__tabarena_363623",
+  "classification__tabarena_363626",
+  "classification__tabarena_363681",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363711",
+  "classification__wine",
+  "classification__zebra",
+  "classification__zebra_special",
+  "regression__abalone",
+  "regression__airfoil",
+  "regression__body_fat",
+  "regression__car",
+  "regression__diabets",
+  "regression__energy_efficiency",
+  "regression__student_performance",
+  "regression__tabarena_363625",
+  "regression__tabarena_363631",
+  "regression__tabarena_363675",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "regression__tabarena_363705",
+  "regression__wine",
+  "regression__yacht"
+ ],
+ "not_applicable": [],
+ "development_tasks": [
+  "regression__airfoil",
+  "regression__yacht",
+  "regression__tabarena_363625",
+  "regression__car",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "classification__tabarena_363711",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363681",
+  "classification__tabarena_363623",
+  "classification__tabarena_363626",
+  "classification__digits",
+  "classification__tabarena_363614",
+  "regression__wine",
+  "regression__abalone"
+ ],
+ "tasks_not_used_in_development": [
+  "classification__balance",
+  "classification__breast_cancer",
+  "classification__iris",
+  "classification__wine",
+  "classification__zebra",
+  "classification__zebra_special",
+  "regression__body_fat",
+  "regression__diabets",
+  "regression__energy_efficiency",
+  "regression__student_performance",
+  "regression__tabarena_363631",
+  "regression__tabarena_363675",
+  "regression__tabarena_363705"
+ ],
+ "records": "as a be_eval unit (validation prediction and target, scores on all / A / B, test prediction, test target and test score, the fitted model)",
+ "selection": {
+  "rule": "be_eval's (section 14), the same code",
+  "lines": {
+   "tabm_eval_top5": "mean test prediction of the best 5",
+   "tabm_eval_pick1": "the best single configuration"
+  },
+  "top": 5
+ },
+ "comparisons": [
+  "be_eval_top5 vs tabm_eval_top5 (orientation rule 0.98 / 1.02)",
+  "be_eval_pick1 vs tabm_eval_pick1",
+  "tabm_eval_top5 vs tabm_native (recorded native winner)",
+  "tabm_eval_top5 vs tabpfn8"
+ ],
+ "configs": [
+  {
+   "cid": "efba4961aad34109",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "71ca8fc2f6d5fdda",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "846cab937a733600",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "775a60031df21974",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "190b92fca8522294",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "28f2b4ee891a30e3",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "1208a13827d5ce13",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "c48caa1f4b09e2f7",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "b9599795cdbeac61",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "0061d1e1e14cfb13",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "f64f3efa6d6044c4",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "f6084c0721d99809",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "0b4c3a99a7bee6fb",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "d47c5d1cba0bdbb1",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "be8519a554ae30d1",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "541249b52184f309",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "a198d769071ec23f",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "3334e7c470315181",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "330483323ea2ffda",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "786c4b3b595abfad",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "15d3a551c9d34626",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "12e3f6c653e03962",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "e21fca9825b1970a",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "57a21fac7be9afcc",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "afdd1a07008bed04",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "cfdf31f3e6a8c824",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "6743457f6464808e",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "3cc3fff458234aea",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "35935c9118695046",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "c811f4cba7c0efe2",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "2b30c0e1711f9225",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "c23d8defa4ca8b75",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  }
+ ]
+}

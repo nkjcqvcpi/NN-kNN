@@ -113,7 +113,16 @@ Stage 2 (tools/t1_sota_stage2.py; DECLARATION section 14; evaluation seeds 50-52
     jobs --arm be_eval [--timing] --out FILE.jsonl
     summarize --stage 2 --study S [--baselines ..]
                                           results/t1/<study>/stage2/ (be_eval_top5 / be_eval_pick1 vs the recorded
-                                          evaluation-seed baselines on the test rows, split digests checked)"""
+                                          evaluation-seed baselines on the test rows, split digests checked)
+    round 5 (DECLARATION section 15; CPU arms, one thread):
+    run --arm mnca_eval|tabm_eval|catboost_eval --study S [--tasks ..] [--seeds 50 51 52] [--configs lo:hi]
+                                          the method's own 32-point native grid, fitted as native_baselines_20261208
+                                          fits a trial, early stopping on validation half A of the seed
+    timing --arm mnca_eval|tabm_eval|catboost_eval --study S
+                                          timing units (mnca_eval: the mnca_s1 ones) and the scaled cost estimate
+    jobs --arm mnca_eval|tabm_eval|catboost_eval [--timing] --out FILE.jsonl
+                                          supervisor-queue CPU lines (task x seed x chunk of at most about 3 h)
+    summarize --stage 2                   adds <arm>_top5 / <arm>_pick1 rows; an arm without units gives absent rows"""
 
 
 def ll_options():

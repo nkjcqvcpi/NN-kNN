@@ -1,0 +1,662 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "arm": "mnca_eval",
+ "round": 5,
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#15",
+ "family": "modernnca_q",
+ "stage": "s2e",
+ "device": "cpu",
+ "plan_item": "round 5: the native baselines under be_eval's treatment (DECLARATION section 15)",
+ "role": "ModernNCA-q's 32-point native grid on the evaluation seeds 50-52, early stopping on validation half A, ranked and averaged as be_eval",
+ "grid_source": "configs/t1/native_baselines_20261208/*.yaml grids.modernnca_q (the same in its 4 yamls), unchanged",
+ "grid": {
+  "dim": [
+   128,
+   512
+  ],
+  "n_blocks": [
+   0,
+   1
+  ],
+  "dropout": [
+   0.1,
+   0.3
+  ],
+  "lr": [
+   0.01,
+   0.001
+  ],
+  "sample_rate": [
+   0.3,
+   0.5
+  ],
+  "d_block": [
+   512
+  ],
+  "weight_decay": [
+   0.0002
+  ],
+  "temperature": [
+   1.0
+  ],
+  "n_frequencies": [
+   77
+  ],
+  "frequency_scale": [
+   0.04431360576139521
+  ],
+  "d_embedding": [
+   34
+  ]
+ },
+ "native_study": "native_baselines_20261208",
+ "training": {
+  "fit": "model/t1/native_baselines.fit, as tools/t1_native_baselines.fit_trial fits a trial",
+  "epochs": 300,
+  "patience": 40,
+  "torch_threads": 1,
+  "inputs": "the raw view without its test rows (CatBoost, TabM) or the numeric-column count (ModernNCA-q), as the native study",
+  "early_stop_rows": "validation half A of the unit's own seed (the native study: all validation rows of the seed)"
+ },
+ "eval_seeds": [
+  50,
+  51,
+  52
+ ],
+ "tasks": [
+  "classification__balance",
+  "classification__breast_cancer",
+  "classification__digits",
+  "classification__iris",
+  "classification__tabarena_363614",
+  "classification__tabarena_363623",
+  "classification__tabarena_363626",
+  "classification__tabarena_363681",
+  "classification__tabarena_363704",
+  "classification__tabarena_363711",
+  "classification__wine",
+  "classification__zebra",
+  "classification__zebra_special",
+  "regression__abalone",
+  "regression__airfoil",
+  "regression__body_fat",
+  "regression__car",
+  "regression__diabets",
+  "regression__energy_efficiency",
+  "regression__student_performance",
+  "regression__tabarena_363625",
+  "regression__tabarena_363631",
+  "regression__tabarena_363675",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "regression__tabarena_363705",
+  "regression__wine",
+  "regression__yacht"
+ ],
+ "not_applicable": [
+  "classification__tabarena_363702"
+ ],
+ "development_tasks": [
+  "regression__airfoil",
+  "regression__yacht",
+  "regression__tabarena_363625",
+  "regression__car",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "classification__tabarena_363711",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363681",
+  "classification__tabarena_363623",
+  "classification__tabarena_363626",
+  "classification__digits",
+  "classification__tabarena_363614",
+  "regression__wine",
+  "regression__abalone"
+ ],
+ "tasks_not_used_in_development": [
+  "classification__balance",
+  "classification__breast_cancer",
+  "classification__iris",
+  "classification__wine",
+  "classification__zebra",
+  "classification__zebra_special",
+  "regression__body_fat",
+  "regression__diabets",
+  "regression__energy_efficiency",
+  "regression__student_performance",
+  "regression__tabarena_363631",
+  "regression__tabarena_363675",
+  "regression__tabarena_363705"
+ ],
+ "records": "as a be_eval unit (validation prediction and target, scores on all / A / B, test prediction, test target and test score, the fitted model)",
+ "selection": {
+  "rule": "be_eval's (section 14), the same code",
+  "lines": {
+   "mnca_eval_top5": "mean test prediction of the best 5",
+   "mnca_eval_pick1": "the best single configuration"
+  },
+  "top": 5
+ },
+ "comparisons": [
+  "be_eval_top5 vs mnca_eval_top5 (orientation rule 0.98 / 1.02)",
+  "be_eval_pick1 vs mnca_eval_pick1",
+  "mnca_eval_top5 vs modernnca_q (recorded native winner)",
+  "mnca_eval_top5 vs tabpfn8"
+ ],
+ "configs": [
+  {
+   "cid": "628189de253bd138",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "7e3abf82c0a32be0",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "25a5ea920fb64c6e",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "0406a1762e77207e",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "fc0f567cccdf7322",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "3f9c0afa9cd0399c",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "1ad98b71e59afdc1",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "b8fc7eaacf302edf",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "c01c239269072527",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "39ac981086f69588",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "2323d1590bf9f6dd",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "c17ce2b6e7c04946",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "37ef2ecdd712ac99",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "a043b37299cc0bb0",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "f18fbc7122fd1a4b",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "80b7214b98f26cc6",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "725921267a74b01c",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "d6319b772b94c7da",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "df1356e0712a87a9",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "4f8ce74ccfe3a0cb",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "f19852bf223deb84",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "dc39d71a8eb2ed6b",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "12b122e01f5187fa",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "08ca54560e5f0d5e",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "cc3f14cb9aa5240b",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "2cb7afe06d2d4490",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "706d7de6a3804f43",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "4f12d04e1b964beb",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "e73148051c0510f0",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "d501ca7ea811c4d5",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "9a3f96000133a576",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "91af6b940730aa11",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  }
+ ]
+}

@@ -698,3 +698,69 @@ orientation only: `be_eval_top5` vs the baseline GMR <= 0.98 "ahead", >= 1.02 "b
 Cost (estimate, not measured): one sequential `--device cuda` job line, 29 tasks x 3 seeds x 32 configurations = 2,784
 units. The `be` screen (16 tasks x 2 seeds x 32 = 1,024 units) took about 2 GPU-hours; scaling the Stage 1 per-task
 formula (`config_seconds`) to that measurement gives about 5.3 GPU-hours.
+
+## 15. Round 5: the native baselines under be_eval's treatment (declared 2026-12-14, before any round-5 unit was run or any round-5 number was computed)
+
+Status: exploratory, our choice, not a PI decision. Round 4 compares `be_eval_top5` (32 configurations per evaluation
+seed, early stopping on validation half A, ranked on that seed's halves A and B, the best 5 averaged) with recorded
+baselines that chose one configuration on the development seeds and are single models. This round removes that
+asymmetry for the three baselines that have a configuration grid: they get the same treatment as `be_eval`.
+
+Arms (CPU arms, one thread each, as their native study; `run --arm <arm>`):
+
+- `mnca_eval`: ModernNCA-q (`modernnca_q`, model/t1/native_baselines.py);
+- `tabm_eval`: TabM with native inputs (`tabm_native`);
+- `catboost_eval`: CatBoost with native inputs (`catboost_native`).
+
+Grids: each arm runs its method's own 32-point grid of native_baselines_20261208 (`grids.<family>` of
+`configs/t1/native_baselines_20261208/*.yaml`, the same in its 4 files) unchanged: the same points, in the same order
+(`t1_grid_search.expand_grid`), with the same configuration ids (`config_id` of the parameters, the native study's
+candidate names; for ModernNCA-q also the ids of Stage 1 arm `mnca_s1`). Files `stage2/<arm>.json`; no earlier file
+changes.
+
+Tasks and seeds: all 29 T1 tasks minus the tasks the native study declares a method cannot run (ModernNCA-q on
+tabarena_363702: no numeric column), evaluation seeds 50, 51, 52. A task a method cannot run is an absent row in every
+comparison of that arm.
+
+Training: each (configuration, evaluation seed) is fitted as the native study fits a trial
+(`native_baselines.fit` as called by `tools/t1_native_baselines.fit_trial`: its evaluation budget 300 epochs / patience
+40, CatBoost's own iterations with early stopping after 40 rounds, one torch thread, the raw view without its test rows
+for CatBoost and TabM, the numeric-column count for ModernNCA-q), with one change: its validation rows are validation
+half A of the unit's own seed (early stopping and the best-state restore), as `be_eval` and Stage 1's `mnca_s1`. The
+native study's optional `NNKNN_DETERMINISTIC` switch is not used. Units
+`runs/t1/<study>/<task>/<family>/s2e/<cid>/s<seed>` record what a `be_eval` unit records (training numbers per epoch or
+CatBoost iteration, validation prediction and target, scores on the validation rows all / A / B, test prediction, test
+target and test score, the fitted model as the native study stores it). A fit that stops on its own non-finite check
+(ModernNCA-q, TabM) is recorded with inf scores, so the ranking leaves it out, as the native study's ranking leaves out
+a failed candidate.
+
+Selection: `be_eval`'s rule of section 14, through the same code (`select_cells` / `eval_ranking`): for each task and
+evaluation seed the 32 configurations are ranked by the mean of their rank on that seed's half A and on its half B; no
+test row and no other seed is read. `<arm>_top5` = the mean test prediction of the best 5 (regression the mean value,
+classification the mean class probability, then argmax); `<arm>_pick1` = the best single configuration.
+
+Comparisons (`summarize --stage 2`, test rows of seeds 50-52, per-task means, GMR and W/T/L as in section 14; scopes
+all, classification, regression and the 13 tasks not used in the be development screen), for each of the three arms:
+
+- `be_eval_top5` vs `<arm>_top5`: the like-for-like row; orientation rule GMR <= 0.98 "ahead", >= 1.02 "behind",
+  else "level";
+- `be_eval_pick1` vs `<arm>_pick1` (reference);
+- `<arm>_top5` vs the recorded native winner of the same method (`modernnca_q`, `tabm_native`, `catboost_native`;
+  reference): what the treatment itself gives the baseline;
+- `<arm>_top5` vs `tabpfn8` (reference).
+
+Every round-5 unit's split digest and test size must equal the `be_eval` units' (the summary stops otherwise). An arm
+with no unit gives absent rows; the round-4 rows stay as they are.
+
+This remains exploratory: 3 seeds; 16 of the 29 tasks (focus 12 + guard 4) informed the design of `be` and of its
+selection rule, the native grids were not designed here; TabPFN v2 has no configuration choice, so it is left as
+recorded. No claim of a win is made from this round.
+
+Cost (estimates, not measured; one thread per line on r760; `timing --arm <arm>` first, which prints the measured cost of
+one unit on tabarena_363681 against the formula and the arm's total scaled by that ratio):
+
+| arm | job lines (task x seed x chunk of at most about 3 h) | estimate |
+|---|---|---|
+| `mnca_eval` | 90 | about 77 CPU-h (`mnca_s1`'s unit estimate: S0-2's per-epoch cost x 110 epochs x 1.2 + 10 s; 28 tasks x 3 seeds x 32) |
+| `tabm_eval` | 90 | about 54 CPU-h (`t1_native_baselines.job_estimate` per epoch x 110 epochs x 1.2 + 10 s; 29 x 3 x 32) |
+| `catboost_eval` | 87 | about 5 CPU-h (`t1_native_baselines.job_estimate` per trial (job / 73 trials) x 1.2 + 5 s; 29 x 3 x 32) |
