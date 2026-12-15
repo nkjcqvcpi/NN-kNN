@@ -239,11 +239,20 @@ class Rule:
         return False
 
 
-RULES = {  # name -> (stream, metric, mode)
-    "test_acc": ("test", "acc", "max"),  # the paper's selection: best epoch by test-fold accuracy
-    "val_acc": ("val", "acc", "max"),  # the same rule on a validation part (honest)
-    "val_loss": ("val", "loss", "min"),  # ac's early stopping: the arm's own loss on the validation rows
+NB_PATIENCE = 100  # the authors' recorded Zebra 10-fold run (saved notebook output: cfg patience 100)
+RULES = {  # name -> (stream, metric, mode, patience); patience None = the run's patience (40: paper text and ac)
+    "test_acc": ("test", "acc", "max", None),  # the paper's selection: best epoch by test-fold accuracy
+    "test_acc_p100": ("test", "acc", "max", NB_PATIENCE),  # the same with the notebook run's patience
+    "val_acc": ("val", "acc", "max", None),  # the same rule on a validation part (honest)
+    "val_acc_p100": ("val", "acc", "max", NB_PATIENCE),
+    "val_loss": ("val", "loss", "min", None),  # ac's early stopping: the arm's own loss on the validation rows
 }
+
+
+def rule_patience(name: str, patience: int) -> int:
+    """The patience of rule ``name`` in a run whose patience is ``patience``."""
+    fixed = RULES[name][3]
+    return int(patience) if fixed is None else int(fixed)
 
 
 def select_on_curve(values, mode: str, patience: int) -> dict:
@@ -283,7 +292,8 @@ def train(model: P25Net, X: torch.Tensor, y: torch.Tensor, *, lr: float, batch_s
           seed: int, streams: dict, rules: tuple) -> dict:
     """Train on the case-base rows ``X`` (training queries are the cases themselves, ids = row index) and track
     every rule of ``rules`` (names in ``RULES``) over the evaluation ``streams`` (``{"val": (X, y), "test": (X,
-    y)}``; a missing stream is not evaluated). Training runs until every rule has stopped or the epoch budget is
+    y)}``; a missing stream is not evaluated). ``patience`` applies to the rules without a fixed patience in
+    ``RULES``; the ``_p100`` rules keep 100. Training runs until every rule has stopped or the epoch budget is
     spent, so each rule selects exactly what a run stopped by that rule alone would select. Returns the history, per
     rule its best epoch, value and CPU state, and the epochs run."""
     for name in rules:
@@ -291,7 +301,7 @@ def train(model: P25Net, X: torch.Tensor, y: torch.Tensor, *, lr: float, batch_s
             raise ValueError(f"rule {name} needs the {RULES[name][0]} stream")
     opt = make_optimizer(model, lr)
     g = torch.Generator().manual_seed(int(seed))
-    trackers = {name: Rule(name, *RULES[name], patience) for name in rules}
+    trackers = {name: Rule(name, *RULES[name][:3], rule_patience(name, patience)) for name in rules}
     history, n, ep = [], X.shape[0], 0
     for ep in range(1, int(epochs) + 1):
         model.train()

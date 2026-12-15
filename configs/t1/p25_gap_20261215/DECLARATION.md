@@ -3,6 +3,9 @@
 Status: **exploratory, our choice, not a PI decision.** A diagnostic, descriptive only: no decision rule, no claim.
 Declared 2026-12-15 before any unit of this study was run; no result of this study is known. Owner's order of
 2026-12-15: find out why the current `ac` is worse than the IJCAI-25 paper.
+Amended 2026-12-15, still before any unit was run (three review suggestions): patience-100 selection rules and batch
+size 32 from the authors' recorded Zebra run (sections 2-4), Zebra (b) pattern groups by generator block (section 4),
+and a configuration-matched one-switch table (section 6).
 
 Known context (other studies, not this one): `ac` on our T1 splits reaches accuracy 0.667 on zebra (seeds 50-52:
 0.455 / 1.0 / 0.545) and 0.614 on zebra_special; an upstream rerun of the current softmax core under 10-fold gave 0.518
@@ -49,10 +52,17 @@ equal `allcase_fix` `nnknn_ac` (loose tolerance); each switch changes only its o
 2. **Folds.** The order says stratified 10-fold; the notebook uses `KFold(n_splits=10, shuffle=True,
    random_state=42)` (not stratified). Followed: the notebook (the question is the paper's number).
 3. **Learning rate.** Text 1e-2, notebook Zebra cell 5e-2 (all three groups). Both are in the P25 grid.
-4. **Patience.** Text: 40 epochs; notebook `config.yaml`: 100. Followed: 40 (text and order).
+4. **Patience.** Paper text: 40 epochs. Notebook `config.yaml`: 100. Saved notebook output of the authors' recorded
+   Zebra 10-fold run (fd957e9, S = 1, "Average accuracy: 0.773", printed "0.773 (0.117)"): the cfg printed before it
+   says patience 100. Followed: both, in the paper protocol. Every accuracy rule there (`test_acc`, `val_acc`) is
+   recorded with patience 40 (paper text) and 100 (`test_acc_p100`, `val_acc_p100`: the recorded run), read from the
+   same training curve; training continues until every rule has stopped, so each rule selects what a run stopped by
+   that rule alone would select. `val_loss` (ac's rule) and the T1 protocol keep 40 (ac's value).
 5. **Epoch budget.** Notebook 1000; ac's allcase_fix budget 300. Paper protocol 1000, T1 protocol 300.
-6. **Batch size.** `config.yaml` 100 for every data set; a later notebook cell sets 32 (whether it ran for Table 2 is
-   unknown). Followed: 100 on the P25 side, 64 (ac's) on the ac side.
+6. **Batch size.** Notebook `config.yaml`: 100 for every data set. Saved notebook output of the recorded Zebra
+   10-fold run: "Training started for 1000 epochs with batch size 32". Followed:
+   both 100 (config) and 32 (recorded run) as grid values of `p25` and of every one-switch arm from the P25 end (batch
+   varies last in grid order, 100 first); 64 (ac's) on the ac side. Whether the run behind Table 2 used 32 is unknown.
 7. **Selection rule.** Notebook: after every epoch the test fold is scored; the state is kept when accuracy strictly
    improves (first epoch always kept); training stops when it has not improved for more than `patience` epochs; the
    reported number is that best accuracy. Implemented exactly so (`Rule`, `test_acc`).
@@ -69,41 +79,46 @@ equal `allcase_fix` `nnknn_ac` (loose tolerance); each switch changes only its o
 
 - **paper** (folds 0-9): legacy data, notebook folds. Each fold trains twice: `full` (case base = the nine training
   folds; rule `test_acc`: the paper's exact protocol) and `split` (a stratified validation part of the test fold's
-  size, seed 1000 + fold, split off the nine folds; case base = the rest; rules `test_acc`, `val_acc`, `val_loss` on
-  the same curve; the test fold is scored once from each rule's restored state).
+  size, seed 1000 + fold, split off the nine folds; case base = the rest; rules `test_acc`, `test_acc_p100`,
+  `val_acc`, `val_acc_p100`, `val_loss` on the same curve; the test fold is scored once from each rule's restored
+  state). The `full` variant records `test_acc` and `test_acc_p100`.
 - **t1** (seeds 50-59): `model/t1/data.make_splits` indices (60/20/20 stratified, split seed = evaluation seed), raw
   rows from `_load_raw`; rules `val_loss` (ac's early stopping: the arm's own loss on the validation rows, tolerance
   1e-9), `val_acc`, `test_acc` (reference only).
 - **Why 10 seeds (50-59) instead of 3:** zebra has 22 and zebra_special 44 T1 test rows per seed, so one row moves
   accuracy by 0.045 / 0.023, and `ac`'s three recorded seeds already span 0.455-1.0. This is a diagnostic of a gap,
   not a result table; the 3-seed rule applies to result tables. The paper protocol has 10 folds anyway.
-- Training runs until every rule of the variant has stopped (patience 40) or the budget is spent, so each rule
-  selects what a run stopped by that rule alone would select.
+- Training runs until every rule of the variant has stopped (patience 40, and 100 for the `_p100` rules of the paper
+  protocol) or the budget is spent, so each rule selects what a run stopped by that rule alone would select.
 
 ## 4. The ladder (arms; `arms.json` lists every configuration)
 
-Hyperparameters: P25 side S in {1, 4}, k in {1, 5}, lr in {1e-2, 5e-2}, batch 100; ac side S in {1, 4},
+Hyperparameters: P25 side S in {1, 4} (Table 2's w), k in {1, 5} (Table 2), lr in {1e-2 (paper text), 5e-2 (notebook
+Zebra cell)}, batch in {100 (config.yaml), 32 (saved output of the recorded Zebra run)}; ac side S in {1, 4},
 tau in {0.25, 0.5, 1, 2} (ac's all-case grid), lr in {1e-3, 1e-2} (lr_case = lr_glocal), batch 64. k is a grid value
 only where it has an effect (sigmoid with knn_raw: B sets bias level and slope); under softmax a uniform bias cancels,
 and the `ac` rule fixes k = 5, so k is fixed at 5 there. tau is a grid value only under softmax (from ac's grid).
 
 | arm | origin | switches flipped | configurations |
 |---|---|---|---|
-| `p25` | P25 | none | 8 |
-| `p25_softmax` / `p25_nocw` / `p25_massnll` / `p25_loo` / `p25_standard` / `p25_acbias` | P25 | act / case_weight / loss / loo / scale / bias_init | 16 / 8 / 8 / 8 / 8 / 4 |
+| `p25` | P25 | none | 16 |
+| `p25_softmax` / `p25_nocw` / `p25_massnll` / `p25_loo` / `p25_standard` / `p25_acbias` | P25 | act / case_weight / loss / loo / scale / bias_init | 32 / 16 / 16 / 16 / 16 / 8 |
 | `ac_like` | ac | none | 16 |
 | `ac_sigmoid` / `ac_cw` / `ac_cesums` / `ac_noloo` / `ac_raw` / `ac_knnbias` | ac | act / case_weight / loss / loo / scale / bias_init | 4 / 16 / 16 / 16 / 16 / 16 |
 
-160 configurations per task; 1600 units per (task, protocol). Units:
+220 configurations per task (120 on the P25 side, 100 on the ac side); 2200 units per (task, protocol). Units:
 `runs/t1/p25_gap_20261215_r760/<protocol>/<task>/<arm>/<cid>/<f<fold>|s<seed>>` with TensorBoard curves per variant,
 the `row` and `history` records, and the weights of every rule's selected state (`<variant>__<rule>`). A complete unit
 is skipped; one complete with another config fails.
 
 **Pattern check (paper claim: with w >= 2 on Zebra (b) one pattern ignores x and another ignores y).** Every unit
 records, for each selected state, `lrelu(F)` and its row shares, the dominant pattern of each case (argmax of
-`lrelu(G)`) counted by region (x < 100 / x >= 100, raw x), and the mean per-feature share of W by region. The summary
-shows them for the selected configuration of `p25` and `ac_like` on zebra_special (readings paper_i, honest_ii,
-t1_valloss).
+`lrelu(G)`) counted by region, and the mean per-feature share of W by region. Regions follow the row origin: both
+generators (legacy `Zebra_Special`, `datasets/classification_data._zebra`) concatenate two blocks of 110 rows, the
+first with x on the grid 0, 10, ..., 100 (x decides the class; `x_relevant`, including the ten rows at exactly x = 100)
+and the second with x = 100 + U[0, 100) (y decides the class; `y_relevant`). A raw-x threshold `x < 100` would put the
+first block's x = 100 rows in the wrong region. The summary shows the record for the selected configuration of `p25`
+and `ac_like` on zebra_special (readings paper_i, paper_i_p100, honest_ii, honest_ii_p100, t1_valloss).
 
 ## 5. Tasks
 
@@ -118,26 +133,41 @@ Readings (value = test accuracy; the configuration of an arm is chosen by the sa
 ties to the first in grid order): `paper_i` (full, test-fold selection: the paper's protocol), `paper_i_split` (the
 same on the split variant's smaller case base), `honest_ii` (split, validation accuracy), `honest_ii_loss` (split,
 validation loss), `t1_valloss` (ac's protocol, primary T1 reading), `t1_valacc`, `t1_oracle` (T1 test selection,
-reference). Tables: accuracy per arm and reading; selection effect `paper_i_split - honest_ii` and case-base effect
-`paper_i - paper_i_split` (paired by fold); the `p25` arm per (w, k, lr) beside Table 2; one-switch differences from both
-ends paired by fold/seed (mean, sd, min, max, up/tie/down) and `all` (ac_like - p25); a mechanical reading table (the
-single switch with the largest absolute mean difference from each end); the pattern table; completeness (writes its
-files and exits 2 when a unit of a task that has any unit is missing). Everything is descriptive.
+reference); `paper_i_p100`, `paper_i_split_p100`, `honest_ii_p100` are the same readings with patience 100. Tables:
+accuracy per arm and reading; selection effect `paper_i_split - honest_ii` and case-base effect
+`paper_i - paper_i_split` (paired by fold), for patience 40 and 100; the `p25` arm per (w, k, lr, batch) beside Table 2
+(paper_i, paper_i_p100, honest_ii, honest_ii_p100, t1_valloss); one-switch differences from both ends paired by
+fold/seed (mean, sd, min, max, up/tie/down) and `all` (ac_like - p25), each arm at its own selected configuration;
+a configuration-matched one-switch table (4b, `switches_matched.csv`): each one-switch arm against its end arm at
+identical shared hyperparameters (S, lr, batch; k where both arms use it; tau where both use it; a hyperparameter used
+by one side only is listed per value, e.g. each tau of a softmax arm), paired by fold/seed, for every reading's
+within-run rule, with no configuration selection, so a switch effect there contains no change of configuration (an
+aggregate per switch for every reading, every pair for the main readings in the summary, every pair in the csv); a
+mechanical reading table (the single switch with the largest absolute mean difference from each end, from the
+configuration-selected table); the pattern table; completeness (writes its files and exits 2 when a unit of a task
+that has any unit is missing). Everything is descriptive.
 
 ## 7. Running (r760, CPU; launching is reserved for the experiment-runner agent or the human)
 
 `python tools/t1_p25_gap.py jobs --batch first` prints the 8 first-batch lines (per task and protocol, the P25-side arms
 and the ac-side arms) and the summary; `--batch second` prints the second batch (iris and wine grouped the same way,
 breast_cancer, balance and digits one line per arm and protocol). `--device cuda` is supported (useful for digits only).
-Estimates from a few-second smoke on zebra (accel): 1-9 s per unit; first batch about 5-10 CPU-h (wall about 2-3 h with
-the 8 lines in parallel). Second batch: iris and wine about as zebra; balance and breast_cancer about 5-25 CPU-h each;
+Estimates from a few-second smoke on zebra (accel) before the amendment: 1-9 s per unit. After the amendment (2200
+units per task and protocol, 8800 in the first batch; batch 32 runs about 3x the optimiser steps per epoch; paper
+units train at least 101 epochs past the best epoch of the patience-100 rules instead of 41), by scaling, not
+measured: first batch about 15-30 CPU-h, wall about 5-10 h with the 8 lines in parallel, the P25-side lines (1200 units
+each, half at batch 32) being the slowest; `timing` on r760 before launch gives host numbers (its `--assume-epochs`
+should be raised for the paper protocol). Second batch: iris and wine about as zebra; balance and breast_cancer about 5-25 CPU-h each;
 digits several hundred CPU-h on CPU (cost per epoch grows with the square of the case base times the feature count):
 run digits with `--device cuda` or after the others. `timing` prints per-task estimates on the target host.
 
 ## 8. Known limits
 
-- Not a switch, so not isolated: batch size (100 vs 64), learning-rate grid ({1e-2, 5e-2} vs {1e-3, 1e-2}), epoch budget
-  (per protocol, same for both ends). The `all` row (ac_like - p25) contains them; the one-switch arms do not.
+- Not a switch, so not isolated: batch size ({100, 32} vs 64), learning-rate grid ({1e-2, 5e-2} vs {1e-3, 1e-2}), epoch
+  budget (per protocol, same for both ends). The `all` row (ac_like - p25) contains them; the one-switch arms do not.
+  Batch 100 against 32 on the P25 side is visible per configuration (Table 2 section, `per_config.csv`).
+- The configuration-selected one-switch table can include a change of configuration (each arm chooses its own); the
+  configuration-matched table (4b) does not, but it covers only hyperparameters both arms share.
 - `ac` used an MLP representation on balance, breast_cancer, iris and wine (its recorded winners); `ac_like` here is raw
   only, and its configuration is chosen on the evaluation seeds' validation rows (ac's on development seeds 20-21).
 - The validation part of the paper protocol is small (11 rows on zebra), so `honest_ii` is noisy; selection on a

@@ -42,13 +42,21 @@
    },
    "configurations": [
     "S1-k1-t1-lr0.01-b100",
+    "S1-k1-t1-lr0.01-b32",
     "S1-k1-t1-lr0.05-b100",
+    "S1-k1-t1-lr0.05-b32",
     "S1-k5-t1-lr0.01-b100",
+    "S1-k5-t1-lr0.01-b32",
     "S1-k5-t1-lr0.05-b100",
+    "S1-k5-t1-lr0.05-b32",
     "S4-k1-t1-lr0.01-b100",
+    "S4-k1-t1-lr0.01-b32",
     "S4-k1-t1-lr0.05-b100",
+    "S4-k1-t1-lr0.05-b32",
     "S4-k5-t1-lr0.01-b100",
-    "S4-k5-t1-lr0.05-b100"
+    "S4-k5-t1-lr0.01-b32",
+    "S4-k5-t1-lr0.05-b100",
+    "S4-k5-t1-lr0.05-b32"
    ]
   },
   "ac_like": {
@@ -92,21 +100,37 @@
    },
    "configurations": [
     "S1-k5-t0.25-lr0.01-b100",
+    "S1-k5-t0.25-lr0.01-b32",
     "S1-k5-t0.25-lr0.05-b100",
+    "S1-k5-t0.25-lr0.05-b32",
     "S1-k5-t0.5-lr0.01-b100",
+    "S1-k5-t0.5-lr0.01-b32",
     "S1-k5-t0.5-lr0.05-b100",
+    "S1-k5-t0.5-lr0.05-b32",
     "S1-k5-t1-lr0.01-b100",
+    "S1-k5-t1-lr0.01-b32",
     "S1-k5-t1-lr0.05-b100",
+    "S1-k5-t1-lr0.05-b32",
     "S1-k5-t2-lr0.01-b100",
+    "S1-k5-t2-lr0.01-b32",
     "S1-k5-t2-lr0.05-b100",
+    "S1-k5-t2-lr0.05-b32",
     "S4-k5-t0.25-lr0.01-b100",
+    "S4-k5-t0.25-lr0.01-b32",
     "S4-k5-t0.25-lr0.05-b100",
+    "S4-k5-t0.25-lr0.05-b32",
     "S4-k5-t0.5-lr0.01-b100",
+    "S4-k5-t0.5-lr0.01-b32",
     "S4-k5-t0.5-lr0.05-b100",
+    "S4-k5-t0.5-lr0.05-b32",
     "S4-k5-t1-lr0.01-b100",
+    "S4-k5-t1-lr0.01-b32",
     "S4-k5-t1-lr0.05-b100",
+    "S4-k5-t1-lr0.05-b32",
     "S4-k5-t2-lr0.01-b100",
-    "S4-k5-t2-lr0.05-b100"
+    "S4-k5-t2-lr0.01-b32",
+    "S4-k5-t2-lr0.05-b100",
+    "S4-k5-t2-lr0.05-b32"
    ]
   },
   "p25_nocw": {
@@ -121,13 +145,21 @@
    },
    "configurations": [
     "S1-k1-t1-lr0.01-b100",
+    "S1-k1-t1-lr0.01-b32",
     "S1-k1-t1-lr0.05-b100",
+    "S1-k1-t1-lr0.05-b32",
     "S1-k5-t1-lr0.01-b100",
+    "S1-k5-t1-lr0.01-b32",
     "S1-k5-t1-lr0.05-b100",
+    "S1-k5-t1-lr0.05-b32",
     "S4-k1-t1-lr0.01-b100",
+    "S4-k1-t1-lr0.01-b32",
     "S4-k1-t1-lr0.05-b100",
+    "S4-k1-t1-lr0.05-b32",
     "S4-k5-t1-lr0.01-b100",
-    "S4-k5-t1-lr0.05-b100"
+    "S4-k5-t1-lr0.01-b32",
+    "S4-k5-t1-lr0.05-b100",
+    "S4-k5-t1-lr0.05-b32"
    ]
   },
   "p25_massnll": {
@@ -142,13 +174,21 @@
    },
    "configurations": [
     "S1-k1-t1-lr0.01-b100",
+    "S1-k1-t1-lr0.01-b32",
     "S1-k1-t1-lr0.05-b100",
+    "S1-k1-t1-lr0.05-b32",
     "S1-k5-t1-lr0.01-b100",
+    "S1-k5-t1-lr0.01-b32",
     "S1-k5-t1-lr0.05-b100",
+    "S1-k5-t1-lr0.05-b32",
     "S4-k1-t1-lr0.01-b100",
+    "S4-k1-t1-lr0.01-b32",
     "S4-k1-t1-lr0.05-b100",
+    "S4-k1-t1-lr0.05-b32",
     "S4-k5-t1-lr0.01-b100",
-    "S4-k5-t1-lr0.05-b100"
+    "S4-k5-t1-lr0.01-b32",
+    "S4-k5-t1-lr0.05-b100",
+    "S4-k5-t1-lr0.05-b32"
    ]
   },
   "p25_loo": {
@@ -163,13 +203,21 @@
    },
    "configurations": [
     "S1-k1-t1-lr0.01-b100",
+    "S1-k1-t1-lr0.01-b32",
     "S1-k1-t1-lr0.05-b100",
+    "S1-k1-t1-lr0.05-b32",
     "S1-k5-t1-lr0.01-b100",
+    "S1-k5-t1-lr0.01-b32",
     "S1-k5-t1-lr0.05-b100",
+    "S1-k5-t1-lr0.05-b32",
     "S4-k1-t1-lr0.01-b100",
+    "S4-k1-t1-lr0.01-b32",
     "S4-k1-t1-lr0.05-b100",
+    "S4-k1-t1-lr0.05-b32",
     "S4-k5-t1-lr0.01-b100",
-    "S4-k5-t1-lr0.05-b100"
+    "S4-k5-t1-lr0.01-b32",
+    "S4-k5-t1-lr0.05-b100",
+    "S4-k5-t1-lr0.05-b32"
    ]
   },
   "p25_standard": {
@@ -184,13 +232,21 @@
    },
    "configurations": [
     "S1-k1-t1-lr0.01-b100",
+    "S1-k1-t1-lr0.01-b32",
     "S1-k1-t1-lr0.05-b100",
+    "S1-k1-t1-lr0.05-b32",
     "S1-k5-t1-lr0.01-b100",
+    "S1-k5-t1-lr0.01-b32",
     "S1-k5-t1-lr0.05-b100",
+    "S1-k5-t1-lr0.05-b32",
     "S4-k1-t1-lr0.01-b100",
+    "S4-k1-t1-lr0.01-b32",
     "S4-k1-t1-lr0.05-b100",
+    "S4-k1-t1-lr0.05-b32",
     "S4-k5-t1-lr0.01-b100",
-    "S4-k5-t1-lr0.05-b100"
+    "S4-k5-t1-lr0.01-b32",
+    "S4-k5-t1-lr0.05-b100",
+    "S4-k5-t1-lr0.05-b32"
    ]
   },
   "p25_acbias": {
@@ -205,9 +261,13 @@
    },
    "configurations": [
     "S1-k5-t1-lr0.01-b100",
+    "S1-k5-t1-lr0.01-b32",
     "S1-k5-t1-lr0.05-b100",
+    "S1-k5-t1-lr0.05-b32",
     "S4-k5-t1-lr0.01-b100",
-    "S4-k5-t1-lr0.05-b100"
+    "S4-k5-t1-lr0.01-b32",
+    "S4-k5-t1-lr0.05-b100",
+    "S4-k5-t1-lr0.05-b32"
    ]
   },
   "ac_sigmoid": {
@@ -428,11 +488,68 @@
   "t1": 300
  },
  "patience": 40,
+ "rules": {
+  "test_acc": {
+   "stream": "test",
+   "metric": "acc",
+   "mode": "max",
+   "patience": 40
+  },
+  "test_acc_p100": {
+   "stream": "test",
+   "metric": "acc",
+   "mode": "max",
+   "patience": 100
+  },
+  "val_acc": {
+   "stream": "val",
+   "metric": "acc",
+   "mode": "max",
+   "patience": 40
+  },
+  "val_acc_p100": {
+   "stream": "val",
+   "metric": "acc",
+   "mode": "max",
+   "patience": 100
+  },
+  "val_loss": {
+   "stream": "val",
+   "metric": "loss",
+   "mode": "min",
+   "patience": 40
+  }
+ },
+ "variant_rules": {
+  "paper/full": [
+   "test_acc",
+   "test_acc_p100"
+  ],
+  "paper/split": [
+   "test_acc",
+   "test_acc_p100",
+   "val_acc",
+   "val_acc_p100",
+   "val_loss"
+  ],
+  "t1/split": [
+   "test_acc",
+   "val_acc",
+   "val_loss"
+  ]
+ },
  "readings": {
   "paper_i": [
    "paper",
    "full",
    "test_acc",
+   "test_acc",
+   "max"
+  ],
+  "paper_i_p100": [
+   "paper",
+   "full",
+   "test_acc_p100",
    "test_acc",
    "max"
   ],
@@ -443,10 +560,24 @@
    "test_acc",
    "max"
   ],
+  "paper_i_split_p100": [
+   "paper",
+   "split",
+   "test_acc_p100",
+   "test_acc",
+   "max"
+  ],
   "honest_ii": [
    "paper",
    "split",
    "val_acc",
+   "val_acc",
+   "max"
+  ],
+  "honest_ii_p100": [
+   "paper",
+   "split",
+   "val_acc_p100",
    "val_acc",
    "max"
   ],

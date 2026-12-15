@@ -322,6 +322,25 @@ def test_t1_split_uses_the_t1_indices_and_scaler():
     np.testing.assert_array_equal(sd["y"][val], d.y_val.numpy())
 
 
+@pytest.mark.parametrize("protocol,split", [("paper", 0), ("t1", 50)])
+def test_zebra_special_groups_follow_the_generator_block(protocol, split):
+    """The first generator block (x on the grid 0..100, x decides the class) includes rows at exactly x = 100; the
+    groups follow the row origin, not a raw-x threshold."""
+    sd = gap.split_data(protocol, "zebra_special", split)
+    X = sd["X"]
+    assert len(X) == 220
+    first = np.arange(220) < 110
+    assert np.all(X[first, 0] <= 100) and np.all(X[~first, 0] >= 100)
+    at100 = first & (X[:, 0] == 100)
+    assert at100.sum() == 10  # one grid value of the first block, ten rows
+    case = sd["variants"]["full" if protocol == "paper" else "split"][0]
+    g = gap.case_groups("zebra_special", len(X), case)
+    np.testing.assert_array_equal(g["x_relevant"], first[case])
+    np.testing.assert_array_equal(g["y_relevant"], ~first[case])
+    assert g["x_relevant"][at100[case]].all() and at100[case].any()
+    assert set(gap.case_groups("zebra", 110, np.arange(5))) == {"all"}
+
+
 # ----------------------------------------------------------------------------- selection rules
 
 
@@ -345,15 +364,23 @@ def test_training_trackers_equal_the_rules_applied_to_the_curve():
     model = p25.P25Net(X, y, 2, p25.P25_END, S=4, k=1, seed=0)
     out = p25.train(model, X, y, lr=5e-2, batch_size=8, epochs=60, patience=4, seed=0,
                     streams={"val": (X[:6] + 2, y[:6]), "test": (X[6:] + 1, y[6:])},
-                    rules=("test_acc", "val_acc", "val_loss"))
+                    rules=tuple(p25.RULES))
     h = out["history"]
-    for name, (stream, metric, mode) in p25.RULES.items():
-        ref = p25.select_on_curve([row[f"{stream}_{metric}"] for row in h], mode, 4)
+    for name, (stream, metric, mode, fixed) in p25.RULES.items():
+        pat = 4 if fixed is None else fixed
+        assert p25.rule_patience(name, 4) == pat
+        ref = p25.select_on_curve([row[f"{stream}_{metric}"] for row in h], mode, pat)
         assert out["rules"][name]["epoch"] == ref["epoch"]
         if ref["stop_epoch"] is not None:
             assert out["rules"][name]["stopped"]
-    # training stops when every rule has stopped (or at the budget)
+    # training stops when every rule has stopped (or at the budget): the patience-100 rules keep it going
     assert out["epochs_run"] == 60 or all(r["stopped"] for r in out["rules"].values())
+    assert not out["rules"]["test_acc_p100"]["stopped"] and out["epochs_run"] == 60
+    # the patience-100 rule on the curve equals a separate run stopped by patience 100 alone
+    model2 = p25.P25Net(X, y, 2, p25.P25_END, S=4, k=1, seed=0)
+    alone = p25.train(model2, X, y, lr=5e-2, batch_size=8, epochs=60, patience=100, seed=0,
+                      streams={"test": (X[6:] + 1, y[6:])}, rules=("test_acc",))
+    assert alone["rules"]["test_acc"]["epoch"] == out["rules"]["test_acc_p100"]["epoch"]
 
 
 # ----------------------------------------------------------------------------- arms, units, jobs, summary
@@ -365,9 +392,13 @@ def test_arm_ladder_and_grids():
         start = p25.P25_END if origin == "p25" else p25.AC_END
         diff = {k for k in spec if spec[k] != start[k]}
         assert len(diff) == (0 if arm in ("p25", "ac_like") else 1)
-    assert len(gap.arm_grid("p25")) == 8 and len(gap.arm_grid("ac_like")) == 16
-    assert len(gap.arm_grid("p25_softmax")) == 16 and len(gap.arm_grid("ac_sigmoid")) == 4
-    assert sum(len(gap.arm_grid(a)) for a in gap.ARMS) == 160
+    assert len(gap.arm_grid("p25")) == 16 and len(gap.arm_grid("ac_like")) == 16
+    assert len(gap.arm_grid("p25_softmax")) == 32 and len(gap.arm_grid("ac_sigmoid")) == 4
+    assert sum(len(gap.arm_grid(a)) for a in gap.ARMS) == 220
+    # batch 100 (config) and 32 (the authors' recorded run) on the P25 side, ac's 64 on the ac side
+    for arm, (origin, _) in gap.ARMS.items():
+        assert {p["batch"] for p in gap.arm_grid(arm)} == ({100, 32} if origin == "p25" else {64})
+    assert gap.arm_grid("p25")[0]["batch"] == 100
     assert len({gap.cid(p) for a in gap.ARMS for p in gap.arm_grid(a)}) > 1
 
 
@@ -411,12 +442,15 @@ def test_units_are_recorded_and_never_retrained(tmp_path, monkeypatch):
         gap.run_unit("p25test", "paper", "zebra_special", "p25", params, 0, epochs=7, patience=2, sd=sd)
     rows = gap.collect("p25test")
     assert len(rows) == 1 and set(rows[0]["variants"]) == {"full", "split"}
-    assert set(rows[0]["variants"]["split"]["rules"]) == {"test_acc", "val_acc", "val_loss"}
+    assert set(rows[0]["variants"]["split"]["rules"]) == {"test_acc", "test_acc_p100", "val_acc", "val_acc_p100",
+                                                          "val_loss"}
+    assert set(rows[0]["variants"]["full"]["rules"]) == {"test_acc", "test_acc_p100"}
     pats = rows[0]["variants"]["full"]["rules"]["test_acc"]["patterns"]
-    assert set(pats["groups"]) == {"x_lt_100", "x_ge_100"}
+    assert set(pats["groups"]) == {"x_relevant", "y_relevant"}
     unit = tracking.load_run(tracking.unit_dir(gap.unit_key("p25test", "paper", "zebra_special", "p25",
                                                             gap.cid(params), 0)), arrays=False)
-    assert {"full__test_acc", "split__val_acc", "split__val_loss", "split__test_acc"} <= set(unit.states())
+    assert {"full__test_acc", "full__test_acc_p100", "split__val_acc", "split__val_acc_p100", "split__val_loss",
+            "split__test_acc", "split__test_acc_p100"} <= set(unit.states())
     state = unit.load_state("split__val_acc")
     model = p25.P25Net(torch.tensor(gap.scaled(sd["X"], sd["variants"]["split"][0], "raw")[sd["variants"]["split"][0]]),
                        torch.tensor(sd["y"][sd["variants"]["split"][0]]), 2, p25.P25_END, S=params["S"], k=params["k"])
@@ -485,3 +519,51 @@ def test_summary_tables_from_synthetic_units(tmp_path, monkeypatch):
     assert mech and mech[0]["switch"] == "act"
     t2 = [r for r in csv.DictReader((out / "table2.csv").open())]
     assert t2 and float(t2[0]["table2"]) == pytest.approx(0.945)  # zebra w=1 k=1
+
+
+def _cfg(arm, **want):
+    return [p for p in gap.arm_grid(arm) if all(p[k] == v for k, v in want.items())][0]
+
+
+def test_configuration_matched_switch_table(tmp_path, monkeypatch):
+    _runs(tmp_path, monkeypatch)
+    study = "p25match"
+    shared = dict(S=1, lr=1e-2)
+    units = [  # (arm, params, test accuracy on f0, f1)
+        ("p25", _cfg("p25", k=1, batch=100, **shared), 0.9, 0.8),
+        ("p25", _cfg("p25", k=5, batch=100, **shared), 0.7, 0.6),
+        ("p25_loo", _cfg("p25_loo", k=1, batch=100, **shared), 0.8, 0.8),
+        ("p25_loo", _cfg("p25_loo", k=5, batch=100, **shared), 0.9, 0.9),
+        ("p25_loo", _cfg("p25_loo", k=1, batch=32, **shared), 0.1, 0.1),  # no p25 unit at batch 32: unmatched
+        ("p25_softmax", _cfg("p25_softmax", tau=0.5, batch=100, **shared), 0.75, 0.75),
+        ("ac_like", _cfg("ac_like", tau=1.0, **shared), 0.5, 0.5),
+        ("ac_like", _cfg("ac_like", tau=0.5, **shared), 0.6, 0.6),
+        ("ac_sigmoid", _cfg("ac_sigmoid", **shared), 0.7, 0.7),
+    ]
+    for arm, params, a0, a1 in units:
+        for split, acc in ((0, a0), (1, a1)):
+            variants = {"full": dict(rules={"test_acc": _rule(acc), "test_acc_p100": _rule(acc - 0.05)}, epochs_run=9)}
+            _write_fake_unit(study, "paper", "zebra", arm, params, split, variants)
+    out, _ = gap.summarize(study, tmp_path / "out")
+    import csv
+    rows = list(csv.DictReader((out / "switches_matched.csv").open()))
+    assert "4b. One switch at a time, configuration-matched" in (out / "summary.md").read_text()
+    for reading in ("paper_i", "paper_i_p100"):  # a shift common to both arms cancels
+        m = [r for r in rows if r["reading"] == reading]
+        loo = sorted((r for r in m if r["switch"] == "loo"), key=lambda r: r["k_origin"])
+        assert [(r["k_origin"], r["k_arm"], r["batch"]) for r in loo] == [("1", "1", "100"), ("5", "5", "100")]
+        assert float(loo[0]["diff_mean"]) == pytest.approx(-0.05)
+        assert (int(loo[0]["diff_up"]), int(loo[0]["diff_tie"]), int(loo[0]["diff_down"])) == (0, 1, 1)
+        assert float(loo[1]["diff_mean"]) == pytest.approx(0.25)
+        # softmax arm: each tau against each k of p25 (k has no effect under softmax)
+        sm = sorted((r for r in m if r["switch"] == "act" and r["end"] == "p25"), key=lambda r: r["k_origin"])
+        assert [(r["k_origin"], r["k_arm"], r["tau_arm"]) for r in sm] == [("1", "-", "0.5"), ("5", "-", "0.5")]
+        assert [float(r["diff_mean"]) for r in sm] == pytest.approx([-0.1, 0.1])
+        # ac end: each tau of ac_like against the sigmoid arm (tau has no effect there)
+        ac = sorted((r for r in m if r["switch"] == "act" and r["end"] == "ac"), key=lambda r: r["tau_origin"])
+        assert [(r["tau_origin"], r["tau_arm"]) for r in ac] == [("0.5", "-"), ("1.0", "-")]
+        assert [float(r["diff_mean"]) for r in ac] == pytest.approx([0.1, 0.2])
+        assert len(m) == 6  # the batch-32 p25_loo unit has no p25 partner
+    # the configuration-selected table mixes configurations: p25 picks k = 1, p25_loo picks k = 5
+    sw = [r for r in csv.DictReader((out / "switches.csv").open()) if r["reading"] == "paper_i" and r["switch"] == "loo"]
+    assert float(sw[0]["diff_mean"]) == pytest.approx(0.9 - 0.85)

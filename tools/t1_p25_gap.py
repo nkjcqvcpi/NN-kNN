@@ -27,8 +27,10 @@ equal to upstream fd957e9 apart from a commented import; Zebra uses np.random.se
 notebook's 10-fold split ``KFold(10, shuffle=True, random_state=42)``; each fold trains twice: ``full`` (case base =
 the nine training folds, the paper's exact protocol, selection by test-fold accuracy) and ``split`` (a validation part
 of the test fold's size, stratified, split off the training folds; case base = the rest; every rule recorded on the
-same curve). ``t1``: the T1 loader and split of model/t1/data.py (60/20/20 stratified, split seed = evaluation seed;
-zebra rows drawn with that seed), raw inputs from ``_load_raw`` and the T1 split indices.
+same curve); the accuracy rules are read with patience 40 (paper text) and 100 (the authors' recorded Zebra run),
+training continuing until every rule has stopped. ``t1``: the T1 loader and split of model/t1/data.py (60/20/20
+stratified, split seed = evaluation seed; zebra rows drawn with that seed), raw inputs from ``_load_raw`` and the T1
+split indices.
 """
 from __future__ import annotations
 
@@ -73,8 +75,10 @@ KFOLD_SEED = 42  # the notebook's KFold(n_splits=10, shuffle=True, random_state=
 VAL_SPLIT_SEED = 1000  # + fold: the validation part of the paper protocol's 'split' variant
 T1_SPLITS = dict(test_frac=0.2, val_frac=0.2)
 
-P25_HP = dict(S=(1, 4), k=(1, 5), lr=(1e-2, 5e-2), batch=100)  # notebook Zebra cell / paper text; config batch 100
-AC_HP = dict(S=(1, 4), tau=(0.25, 0.5, 1.0, 2.0), lr=(1e-3, 1e-2), batch=64)  # ac's all-case grid
+# P25 side: S, k from Table 2; lr 1e-2 paper text, 5e-2 notebook Zebra cell; batch 100 config.yaml, 32 the saved
+# output of the authors' recorded Zebra 10-fold run ("Training started for 1000 epochs with batch size 32")
+P25_HP = dict(S=(1, 4), k=(1, 5), lr=(1e-2, 5e-2), batch=(100, 32))
+AC_HP = dict(S=(1, 4), tau=(0.25, 0.5, 1.0, 2.0), lr=(1e-3, 1e-2), batch=(64,))  # ac's all-case grid
 FIXED_K, FIXED_TAU = 5, 1.0  # recorded, without effect: k outside sigmoid + knn_raw, tau outside softmax
 
 FLIP_FROM_P25 = {"act": "p25_softmax", "case_weight": "p25_nocw", "loss": "p25_massnll", "loo": "p25_loo",
@@ -105,33 +109,54 @@ PAPER_TABLE2 = {
 PAPER_NAME = {"zebra": "Zebra (a)", "zebra_special": "Zebra (b)", "iris": "Iris", "wine": "Wine",
               "breast_cancer": "Breast Cancer", "balance": "Balance", "digits": "Digits"}
 
-VARIANT_RULES = {("paper", "full"): ("test_acc",), ("paper", "split"): ("test_acc", "val_acc", "val_loss"),
+# the paper protocol also reads its accuracy rules with the notebook run's patience 100 (``*_p100``, same curves)
+VARIANT_RULES = {("paper", "full"): ("test_acc", "test_acc_p100"),
+                 ("paper", "split"): ("test_acc", "test_acc_p100", "val_acc", "val_acc_p100", "val_loss"),
                  ("t1", "split"): ("test_acc", "val_acc", "val_loss")}
 # reading -> (protocol, variant, within-run rule, configuration criterion, mode); the value is always the test accuracy
 READINGS = {
     "paper_i": ("paper", "full", "test_acc", "test_acc", "max"),  # the paper's protocol (selection on the test fold)
+    "paper_i_p100": ("paper", "full", "test_acc_p100", "test_acc", "max"),  # the same, patience 100 (notebook run)
     "paper_i_split": ("paper", "split", "test_acc", "test_acc", "max"),  # the same on the smaller case base
+    "paper_i_split_p100": ("paper", "split", "test_acc_p100", "test_acc", "max"),
     "honest_ii": ("paper", "split", "val_acc", "val_acc", "max"),  # the same rule on a validation part
+    "honest_ii_p100": ("paper", "split", "val_acc_p100", "val_acc", "max"),
     "honest_ii_loss": ("paper", "split", "val_loss", "val_loss", "min"),
     "t1_valloss": ("t1", "split", "val_loss", "val_loss", "min"),  # ac's protocol (primary T1 reading)
     "t1_valacc": ("t1", "split", "val_acc", "val_acc", "max"),
     "t1_oracle": ("t1", "split", "test_acc", "test_acc", "max"),  # selection on the T1 test rows (reference)
 }
-MAIN_READINGS = ("paper_i", "honest_ii", "t1_valloss")
+MAIN_READINGS = ("paper_i", "paper_i_p100", "honest_ii", "honest_ii_p100", "t1_valloss")
+PATIENCE_SETS = (("40", "paper_i", "paper_i_split", "honest_ii"), ("100", "paper_i_p100", "paper_i_split_p100",
+                                                                   "honest_ii_p100"))
 
 
 # ----------------------------------------------------------------------------- arms and configurations
 
 
+def active_hparams(arm: str) -> tuple[str, ...]:
+    """The hyperparameters that are grid values with an effect in ``arm``: S, lr and batch always; k only under
+    sigmoid with knn_raw (B also sets the slope); tau only under softmax."""
+    _, spec = ARMS[arm]
+    out = ["S", "lr", "batch"]
+    if spec["act"] == "sigmoid" and spec["bias_init"] == "knn_raw":
+        out.append("k")
+    if spec["act"] == "softmax":
+        out.append("tau")
+    return tuple(out)
+
+
 def arm_grid(arm: str) -> list[dict]:
-    """Every configuration of ``arm``: S and lr from its origin's grid; k only where it has an effect (sigmoid with
-    knn_raw, where B also sets the slope); tau only under softmax (from ac's grid); the origin's batch size."""
+    """Every configuration of ``arm``: S, lr and batch from its origin's grid; k only where it has an effect (sigmoid
+    with knn_raw, where B also sets the slope); tau only under softmax (from ac's grid). Batch varies last, so the
+    first value (100 on the P25 side) comes first in grid order."""
     origin, spec = ARMS[arm]
     hp = P25_HP if origin == "p25" else AC_HP
-    ks = P25_HP["k"] if spec["act"] == "sigmoid" and spec["bias_init"] == "knn_raw" else (FIXED_K,)
-    taus = AC_HP["tau"] if spec["act"] == "softmax" else (FIXED_TAU,)
-    return [dict(S=S, k=k, tau=tau, lr=lr, batch=hp["batch"])
-            for S, k, tau, lr in itertools.product(hp["S"], ks, taus, hp["lr"])]
+    active = active_hparams(arm)
+    ks = P25_HP["k"] if "k" in active else (FIXED_K,)
+    taus = AC_HP["tau"] if "tau" in active else (FIXED_TAU,)
+    return [dict(S=S, k=k, tau=tau, lr=lr, batch=b)
+            for S, k, tau, lr, b in itertools.product(hp["S"], ks, taus, hp["lr"], hp["batch"])]
 
 
 def cid(params: dict) -> str:
@@ -147,7 +172,11 @@ def arms_document() -> dict:
                 protocols=dict(paper=dict(folds=list(FOLDS), kfold="KFold(10, shuffle=True, random_state=42)",
                                           variants=["full", "split"]),
                                t1=dict(seeds=list(SEEDS), **T1_SPLITS)),
-                epochs=EPOCHS, patience=PATIENCE, readings={k: list(v) for k, v in READINGS.items()})
+                epochs=EPOCHS, patience=PATIENCE,
+                rules={name: dict(stream=r[0], metric=r[1], mode=r[2], patience=p25.rule_patience(name, PATIENCE))
+                       for name, r in p25.RULES.items()},
+                variant_rules={f"{p}/{v}": list(r) for (p, v), r in VARIANT_RULES.items()},
+                readings={k: list(v) for k, v in READINGS.items()})
 
 
 # ----------------------------------------------------------------------------- data
@@ -223,12 +252,16 @@ def digest(sd: dict) -> str:
     return h.hexdigest()
 
 
-def case_groups(task: str, X_raw_cases: np.ndarray) -> dict:
-    """Case groups for the pattern record: Zebra (b) by region (x < 100: x relevant; x >= 100: y relevant)."""
+def case_groups(task: str, n_rows: int, case_idx: np.ndarray) -> dict:
+    """Case groups for the pattern record. Zebra (b) by row origin: both generators (legacy ``Zebra_Special`` and
+    ``datasets/classification_data._zebra``) concatenate two equal blocks, the first with x on the grid 0..100 (x
+    decides the class, ``x_relevant``; it includes the rows at exactly x = 100) and the second with x = 100 + U[0,
+    100) (y decides the class, ``y_relevant``). A raw-x threshold would misplace the x = 100 rows of the first block."""
+    case_idx = np.asarray(case_idx, dtype=np.int64)
     if task == "zebra_special":
-        left = X_raw_cases[:, 0] < 100
-        return {"x_lt_100": left, "x_ge_100": ~left}
-    return {"all": np.ones(len(X_raw_cases), dtype=bool)}
+        first = case_idx < int(n_rows) // 2
+        return {"x_relevant": first, "y_relevant": ~first}
+    return {"all": np.ones(len(case_idx), dtype=bool)}
 
 
 def split_name(protocol: str, split: int) -> str:
@@ -247,7 +280,9 @@ def unit_config(study, protocol, task, arm, params, split, data_digest, epochs, 
     return dict(study=study, family=p25.FAMILY, version=VERSION, status=STATUS, protocol=protocol, task=task, arm=arm,
                 origin=origin, spec=spec, params=params, cid=cid(params), split=split_name(protocol, split),
                 epochs=int(epochs), patience=int(patience), data_sha256=data_digest,
-                variants={v: list(r) for (p, v), r in VARIANT_RULES.items() if p == protocol})
+                variants={v: list(r) for (p, v), r in VARIANT_RULES.items() if p == protocol},
+                rule_patience={name: p25.rule_patience(name, patience) for (p, _), rules in VARIANT_RULES.items()
+                               if p == protocol for name in rules})
 
 
 def fit_variant(task, spec, params, sd, variant, seed, device, epochs, patience, rules) -> dict:
@@ -267,7 +302,7 @@ def fit_variant(task, spec, params, sd, variant, seed, device, epochs, patience,
     out = p25.train(model, t(case), ty(case), lr=params["lr"], batch_size=params["batch"], epochs=epochs,
                     patience=patience, seed=seed, streams=streams, rules=rules)
     seconds = time.time() - t0
-    groups = case_groups(task, sd["X"][case])
+    groups = case_groups(task, len(sd["X"]), case)
     res, states = {}, {}
     for name, r in out["rules"].items():
         p25.load_state(model, r["state"])
@@ -383,13 +418,13 @@ def cmd_timing(args) -> int:
     torch.set_num_threads(int(args.threads))
     counts = units_per_task()
     total = {}
-    print("task, s/epoch p25 (full), s/epoch ac (full), est. CPU-h paper, est. CPU-h t1 (assuming "
+    print("task, s/epoch p25 b100 (full), s/epoch p25 b32 (full), s/epoch ac (full), est. CPU-h paper, est. CPU-h t1 (assuming "
           f"{args.assume_epochs} epochs per training)")
     for task in args.tasks:
         sd = paper_split(task, 0)
         per = []
-        for arm in ("p25", "ac_like"):
-            params = arm_grid(arm)[0]
+        p25_b32 = next(p for p in arm_grid("p25") if p["batch"] == 32)
+        for arm, params in (("p25", arm_grid("p25")[0]), ("p25", p25_b32), ("ac_like", arm_grid("ac_like")[0])):
             t0 = time.time()
             fit_variant(task, ARMS[arm][1], params, sd, "full", 0, torch.device(args.device), args.epochs, 10 ** 9,
                         ("test_acc",))
@@ -400,7 +435,7 @@ def cmd_timing(args) -> int:
         h_paper = counts["paper"] * s * (1 + (0.8 / 0.9) ** 2) * args.assume_epochs / 3600
         h_t1 = counts["t1"] * s * (0.6 / 0.9) ** 2 * args.assume_epochs / 3600
         total[task] = (h_paper, h_t1)
-        print(f"{task} (n={n_all}), {per[0]:.4f}, {per[1]:.4f}, {h_paper:.1f}, {h_t1:.1f}", flush=True)
+        print(f"{task} (n={n_all}), {per[0]:.4f}, {per[1]:.4f}, {per[2]:.4f}, {h_paper:.1f}, {h_t1:.1f}", flush=True)
     for name, tasks in (("first", FIRST_BATCH), ("second", SECOND_BATCH)):
         have = [t for t in tasks if t in total]
         if have:
@@ -481,7 +516,10 @@ def select_config(per_cid: dict, variant: str, rule: str, criterion: str, mode: 
         units = per_cid.get(c, {})
         if not all(s in units for s in splits):
             continue
-        vals = [rule_entry(units[s], variant, rule)[criterion] for s in splits]
+        entries = [rule_entry(units[s], variant, rule) for s in splits]
+        if any(e is None for e in entries):
+            continue
+        vals = [e[criterion] for e in entries]
         if any(v is None or not math.isfinite(float(v)) for v in vals):
             continue
         m = float(np.mean(vals))
@@ -545,6 +583,53 @@ def per_config_rows(idx: dict) -> list[dict]:
     return out
 
 
+def matched_pairs(origin: str, arm: str) -> list[tuple[dict, dict]]:
+    """(origin configuration, arm configuration) pairs equal in every hyperparameter both arms use."""
+    shared = set(active_hparams(origin)) & set(active_hparams(arm))
+    return [(po, pa) for po in arm_grid(origin) for pa in arm_grid(arm) if all(po[h] == pa[h] for h in shared)]
+
+
+def matched_rows(idx: dict, tasks: list[str]) -> list[dict]:
+    """Configuration-matched one-switch differences: per reading (its within-run rule only), task, end, switch and
+    matched configuration pair, the arm minus origin test accuracy paired by fold/seed."""
+    out = []
+    for reading, (protocol, variant, rule, _, _) in READINGS.items():
+        for task in tasks:
+            for end, origin, flips in (("p25", "p25", FLIP_FROM_P25), ("ac", "ac_like", FLIP_FROM_AC)):
+                uo_all = idx.get((protocol, task, origin), {})
+                for sw, arm in flips.items():
+                    ua_all = idx.get((protocol, task, arm), {})
+                    for po, pa in matched_pairs(origin, arm):
+                        uo, ua = uo_all.get(cid(po), {}), ua_all.get(cid(pa), {})
+                        vo, va = {}, {}
+                        for s in expected_splits(protocol):
+                            if s not in uo or s not in ua:
+                                continue
+                            eo, ea = rule_entry(uo[s], variant, rule), rule_entry(ua[s], variant, rule)
+                            if eo is None or ea is None or eo["test_acc"] is None or ea["test_acc"] is None:
+                                continue
+                            vo[s], va[s] = float(eo["test_acc"]), float(ea["test_acc"])
+                        if not vo:
+                            continue
+                        d = paired(dict(values=vo), dict(values=va))
+                        hp = lambda a, p, h: p[h] if h in active_hparams(a) else "-"  # noqa: E731
+                        out.append(dict(reading=reading, task=task, end=end, switch=sw, arm=arm, origin=origin,
+                                        S=po["S"], lr=po["lr"], batch=po["batch"], k_origin=hp(origin, po, "k"),
+                                        k_arm=hp(arm, pa, "k"), tau_origin=hp(origin, po, "tau"),
+                                        tau_arm=hp(arm, pa, "tau"), origin_cid=cid(po), arm_cid=cid(pa),
+                                        origin_mean=float(np.mean(list(vo.values()))),
+                                        arm_mean=float(np.mean(list(va.values()))),
+                                        **{f"diff_{k}": v for k, v in d.items()}))
+    return out
+
+
+def matched_aggregate(rows: list[dict]) -> list[tuple[tuple, list[dict]]]:
+    groups: dict = {}
+    for r in rows:
+        groups.setdefault((r["reading"], r["task"], r["end"], r["switch"], r["arm"]), []).append(r)
+    return list(groups.items())
+
+
 def fmt(x, nd=3) -> str:
     return "-" if x is None else f"{x:.{nd}f}"
 
@@ -581,7 +666,9 @@ def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int
            "validation part's accuracy, test fold scored once; `honest_ii_loss` = chosen by the validation loss; "
            "`t1_valloss` = T1 split, ac's early stopping and configuration choice on the validation loss (primary T1 "
            "reading); `t1_valacc` = on validation accuracy; `t1_oracle` = epoch and configuration by T1 test "
-           "accuracy (reference only).", ""]
+           "accuracy (reference only). `*_p100`: the same reading with patience 100 instead of 40 for the within-run "
+           "rule (the authors' recorded Zebra run; read from the same curves, training continues until every rule "
+           "has stopped).", ""]
     for task in tasks:
         md += [f"### {task} ({PAPER_NAME[task]})", "", "| arm | " + " | ".join(READINGS) + " |",
                "|---|" + "---|" * len(READINGS)]
@@ -594,26 +681,33 @@ def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int
     md += ["## 2. How much of the paper's number is selection on the test fold (paper protocol, per arm)", "",
            "selection = `paper_i_split - honest_ii` (same trained curves, paired by fold); case base = "
            "`paper_i - paper_i_split` (nine folds against nine folds minus the validation part); total = "
-           "`paper_i - honest_ii`. mean (sd) over the 10 folds.", "",
-           "| task | arm | paper_i | honest_ii | selection | case base | total |", "|---|---|---|---|---|---|---|"]
+           "`paper_i - honest_ii`. mean (sd) over the 10 folds. Patience 40 (paper text) and 100 (the authors' "
+           "recorded run: `paper_i_p100`, `paper_i_split_p100`, `honest_ii_p100`).", "",
+           "| task | arm | patience | paper_i | honest_ii | selection | case base | total |",
+           "|---|---|---|---|---|---|---|---|"]
     sel_rows = []
     for task in tasks:
         for arm in ARMS:
-            a, b, c = (reading_values(idx, "paper", task, arm, r) for r in ("paper_i", "paper_i_split", "honest_ii"))
-            if a is None or b is None or c is None:
-                continue
-            sel, base, tot = paired(c, b), paired(b, a), paired(c, a)
-            sel_rows.append(dict(task=task, arm=arm, paper_i=a["mean"], paper_i_split=b["mean"], honest_ii=c["mean"],
-                                 selection_mean=sel["mean"], selection_sd=sel["sd"], case_base_mean=base["mean"],
-                                 case_base_sd=base["sd"], total_mean=tot["mean"], total_sd=tot["sd"]))
-            md.append(f"| {task} | {arm} | {fmt(a['mean'])} | {fmt(c['mean'])} | {fmt(sel['mean'])} ({fmt(sel['sd'])}) "
-                      f"| {fmt(base['mean'])} ({fmt(base['sd'])}) | {fmt(tot['mean'])} ({fmt(tot['sd'])}) |")
+            for pat, ra, rb, rc in PATIENCE_SETS:
+                a, b, c = (reading_values(idx, "paper", task, arm, r) for r in (ra, rb, rc))
+                if a is None or b is None or c is None:
+                    continue
+                sel, base, tot = paired(c, b), paired(b, a), paired(c, a)
+                sel_rows.append(dict(task=task, arm=arm, patience=int(pat), paper_i=a["mean"], paper_i_split=b["mean"],
+                                     honest_ii=c["mean"], selection_mean=sel["mean"], selection_sd=sel["sd"],
+                                     case_base_mean=base["mean"], case_base_sd=base["sd"], total_mean=tot["mean"],
+                                     total_sd=tot["sd"]))
+                md.append(f"| {task} | {arm} | {pat} | {fmt(a['mean'])} | {fmt(c['mean'])} | {fmt(sel['mean'])} "
+                          f"({fmt(sel['sd'])}) | {fmt(base['mean'])} ({fmt(base['sd'])}) | {fmt(tot['mean'])} "
+                          f"({fmt(tot['sd'])}) |")
     md.append("")
     # Table 2 alongside
     md += ["## 3. P25 arm against the paper's Table 2 (fixed configurations, no configuration choice)", "",
-           "Per (S = w, k, lr): mean (sd) over folds; `paper_i` = epoch by test-fold accuracy, `honest_ii` = epoch "
-           "by validation accuracy, `t1_valloss` = T1 split with ac's early stopping.", "",
-           "| task | w | k | lr | Table 2 | paper_i | honest_ii | t1_valloss |", "|---|---|---|---|---|---|---|---|"]
+           "Per (S = w, k, lr, batch): mean (sd) over folds; `paper_i` = epoch by test-fold accuracy (patience 40; "
+           "`_p100`: patience 100), `honest_ii` = epoch by validation accuracy, `t1_valloss` = T1 split with ac's "
+           "early stopping.", "",
+           "| task | w | k | lr | batch | Table 2 | paper_i | paper_i_p100 | honest_ii | honest_ii_p100 | t1_valloss |",
+           "|---|---|---|---|---|---|---|---|---|---|---|"]
     pc = per_config_rows(idx)
     pcg = {(r["protocol"], r["task"], r["arm"], r["cid"]): r for r in pc}
     t2_rows = []
@@ -624,21 +718,24 @@ def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int
             if pr is None and tr is None:
                 continue
             t2 = PAPER_TABLE2.get((task, params["S"], params["k"]))
-            cell = dict(task=task, w=params["S"], k=params["k"], lr=params["lr"],
-                        table2=None if t2 is None else t2[0], table2_sd=None if t2 is None else t2[1],
-                        paper_i=pr and pr.get("paper_i_test_acc"), paper_i_sd=pr and pr.get("paper_i_test_acc_sd"),
-                        honest_ii=pr and pr.get("honest_ii_test_acc"), honest_ii_sd=pr and pr.get("honest_ii_test_acc_sd"),
-                        t1_valloss=tr and tr.get("t1_valloss_test_acc"), t1_valloss_sd=tr and tr.get("t1_valloss_test_acc_sd"))
+            cell = dict(task=task, w=params["S"], k=params["k"], lr=params["lr"], batch=params["batch"],
+                        table2=None if t2 is None else t2[0], table2_sd=None if t2 is None else t2[1])
+            for rd, src in (("paper_i", pr), ("paper_i_p100", pr), ("honest_ii", pr), ("honest_ii_p100", pr),
+                            ("t1_valloss", tr)):
+                cell[rd] = src and src.get(f"{rd}_test_acc")
+                cell[f"{rd}_sd"] = src and src.get(f"{rd}_test_acc_sd")
             t2_rows.append(cell)
-            md.append(f"| {task} | {params['S']} | {params['k']} | {params['lr']:g} | "
-                      f"{'-' if t2 is None else f'{t2[0]:.3f} ({t2[1]:.3f})'} | {fmt(cell['paper_i'])} ({fmt(cell['paper_i_sd'])}) "
-                      f"| {fmt(cell['honest_ii'])} ({fmt(cell['honest_ii_sd'])}) | {fmt(cell['t1_valloss'])} ({fmt(cell['t1_valloss_sd'])}) |")
+            md.append(f"| {task} | {params['S']} | {params['k']} | {params['lr']:g} | {params['batch']} | "
+                      f"{'-' if t2 is None else f'{t2[0]:.3f} ({t2[1]:.3f})'} | "
+                      + " | ".join(f"{fmt(cell[rd])} ({fmt(cell[f'{rd}_sd'])})" for rd in
+                                   ("paper_i", "paper_i_p100", "honest_ii", "honest_ii_p100", "t1_valloss")) + " |")
     md.append("")
     # one-switch differences
     md += ["## 4. One switch at a time (flipped arm minus its origin, paired by fold / seed)", "",
            "From the P25 end each arm flips one switch to ac's value; from the ac end one switch to the paper's value. "
            "`all` = ac_like minus p25 (every switch and the hyperparameter grids differ). mean (sd) [min, max] "
-           "up/tie/down.", ""]
+           "up/tie/down. Each arm's configuration is selected separately, so a difference here can include a change of "
+           "configuration; section 4b compares at identical shared hyperparameters.", ""]
     sw_rows = []
     for reading in READINGS:
         protocol = READINGS[reading][0]
@@ -661,6 +758,40 @@ def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int
         if block:
             md += [f"### {reading}", "", "| task | end | switch | arm | origin | arm acc | diff | up/tie/down |",
                    "|---|---|---|---|---|---|---|---|", *block, ""]
+    # configuration-matched differences
+    m_rows = matched_rows(idx, tasks)
+    md += ["## 4b. One switch at a time, configuration-matched (paired by fold / seed)", "",
+           "Each one-switch arm against its end arm at identical shared hyperparameters: S, lr and batch always "
+           "(the same origin grid), k where both arms use it (sigmoid with knn_raw), tau where both use it (softmax); "
+           "a hyperparameter used by one side only is listed per value (e.g. each tau of a softmax arm against each "
+           "k of `p25`). The within-run rule is the reading's; no configuration is selected. Aggregate per switch: "
+           "number of matched configuration pairs, mean of their mean differences, [min, max] of those means, "
+           "configuration pairs with mean difference > 0 / = 0 / < 0, and fold/seed differences up/tie/down summed "
+           "over the pairs. Every pair: switches_matched.csv; the full table below for the main readings "
+           f"({', '.join(MAIN_READINGS)}).", "",
+           "| reading | task | end | switch | arm | pairs | mean of means | [min, max] | pairs +/0/- | folds up/tie/down |",
+           "|---|---|---|---|---|---|---|---|---|---|"]
+    for key, grp in matched_aggregate(m_rows):
+        reading, task, end, sw, arm = key
+        means = [r["diff_mean"] for r in grp]
+        md.append(f"| {reading} | {task} | {end} | {sw} | {arm} | {len(grp)} | {fmt(float(np.mean(means)))} | "
+                  f"[{fmt(min(means))}, {fmt(max(means))}] | {sum(m > 0 for m in means)}/{sum(m == 0 for m in means)}/"
+                  f"{sum(m < 0 for m in means)} | {sum(r['diff_up'] for r in grp)}/{sum(r['diff_tie'] for r in grp)}/"
+                  f"{sum(r['diff_down'] for r in grp)} |")
+    md.append("")
+    for reading in MAIN_READINGS:
+        block = [r for r in m_rows if r["reading"] == reading]
+        if not block:
+            continue
+        md += [f"### {reading}, every matched pair", "",
+               "| task | end | switch | S | lr | batch | k (origin / arm) | tau (origin / arm) | origin acc | arm acc | "
+               "diff | up/tie/down |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r in block:
+            md.append(f"| {r['task']} | {r['end']} | {r['switch']} | {r['S']} | {r['lr']:g} | {r['batch']} | "
+                      f"{r['k_origin']} / {r['k_arm']} | {r['tau_origin']} / {r['tau_arm']} | {fmt(r['origin_mean'])} | "
+                      f"{fmt(r['arm_mean'])} | {fmt(r['diff_mean'])} ({fmt(r['diff_sd'])}) | "
+                      f"{r['diff_up']}/{r['diff_tie']}/{r['diff_down']} |")
+        md.append("")
     # mechanical reading
     md += ["## 5. Mechanical reading: which single switch moves accuracy most from each end", "",
            "Largest absolute mean paired difference among the six one-switch arms (the `all` row excluded); "
@@ -686,22 +817,24 @@ def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int
            "For the selected configuration of `p25` and `ac_like`: per fold / seed, each pattern's share of x "
            "(lrelu(F) row normalised; x share near 1 = ignores y, near 0 = ignores x), the number of cases whose "
            "dominant pattern (argmax of lrelu(G)) is each pattern by region, and the mean x share of the cases' "
-           "effective weights W by region (x < 100: x is relevant; x >= 100: y is relevant).", ""]
+           "effective weights W by region. Regions by row origin (the generator's block): `x_relevant` = the first "
+           "block (x on the grid 0..100, rows at x = 100 included), `y_relevant` = the second (x in [100, 200)).", ""]
     pat_rows = []
     for arm in ("p25", "ac_like"):
-        for reading in ("paper_i", "honest_ii", "t1_valloss"):
+        for reading in MAIN_READINGS:
             protocol, variant, rule, _, _ = READINGS[reading]
             r = reading_values(idx, protocol, "zebra_special", arm, reading)
             if r is None:
                 continue
             md += [f"### {arm}, {reading} (configuration {r['cid']})", "",
-                   "| split | pattern x shares | dominant counts x<100 | dominant counts x>=100 | W x share x<100 | W x share x>=100 |",
+                   "| split | pattern x shares | dominant counts x_relevant | dominant counts y_relevant | "
+                   "W x share x_relevant | W x share y_relevant |",
                    "|---|---|---|---|---|---|"]
             for s in r["values"]:
                 e = rule_entry(idx[(protocol, "zebra_special", arm)][r["cid"]][s], variant, rule)
                 pt = e["patterns"]
                 xs = [row[0] for row in pt["F_share"]]
-                gl, gr = pt["groups"].get("x_lt_100", {}), pt["groups"].get("x_ge_100", {})
+                gl, gr = pt["groups"].get("x_relevant", {}), pt["groups"].get("y_relevant", {})
                 wl = (gl.get("mean_W_share") or [None])[0]
                 wr = (gr.get("mean_W_share") or [None])[0]
                 pat_rows.append(dict(arm=arm, reading=reading, cid=r["cid"], split=s, pattern_x_share=xs,
@@ -718,6 +851,7 @@ def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int
     write_csv(out / "selection_effect.csv", sel_rows)
     write_csv(out / "table2.csv", t2_rows)
     write_csv(out / "switches.csv", sw_rows)
+    write_csv(out / "switches_matched.csv", m_rows)
     write_csv(out / "mechanical_reading.csv", mech_rows)
     write_csv(out / "patterns.csv", pat_rows)
     write_csv(out / "completeness.csv", comp)
