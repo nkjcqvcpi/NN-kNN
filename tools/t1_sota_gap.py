@@ -124,7 +124,16 @@ Stage 2 (tools/t1_sota_stage2.py; DECLARATION section 14; evaluation seeds 50-52
                                           timing units (mnca_eval: the mnca_s1 ones) and the scaled cost estimate
     jobs --arm mnca_eval|tabm_eval|catboost_eval [--timing] --out FILE.jsonl
                                           supervisor-queue CPU lines (task x seed x chunk of at most about 3 h)
-    summarize --stage 2                   adds <arm>_top5 / <arm>_pick1 rows; an arm without units gives absent rows"""
+    summarize --stage 2                   adds <arm>_top5 / <arm>_pick1 rows; an arm without units gives absent rows
+    round 7 (DECLARATION section 17; the 3000-row training cap off, on the 5 tasks where it binds):
+    run --arm be_eval_full|tabpfn8_full --study S [--tasks ..] [--seeds 50 51 52] --device cuda
+    run --arm mnca_eval_full|tabm_eval_full|catboost_eval_full --study S [--tasks ..] [--seeds ..] [--configs lo:hi]
+                                          the parent arm with the cap off (same configurations, seeds, training,
+                                          selection); tabpfn8_full: TabPFN v2, 8 estimators, at most 10,000 rows
+    timing --arm <arm>_full --study S [--device cuda]
+                                          timing units on the largest uncapped task (seed 20), peak memory recorded
+    jobs --arm <arm>_full [--timing] --out FILE.jsonl
+    summarize --stage 2                   adds the round-7 rows (references only) when a round-7 unit exists"""
 
 
 def ll_options():

@@ -1,0 +1,423 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "arm": "tabm_eval_full",
+ "round": 7,
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#17",
+ "parent": "tabm_eval",
+ "family": "tabm_native",
+ "stage": "s2f",
+ "device": "cpu",
+ "plan_item": "round 7: the Stage 2 comparison with the 3000-row training cap off (DECLARATION section 17)",
+ "role": "tabm_eval with the 3000-row training cap off, on the tasks where the cap binds; everything else as the parent",
+ "cap": {
+  "removed": "max_train of the task's split options (configs/t1/allcase_fix_20261206/<task>.yaml)",
+  "value": [
+   3000
+  ],
+  "capped": "model.t1.data.make_splits keeps max_train of the training rows left after the validation rows are carved (random_state seed + 3)",
+  "uncapped": "make_splits with the same options minus max_train: the same OpenML outer split, the same validation and test rows, all remaining training rows"
+ },
+ "capped_tasks": [
+  "classification__tabarena_363623",
+  "classification__tabarena_363681",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363711",
+  "regression__tabarena_363631",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "regression__tabarena_363705"
+ ],
+ "tasks": [
+  "classification__tabarena_363681",
+  "regression__tabarena_363631",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "regression__tabarena_363705"
+ ],
+ "cap_does_not_bind": [
+  "classification__tabarena_363623",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363711"
+ ],
+ "train_rows_uncapped": {
+  "classification__tabarena_363623": {
+   "50": 2500,
+   "51": 2499,
+   "52": 2499
+  },
+  "classification__tabarena_363681": {
+   "50": 6342,
+   "51": 6342,
+   "52": 6342
+  },
+  "classification__tabarena_363702": {
+   "50": 1595,
+   "51": 1594,
+   "52": 1595
+  },
+  "classification__tabarena_363704": {
+   "50": 2212,
+   "51": 2211,
+   "52": 2211
+  },
+  "classification__tabarena_363711": {
+   "50": 849,
+   "51": 849,
+   "52": 849
+  },
+  "regression__tabarena_363631": {
+   "50": 26970,
+   "51": 26970,
+   "52": 26970
+  },
+  "regression__tabarena_363686": {
+   "50": 6888,
+   "51": 6888,
+   "52": 6888
+  },
+  "regression__tabarena_363693": {
+   "50": 22865,
+   "51": 22864,
+   "52": 22865
+  },
+  "regression__tabarena_363705": {
+   "50": 10632,
+   "51": 10631,
+   "52": 10631
+  }
+ },
+ "eval_seeds": [
+  50,
+  51,
+  52
+ ],
+ "split_check": "each unit loads the capped split too and requires equal validation and test index lists and capped training rows within the uncapped ones; it records the capped split digest, the test-row digest and the uncapped training-row count; the summary requires every uncapped unit of a (task, seed) to agree and the recorded capped digest to equal the capped units' split digest",
+ "unit_path": "runs/t1/<study>/<task>/tabm_native/s2f/<cid>/s<seed>",
+ "training": "as tabm_eval (unchanged)",
+ "selection": "as tabm_eval: rank by the mean of the half-A and half-B ranks of the seed, tabm_eval_full_top5 = mean test prediction of the best 5, tabm_eval_full_pick1 = the best single configuration",
+ "configs": [
+  {
+   "cid": "efba4961aad34109",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "71ca8fc2f6d5fdda",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "846cab937a733600",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "775a60031df21974",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "190b92fca8522294",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "28f2b4ee891a30e3",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "1208a13827d5ce13",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "c48caa1f4b09e2f7",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "b9599795cdbeac61",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "0061d1e1e14cfb13",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "f64f3efa6d6044c4",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "f6084c0721d99809",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "0b4c3a99a7bee6fb",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "d47c5d1cba0bdbb1",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "be8519a554ae30d1",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "541249b52184f309",
+   "params": {
+    "d_block": 64,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "a198d769071ec23f",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "3334e7c470315181",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "330483323ea2ffda",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "786c4b3b595abfad",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "15d3a551c9d34626",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "12e3f6c653e03962",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "e21fca9825b1970a",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "57a21fac7be9afcc",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 1,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "afdd1a07008bed04",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "cfdf31f3e6a8c824",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "6743457f6464808e",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "3cc3fff458234aea",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  },
+  {
+   "cid": "35935c9118695046",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 8
+   }
+  },
+  {
+   "cid": "c811f4cba7c0efe2",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.0,
+    "k": 16
+   }
+  },
+  {
+   "cid": "2b30c0e1711f9225",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 8
+   }
+  },
+  {
+   "cid": "c23d8defa4ca8b75",
+   "params": {
+    "d_block": 128,
+    "n_blocks": 2,
+    "lr": 0.003,
+    "weight_decay": 0.001,
+    "k": 16
+   }
+  }
+ ]
+}

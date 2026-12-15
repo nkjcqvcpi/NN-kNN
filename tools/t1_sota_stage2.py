@@ -34,6 +34,11 @@ of the unit's own seed (early stopping and the best-state restore), as ``mnca_s1
 what a be_eval unit records, so the summary ranks and averages it with the same code (``select_cells`` for any arm):
 ``<arm>_top5`` and ``<arm>_pick1``, compared with be_eval's lines, with the recorded native winner of the same method
 and with TabPFN v2. An arm without any unit gives absent rows.
+
+Round 7 (DECLARATION section 17): the 3000-row training cap off. Arms ``be_eval_full``, ``mnca_eval_full``,
+``tabm_eval_full``, ``catboost_eval_full`` (the parent with make_splits' max_train removed, nothing else changed;
+units under stage ``s2f``) and ``tabpfn8_full`` (TabPFN v2, 8 estimators, at most 10,000 training rows), on the 5 tasks
+where the cap binds; the summary adds reference rows (no decision rule).
 """
 from __future__ import annotations
 
@@ -149,7 +154,11 @@ def tsg():
 
 
 def arm_tasks(arm: str) -> tuple:
-    """All 29 T1 tasks, minus the tasks the arm's method cannot run (``NOT_APPLICABLE``)."""
+    """All 29 T1 tasks, minus the tasks the arm's method cannot run (``NOT_APPLICABLE``). A round-7 arm: the tasks
+    on which the 3000-row cap binds (``binding_tasks``), minus its parent's not-applicable tasks."""
+    if is_full(arm):
+        skip = NOT_APPLICABLE.get(ARMS[arm]["parent"], ())
+        return tuple(t for t in binding_tasks() if t not in skip)
     skip = NOT_APPLICABLE.get(arm, ())
     return tuple(t for t in tsg().stems() if t not in skip)
 
@@ -170,7 +179,10 @@ def held_out_tasks(tasks) -> list:
 
 def declared(arm: str) -> tuple:
     """((cid, params), ...): be_eval the source arm's declared list (stage1/be.json), the same configuration ids; a
-    round-5 arm its native grid as written in stage2/<arm>.json (``native_entries`` when the file is absent)."""
+    round-5 arm its native grid as written in stage2/<arm>.json (``native_entries`` when the file is absent); a
+    round-7 arm its parent's list (tabpfn8_full: none)."""
+    if is_full(arm):
+        return () if ARMS[arm]["kind"] == "pfn_full" else declared(ARMS[arm]["parent"])
     if is_native(arm):
         return native_declared(arm)
     return s1.declared(ARMS[arm]["source_arm"])
@@ -266,13 +278,14 @@ def config_files(rounds=(4,)) -> dict:
     """{path: text} of the stage2/ files of ``rounds`` (round 4 alone by default: its file set is pinned by the round-4
     tests; ``write_or_check`` covers every round)."""
     d = tsg().PACK / STAGE2_DIR
-    return {d / f"{arm}.json": json.dumps(native_document(arm) if is_native(arm) else arm_document(arm), indent=1,
-                                          default=float) + "\n"
+    def doc(arm):
+        return full_document(arm) if is_full(arm) else native_document(arm) if is_native(arm) else arm_document(arm)
+    return {d / f"{arm}.json": json.dumps(doc(arm), indent=1, default=float) + "\n"
             for arm, a in ARMS.items() if a["round"] in rounds}
 
 
 def write_or_check(check: bool, arms=None) -> int:
-    files = config_files(rounds=(4, 5))
+    files = config_files(rounds=(4, 5, 7))
     if arms:
         files = {p: t for p, t in files.items() if p.stem in arms}
     bad = []
@@ -321,8 +334,9 @@ def run_unit(study, arm, stem, cid, params, seed, device="cuda", root=None, data
     and scored. A diverged fit is recorded with inf scores. A complete unit with the same config is read back."""
     a = ARMS[arm]
     src, family = a["source_arm"], a["family"]
-    data = data if data is not None else tsg().load_data(stem, seed)
+    data = data if data is not None else arm_data(arm, stem, seed)
     config = unit_config(arm, stem, cid, params, seed, data)
+    extra = full_config(arm, stem, seed, data, config)   # round 7 only: cap off, checked against the capped split
 
     def compute(run):
         from model.t1.nnknn_wide import NonFiniteLoss
@@ -363,7 +377,7 @@ def run_unit(study, arm, stem, cid, params, seed, device="cuda", root=None, data
                    epochs_run=info.get("epochs_run"), fit_seconds=fit_s, device=str(info.get("device", "cpu")),
                    val_error=scores["all"]["err"], val_loss=scores["all"]["loss"], test_error=scores["test"]["err"],
                    early_stop_rows=s1.EARLY_STOP_ROWS, diverged=diverged, split_sha256=config["split_sha256"],
-                   split_sha256_trvt=split_sha_trvt(data.meta["split_indices"]))
+                   split_sha256_trvt=split_sha_trvt(data.meta["split_indices"]), **extra)
         run.log_record("row", records.jsonable(row))
         run.log_record("scores", records.jsonable(scores))
         run.log_final(records.numeric(dict(val_error=row["val_error"], val_loss=row["val_loss"],
@@ -437,9 +451,10 @@ def run_native_unit(study, arm, stem, cid, params, seed, root=None, data=None, r
     from model.t1 import native_baselines as nb
     from tools import t1_grid_search as gs
     family = ARMS[arm]["family"]
-    data = data if data is not None else tsg().load_data(stem, seed)
+    data = data if data is not None else arm_data(arm, stem, seed)
     raw = raw if raw is not None or family == "modernnca_q" else native_raw(arm, data, seed)
     config = native_unit_config(arm, stem, cid, params, seed, data)
+    extra = full_config(arm, stem, seed, data, config)   # round 7 only
 
     def compute(run):
         d = native_fit_data(arm, data, seed, raw)
@@ -481,7 +496,7 @@ def run_native_unit(study, arm, stem, cid, params, seed, root=None, data=None, r
                    val_error=scores["all"]["err"], val_loss=scores["all"]["loss"], test_error=scores["test"]["err"],
                    early_stop_rows=s1.EARLY_STOP_ROWS, diverged=diverged, split_sha256=config["split_sha256"],
                    split_sha256_trvt=split_sha_trvt(data.meta["split_indices"]),
-                   native_inputs=nb.describe(model) if model is not None else None)
+                   native_inputs=nb.describe(model) if model is not None else None, **extra)
         run.log_record("row", records.jsonable(row))
         run.log_record("scores", records.jsonable(scores))
         run.log_final(records.numeric(dict(val_error=row["val_error"], val_loss=row["val_loss"],
@@ -504,7 +519,7 @@ def cmd_run_native(a, tasks, seeds) -> int:
     failed = []
     for stem in tasks:
         for s in seeds:
-            data = m.load_data(stem, s)
+            data = arm_data(arm, stem, s)
             try:
                 raw = native_raw(arm, data, s)
             except Exception as exc:  # noqa: BLE001
@@ -537,6 +552,10 @@ def cmd_run(a) -> int:
         raise SystemExit("--finalist belongs to the Stage 1 rf arms")
     s1.check_tasks(tasks)
     records.check_study(a.study, a.root)
+    if is_full(arm):
+        check_full_tasks(arm, tasks)
+        if ARMS[arm]["kind"] == "pfn_full":
+            return cmd_run_pfn_full(a, tasks, seeds)
     if is_native(arm):
         torch.set_num_threads(NATIVE_THREADS)   # the native study's torch_threads, whatever --threads says
         return cmd_run_native(a, tasks, seeds)
@@ -551,7 +570,7 @@ def cmd_run(a) -> int:
     failed = []
     for stem in tasks:
         for s in seeds:
-            data = m.load_data(stem, s)
+            data = arm_data(arm, stem, s)
             for i in picks:
                 cid, params = entries[i]
                 try:
@@ -574,6 +593,8 @@ def cmd_timing(a) -> int:
     """The be timing path: ``t1_sota_stage1.run_timing`` of the source arm (a recorded be timing unit with the same
     config is read back, nothing is retrained); the per-epoch cost of a be_eval unit is that of a be unit."""
     records.check_study(a.study, a.root)
+    if is_full(a.arm):
+        return cmd_timing_full(a)
     if is_native(a.arm):
         return cmd_timing_native(a)
     torch.set_num_threads(a.threads)
@@ -593,6 +614,8 @@ def measured_factor() -> float:
 
 
 def unit_seconds(arm, stem) -> float:
+    if is_full(arm):
+        return full_unit_seconds(arm, stem)
     if is_native(arm):
         return native_unit_seconds(arm, stem)
     return s1.config_seconds(ARMS[arm]["source_arm"], stem) * measured_factor()
@@ -606,6 +629,8 @@ def native_unit_seconds(arm, stem) -> float:
     unit 110 epochs x 1.2 + 10 s; CatBoost per trial = job / 73 trials, a unit x 1.2 (patience 40 against the screens'
     15) + 5 s."""
     from tools import t1_native_baselines as nbt
+    if is_full(arm):
+        return full_unit_seconds(arm, stem)
     family = ARMS[arm]["family"]
     if family == "modernnca_q":
         return s1.config_seconds("mnca_s1", stem)
@@ -615,10 +640,13 @@ def native_unit_seconds(arm, stem) -> float:
     return 1.2 * job / NATIVE_TRIALS_PER_JOB + 5.0
 
 
-def native_mem_gb(stem) -> int:
+def native_mem_gb(stem, arm=None) -> int:
     from tools import t1_native_baselines as nbt
     rss = tsg()._sizes(stem)[4]
-    return int(math.ceil(max(2.0, 1.5 * rss, nbt.job_estimate(stem, "catboost_native")[1])))
+    gb = max(2.0, 1.5 * rss, nbt.job_estimate(stem, "catboost_native")[1])
+    if arm is not None and is_full(arm):   # round 7: the data part grows with the uncapped training rows
+        gb += full_extra_gb(stem)
+    return int(math.ceil(gb))
 
 
 def native_job_lines(arm, study=sg.STUDY, tasks=None, timing=False) -> list[dict]:
@@ -650,7 +678,7 @@ def native_job_lines(arm, study=sg.STUDY, tasks=None, timing=False) -> list[dict
                                 argv=[py, "tools/t1_sota_gap.py", "run", "--arm", arm, "--study", study, "--tasks",
                                       stem, "--seeds", str(s), "--configs", f"{lo}:{hi}"],
                                 log=f"{logs}/{study}/s2_{arm}__{stem}__s{s}__c{lo}.log",
-                                est_seconds=int(per * (hi - lo)), mem_gb=native_mem_gb(stem)))
+                                est_seconds=int(per * (hi - lo)), mem_gb=native_mem_gb(stem, arm)))
     out.sort(key=lambda j: (-j["est_seconds"], j["name"]))
     return out
 
@@ -741,6 +769,10 @@ def cmd_timing_native(a) -> int:
 
 
 def job_lines(arm, study=sg.STUDY, tasks=None, timing=False) -> list[dict]:
+    if is_full(arm) and tasks:
+        check_full_tasks(arm, tasks)
+    if is_full(arm) and ARMS[arm]["kind"] == "pfn_full":
+        return pfn_full_job_lines(study, tasks, timing)
     if is_native(arm):
         return native_job_lines(arm, study, tasks, timing)
     m = tsg()
@@ -756,7 +788,7 @@ def job_lines(arm, study=sg.STUDY, tasks=None, timing=False) -> list[dict]:
     seeds = sg.EVAL_SEEDS
     n_cfg = len(declared(arm))
     est = sum(unit_seconds(arm, t) for t in tasks) * len(seeds) * n_cfg
-    mem = max(m._sizes(t)[4] for t in tasks) * 2 + 4
+    mem = max(m._sizes(t)[4] + (full_extra_gb(t) if is_full(arm) else 0.0) for t in tasks) * 2 + 4
     tag = f"seq{len(tasks)}_{hashlib.sha256(' '.join(tasks).encode()).hexdigest()[:8]}"
     argv = [py, "tools/t1_sota_gap.py", "run", "--arm", arm, "--study", study, "--tasks", *tasks,
             "--seeds", *map(str, seeds), "--device", "cuda"]
@@ -774,12 +806,13 @@ def cmd_jobs(a) -> int:
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text("".join(json.dumps(j) + "\n" for j in lines))
     hours = sum(j["est_seconds"] for j in lines) / 3600
-    if is_native(a.arm):
+    if ARMS[a.arm]["device"] == "cpu":
         print(f"{len(lines)} jobs, {hours:.1f} CPU-h estimated (not measured; one thread each, longest line "
               f"{max((j['est_seconds'] for j in lines), default=0) / 3600:.1f} h), peak "
               f"{max((j['mem_gb'] for j in lines), default=0)} GB per job -> {a.out}", file=sys.stderr)
         return 0
-    kind = "GPU-h" if a.timing else "GPU-h, one sequential job (scaled to the measured be screen)"
+    kind = ("GPU-h" if a.timing or ARMS[a.arm]["kind"] == "pfn_full"
+            else "GPU-h, one sequential job (scaled to the measured be screen)")
     print(f"{len(lines)} jobs, {hours:.1f} {kind} estimated (not measured), peak "
           f"{max((j['mem_gb'] for j in lines), default=0)} GB per job -> {a.out}", file=sys.stderr)
     return 0
@@ -822,12 +855,13 @@ def load_eval_seed(study, arm, stem, seed, root=None) -> tuple[dict | None, dict
     (None when absent or not finite), test target and split digests. view None when a unit is missing."""
     from model.common import tracking
     opts = [c for c, _ in declared(arm)]
-    sc, preds, y, split, missing = {}, {}, None, set(), []
+    sc, preds, y, split, missing, full, reason = {}, {}, None, set(), [], set(), None
     for cid in opts:
         try:
             u = tracking.load_unit(unit_key(study, arm, stem, cid, seed), config=None, root=root, arrays=True)
-        except (FileNotFoundError, tracking.TrackingError):
+        except (FileNotFoundError, tracking.TrackingError) as exc:
             u = None
+            reason = reason or str(exc)[:300]   # e.g. a round-7 unit that failed (out of memory) says why
         if u is None:
             missing.append(cid)
             continue
@@ -841,13 +875,22 @@ def load_eval_seed(study, arm, stem, seed, root=None) -> tuple[dict | None, dict
             p = None
         preds[cid] = p if p is not None and np.isfinite(p).all() else None
         split.add((u.config.get("split_sha256"), row.get("split_sha256_trvt"), int(row["n_test"])))
+        if "test_sha256" in row:   # round 7: the uncapped unit's link to the capped split
+            full.add((row["test_sha256"], row["split_sha256_capped"], float(row["y_sd_ratio"]), int(row["n_train"])))
     if missing:
-        return None, dict(arm=arm, task=stem, seed=int(seed), unit=f"{len(missing)} of {len(opts)} units "
-                                                                     f"(first {missing[0]})")
-    if len(split) != 1:
-        raise ValueError(f"{arm} {stem} s{seed}: the units disagree on the split ({sorted(split)})")
+        miss = dict(arm=arm, task=stem, seed=int(seed), unit=f"{len(missing)} of {len(opts)} units "
+                                                              f"(first {missing[0]})")
+        if reason and is_full(arm):
+            miss["reason"] = reason
+        return None, miss
+    if len(split) != 1 or len(full) > 1:
+        raise ValueError(f"{arm} {stem} s{seed}: the units disagree on the split ({sorted(split)}, {sorted(full)})")
     grid, trvt, n = split.pop()
-    return dict(options=opts, sc=sc, preds=preds, y=y, split=dict(grid=grid, trvt=trvt, n=n)), None
+    view = dict(options=opts, sc=sc, preds=preds, y=y, split=dict(grid=grid, trvt=trvt, n=n))
+    if full:
+        test, capped, ratio, n_train = full.pop()
+        view["full"] = dict(test=test, capped=capped, y_sd_ratio=ratio, n_train=n_train)
+    return view, None
 
 
 def select_cells(view: dict, task_type: str, arm: str = "be_eval") -> dict:
@@ -1044,7 +1087,7 @@ def summarize(study, out_dir=None, root=None, tasks=None, baselines=None, arm="b
     if bad:
         raise SystemExit(f"unknown baselines {bad} (known: {', '.join(BASELINES)})")
     r5 = [x for x in ROUND5_ARMS if arm_present(study, x, tasks, root)]
-    cells, choice_rows, missing, split_rows = {}, [], [], []
+    cells, choice_rows, missing, split_rows, parent_split = {}, [], [], [], {}
     for stem in tasks:
         task = sg.task_type_of(stem)
         ours = {}
@@ -1058,6 +1101,7 @@ def summarize(study, out_dir=None, root=None, tasks=None, baselines=None, arm="b
                     ours[s] = view["split"]
                 elif view["split"] != ours[s]:
                     raise ValueError(f"{own} {stem} s{s}: split {view['split']} differs from {arm}'s {ours[s]}")
+                parent_split[(stem, s)] = ours[s]
                 for line, v in select_cells(view, task, own).items():
                     cells.setdefault((line, stem), {})[s] = test_cell(v, task)
                     choice_rows.append(dict(arm=line, task=stem, seed=s, members="+".join(v["members"]),
@@ -1096,6 +1140,9 @@ def summarize(study, out_dir=None, root=None, tasks=None, baselines=None, arm="b
     for x in ROUND5_ARMS:   # round 5: rows of every round-5 arm, absent (0 tasks) when the arm has no cell
         for a5, b5, ruled, _ in round5_pairs(x):
             comps += [comparison_row(cells, a5, b5, tl, scope, ruled) for scope, tl in sc.items()]
+    n_r5 = len(comps)
+    r7 = round7(study, tasks, cells, parent_split, choice_rows, missing, split_rows, root)
+    comps += r7["comps"]
 
     per_task, cell_rows = [], []
     for (name, stem), by_seed in sorted(cells.items()):
@@ -1103,6 +1150,8 @@ def summarize(study, out_dir=None, root=None, tasks=None, baselines=None, arm="b
         per_task.append(dict(arm=name, task=stem, task_type=sg.task_type_of(stem), used_in_development=stem in
                              sg.FOCUS_GUARD, test_error_mean=float(np.mean(errs))))
         cell_rows += [dict(arm=name, task=stem, seed=s, **by_seed[s]) for s in sg.EVAL_SEEDS]
+    per_task += r7["per_task"]
+    cell_rows += r7["cells"]
     m.write_csv(out_dir / "choices.csv", choice_rows)
     m.write_csv(out_dir / "comparisons.csv", comps)
     m.write_csv(out_dir / "per_task.csv", per_task)
@@ -1145,7 +1194,8 @@ def summarize(study, out_dir=None, root=None, tasks=None, baselines=None, arm="b
     base_missing = [x for x in missing if x["kind"] == "baseline"]
     md += ["", f"Missing (missing.csv): {len(own)} be_eval (task, seed) cells; {len(base_missing)} baseline "
            "(task, seed) cells, which are absent rows."]
-    md += round5_md(r5, missing, comps[n_r4:], fmt)
+    md += round5_md(r5, missing, comps[n_r4:n_r5], fmt)
+    md += round7_md(r7, missing, fmt)
     (out_dir / "summary.md").write_text("\n".join(md) + "\n")
     print(f"wrote {out_dir}", file=sys.stderr)
     return 2 if any(x["kind"] != "baseline" for x in missing) else 0
@@ -1171,4 +1221,568 @@ def round5_md(present, missing, comps, fmt) -> list[str]:
            "|---|---|---|---:|---|---:|---:|---|---|"]
     md += [f"| {c['A']} | {c['B']} | {c['scope']} | {c['tasks']} | {c['wtl']} | {fmt(c['gmr'])} | "
            f"{c['finite_tasks']} | {c['rule']} | {c['verdict']} |" for c in comps]
+    return md
+
+
+# ============================================================================ round 7: the 3000-row cap off
+# DECLARATION section 17 (owner's order 2026-12-14: turn the 3000-row training cap off and rerun once; one pass, no
+# decision rule). New arms <parent>_full differ from their parent ONLY in the cap: same configurations (ids), seeds,
+# training function, early stopping on half A and selection. Units under stage "s2f" (TabPFN: probe "s2f_pfn"), so
+# no recorded unit is touched. Rounds 4 and 5 are unchanged.
+
+DECLARATION_R7 = "configs/t1/sota_gap_20261213/DECLARATION.md#17"
+PROTOCOL_STAGE2_R7 = dict(version=1, declaration=DECLARATION_R7, status="exploratory_our_choice_not_a_PI_decision")
+FULL_STAGE = "s2f"
+PFN_FULL_PROBE = "s2f_pfn"
+PFN_FULL_CAP = sg.PFN_MAX_TRAIN    # TabPFN v2's documented regime: 10,000 training rows
+PFN_RULE = ("all training rows when there are at most 10,000; otherwise 10,000 rows drawn by "
+            "sklearn train_test_split(train_size=10000, random_state=<evaluation seed>, stratify=y for "
+            "classification), sorted; the drawn rows' digest is recorded")
+# Training rows of the uncapped split (make_splits without max_train) on the evaluation seeds, measured on accel on
+# 2026-12-14 for the 9 tasks whose split options carry max_train (the T1 transfer tasks; the tenth transfer dataset
+# of grid_transfer_20261013, tabarena_363697, is not one of the 29 T1 tasks). Every run checks its split against it.
+FULL_TRAIN_ROWS = {
+    "classification__tabarena_363623": {50: 2500, 51: 2499, 52: 2499},
+    "classification__tabarena_363681": {50: 6342, 51: 6342, 52: 6342},
+    "classification__tabarena_363702": {50: 1595, 51: 1594, 52: 1595},
+    "classification__tabarena_363704": {50: 2212, 51: 2211, 52: 2211},
+    "classification__tabarena_363711": {50: 849, 51: 849, 52: 849},
+    "regression__tabarena_363631": {50: 26970, 51: 26970, 52: 26970},
+    "regression__tabarena_363686": {50: 6888, 51: 6888, 52: 6888},
+    "regression__tabarena_363693": {50: 22865, 51: 22864, 52: 22865},
+    "regression__tabarena_363705": {50: 10632, 51: 10631, 52: 10631},
+}
+# cost exponent in the training rows (a guess until the timing lines run): the all-case models (be, ModernNCA-q)
+# attend over a candidate share of all N cases in N / 1024 batches per epoch (N^2); TabM and CatBoost are linear
+SCALE_POWER = {"nnknn_be": 2.0, "modernnca_q": 2.0, "tabm_native": 1.0, "catboost_native": 1.0}
+_R7_PLAN = "round 7: the Stage 2 comparison with the 3000-row training cap off (DECLARATION section 17)"
+for _p in ("be_eval",) + ROUND5_ARMS:
+    ARMS[f"{_p}_full"] = dict(ARMS[_p], stage=FULL_STAGE, round=7, parent=_p, plan=_R7_PLAN,
+                              role=f"{_p} with the 3000-row training cap off, on the tasks where the cap binds; "
+                                   "everything else as the parent")
+ARMS["tabpfn8_full"] = dict(family="tabpfn_v2", stage=FULL_STAGE, kind="pfn_full", parent="tabpfn8", device="cuda",
+                            round=7, plan=_R7_PLAN,
+                            role="TabPFN v2, 8 estimators, no tuning (the S0-7 line tabpfn8) on the uncapped training "
+                                 "rows, subsampled to 10,000 when larger")
+ROUND7_ARMS = ("be_eval_full", "mnca_eval_full", "tabm_eval_full", "catboost_eval_full", "tabpfn8_full")
+FULL_LINES = {"be_eval_full_top5": "be_eval_top5", "be_eval_full_pick1": "be_eval_pick1",
+              **{f"{p}_full_{k}": f"{p}_{k}" for p in ROUND5_ARMS for k in ("top5", "pick1")},
+              "tabpfn8_full": "tabpfn8"}
+COMPARE7 = ("tabpfn8_full", "catboost_eval_full_top5", "tabm_eval_full_top5", "mnca_eval_full_top5")
+CAP_EFFECT = (("be_eval_full_top5", "be_eval_top5"), ("mnca_eval_full_top5", "mnca_eval_top5"),
+              ("tabm_eval_full_top5", "tabm_eval_top5"), ("catboost_eval_full_top5", "catboost_eval_top5"),
+              ("tabpfn8_full", "tabpfn8"))
+
+
+def is_full(arm: str) -> bool:
+    return ARMS[arm].get("round") == 7
+
+
+def cap_of(stem: str):
+    """The task's max_train (None: no cap)."""
+    return tsg().task_info(stem)["data"]["splits"].get("max_train")
+
+
+def capped_tasks() -> tuple:
+    return tuple(t for t in tsg().stems() if cap_of(t) is not None)
+
+
+def binding_tasks() -> tuple:
+    """Capped tasks whose uncapped training part exceeds the cap on some evaluation seed. On the other capped tasks the
+    uncapped split IS the capped split (make_splits cuts only when there are more rows), so their recorded units are
+    the uncapped units and nothing is rerun."""
+    return tuple(t for t in capped_tasks() if max(FULL_TRAIN_ROWS[t].values()) > cap_of(t))
+
+
+def check_full_tasks(arm, tasks) -> None:
+    why = []
+    for t in tasks:
+        if t in arm_tasks(arm):
+            continue
+        if cap_of(t) is None:
+            why.append(f"{t}: no training cap (its recorded units are already uncapped)")
+        elif t in binding_tasks():
+            why.append(f"{t}: not applicable to {ARMS[arm]['parent']}")
+        else:
+            why.append(f"{t}: the cap does not bind (training rows <= {cap_of(t)} on every evaluation seed), so the "
+                       "parent's recorded units are the uncapped units")
+    if why:
+        raise SystemExit(f"{arm} runs on {', '.join(arm_tasks(arm))} only: " + "; ".join(why))
+
+
+def full_splits(stem) -> dict:
+    """make_splits options of the task without max_train (everything else unchanged)."""
+    return {k: v for k, v in tsg().task_info(stem)["data"]["splits"].items() if k != "max_train"}
+
+
+def load_full(stem, seed):
+    from model.t1.data import make_splits
+    ds = tsg().task_info(stem)["data"]["dataset"]
+    return make_splits(ds["name"], ds["task_type"], int(seed), **full_splits(stem))
+
+
+def arm_data(arm, stem, seed):
+    return load_full(stem, seed) if is_full(arm) else tsg().load_data(stem, seed)
+
+
+def index_sha(rows) -> str:
+    return hashlib.sha256(json.dumps(list(map(int, rows))).encode()).hexdigest()
+
+
+def full_record(stem, seed, data) -> dict:
+    """The uncapped split checked against the capped one (loaded here): the same validation rows and the same test
+    rows (index lists equal, in order), the capped training rows a subset of the uncapped ones, and on an evaluation
+    seed the declared number of training rows. ValueError otherwise. Returns what every round-7 unit records."""
+    capped = tsg().load_data(stem, seed)
+    si, ci = data.meta["split_indices"], capped.meta["split_indices"]
+    for part in ("validation", "test", "maintenance"):
+        if list(si.get(part) or []) != list(ci.get(part) or []):
+            raise ValueError(f"{stem} s{seed}: the uncapped split's {part} rows differ from the capped split's")
+    if not set(ci["train"]) <= set(si["train"]):
+        raise ValueError(f"{stem} s{seed}: the capped training rows are not a subset of the uncapped ones")
+    want = FULL_TRAIN_ROWS.get(stem, {}).get(int(seed))
+    if int(seed) in sg.EVAL_SEEDS and want is not None and len(si["train"]) != want:
+        raise ValueError(f"{stem} s{seed}: {len(si['train'])} uncapped training rows, declared {want}")
+    ratio = 1.0 if data.task_type == "classification" else float(data.y_scale[1]) / float(capped.y_scale[1])
+    return dict(cap="off", max_train_removed=cap_of(stem), n_train_capped=len(ci["train"]),
+                split_sha256_capped=tsg().split_sha(capped), test_sha256=index_sha(si["test"]),
+                validation_sha256=index_sha(si["validation"]), y_sd_ratio=ratio)
+
+
+def full_config(arm, stem, seed, data, config) -> dict:
+    """Round 7: put the uncapped split's identity into the unit config (protocol, split options without max_train,
+    the check against the capped split) and return the record for the unit's row. Other rounds: {} and no change."""
+    if not is_full(arm):
+        return {}
+    rec = full_record(stem, seed, data)
+    config.update(protocol=PROTOCOL_STAGE2_R7, arm=arm, parent=ARMS[arm]["parent"],
+                  data=dict(config["data"], splits=full_splits(stem)), uncapped=rec)
+    return rec
+
+
+def full_document(arm: str) -> dict:
+    """stage2/<arm>.json of a round-7 arm (DECLARATION section 17)."""
+    a = ARMS[arm]
+    parent = a["parent"]
+    capped, binding = capped_tasks(), binding_tasks()
+    doc = dict(study=sg.STUDY, status=sg.STATUS, arm=arm, round=7, declaration=DECLARATION_R7, parent=parent,
+               family=a["family"], stage=a["stage"], device=a["device"], plan_item=a["plan"], role=a["role"],
+               cap=dict(removed="max_train of the task's split options (configs/t1/allcase_fix_20261206/<task>.yaml)",
+                        value=sorted({cap_of(t) for t in capped}),
+                        capped="model.t1.data.make_splits keeps max_train of the training rows left after the "
+                               "validation rows are carved (random_state seed + 3)",
+                        uncapped="make_splits with the same options minus max_train: the same OpenML outer split, the "
+                                 "same validation and test rows, all remaining training rows"),
+               capped_tasks=list(capped), tasks=list(arm_tasks(arm)),
+               cap_does_not_bind=[t for t in capped if t not in binding],
+               train_rows_uncapped={t: FULL_TRAIN_ROWS[t] for t in capped}, eval_seeds=list(sg.EVAL_SEEDS),
+               split_check="each unit loads the capped split too and requires equal validation and test index lists "
+                           "and capped training rows within the uncapped ones; it records the capped split digest, "
+                           "the test-row digest and the uncapped training-row count; the summary requires every "
+                           "uncapped unit of a (task, seed) to agree and the recorded capped digest to equal the "
+                           "capped units' split digest",
+               unit_path=(f"runs/t1/<study>/{PFN_FULL_PROBE}/<task>/pfn8/s<seed>" if a["kind"] == "pfn_full" else
+                          f"runs/t1/<study>/<task>/{a['family']}/{FULL_STAGE}/<cid>/s<seed>"))
+    if a["kind"] == "pfn_full":
+        doc.update(tabpfn=dict(n_estimators=tsg().PFN_ESTIMATORS, tuning="none", inputs="raw columns, ordinal "
+                               "categoricals (as S0-7)", max_train=PFN_FULL_CAP, subsample=PFN_RULE))
+        return doc
+    doc.update(training=f"as {parent} (unchanged)", selection=f"as {parent}: rank by the mean of the half-A and "
+               f"half-B ranks of the seed, {lines_of(arm)[0]} = mean test prediction of the best {TOP}, "
+               f"{lines_of(arm)[1]} = the best single configuration",
+               configs=records.jsonable(s1.arm_entries(a["source_arm"]) if a["kind"] == "eval"
+                                        else native_entries(parent)))
+    return doc
+
+
+# ---- TabPFN v2 on the uncapped rows
+
+
+def pfn_rows(y, task_type, seed, cap=None) -> np.ndarray:
+    """Positions (sorted) of the training rows TabPFN v2 is fitted on (``PFN_RULE``)."""
+    cap = PFN_FULL_CAP if cap is None else int(cap)
+    n = len(y)
+    if n <= cap:
+        return np.arange(n)
+    from sklearn.model_selection import train_test_split
+    keep, _ = train_test_split(np.arange(n), train_size=cap, random_state=int(seed),
+                               stratify=np.asarray(y) if task_type == "classification" else None)
+    return np.sort(keep)
+
+
+def pfn_full_key(study, stem, seed):
+    return tsg().ukey(study, PFN_FULL_PROBE, stem, "pfn8", seed)
+
+
+def pfn_fit_predict(data, seed, device, keep, parts=("validation", "test")):
+    """TabPFN v2 (8 estimators) fitted on the training rows ``keep`` of the raw view, as S0-7 (``run_s0_7``)."""
+    from model.t1 import native_baselines as nb
+    task = data.task_type
+    view = nb.raw_view(data, seed)
+    Xtr, Xva, Xte, cat_idx, enc = sg.raw_matrices(view)
+    Xtr, ytr = Xtr[keep], data.y_train.numpy()[keep]
+    classes = data.num_classes if task == "classification" else None
+    reason = sg.pfn_in_regime(len(Xtr), Xtr.shape[1], classes)
+    if reason:
+        raise ValueError(f"{data.name} s{seed}: outside the TabPFN v2 regime: {reason}")
+    t0 = time.perf_counter()
+    model, info = sg.tabpfn_estimator(task, tsg().PFN_ESTIMATORS, seed, sg.resolve_device(device), cat_idx)
+    model.fit(Xtr, ytr)
+    fit_s = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    preds = {p: sg.tabpfn_predict(model, X, task, classes) for p, X in (("validation", Xva), ("test", Xte))
+             if p in parts}
+    return preds, dict(info, n_features=int(Xtr.shape[1]), encoding=enc, fit_seconds=fit_s,
+                       predict_seconds=time.perf_counter() - t0)
+
+
+def run_pfn_full(study, stem, seed, device="cuda", root=None, data=None):
+    """tabpfn8_full: S0-7's TabPFN v2 line on the uncapped training rows (at most 10,000, ``PFN_RULE``)."""
+    m = tsg()
+    data = data if data is not None else load_full(stem, seed)
+    task = data.task_type
+    rec = full_record(stem, seed, data)
+    keep = pfn_rows(data.y_train.numpy(), task, seed)
+    sub = dict(rule=PFN_RULE, n_used=int(len(keep)), n_available=int(len(data.y_train)), random_state=int(seed),
+               stratified=task == "classification" and len(keep) < len(data.y_train), rows_sha256=index_sha(keep))
+    config = dict(kind="t1_sota_stage2_pfn_full", protocol=PROTOCOL_STAGE2_R7, arm="tabpfn8_full",
+                  parent="tabpfn8 (S0-7 unit pfn8)", task=stem, seed=int(seed), n_estimators=m.PFN_ESTIMATORS,
+                  inputs="raw_columns_ordinal_categoricals", data=dict(m.task_info(stem)["data"],
+                                                                       splits=full_splits(stem)),
+                  split_sha256=m.split_sha(data), max_train=PFN_FULL_CAP, subsample=sub, uncapped=rec)
+
+    def compute(run):
+        preds, info = pfn_fit_predict(data, seed, device, keep)
+        pv, pt = preds["validation"], preds["test"]
+        rows = m.row_sets(data, seed)
+        row = dict(task=stem, task_type=task, seed=int(seed), split_sha256=config["split_sha256"],
+                   n_train=int(len(keep)), n_train_available=int(len(data.y_train)), n_val=len(data.y_val),
+                   n_test=len(data.y_test), subsample_rows_sha256=sub["rows_sha256"], **info,
+                   val=m.scores_of(pv, data.y_val, task, rows), test=sg.score_rows(pt, data.y_test, task),
+                   eval_seed=int(seed) in sg.EVAL_SEEDS, **rec)
+        run.save_state("predictions", records.storable(dict(val=pv, test=pt, y_val=data.y_val.numpy(),
+                                                            y_test=data.y_test.numpy(), train_rows=keep)))
+        run.log_record("row", records.jsonable(row))
+        run.log_final(records.numeric(dict(val_error=row["val"]["all"]["err"], test_error=row["test"]["err"],
+                                           fit_seconds=info["fit_seconds"], n_train=row["n_train"])))
+    return m.ensure(pfn_full_key(study, stem, seed), config, compute, root)
+
+
+def cmd_run_pfn_full(a, tasks, seeds) -> int:
+    device = sg.resolve_device(a.device)   # cuda without a visible GPU stops here, before any unit
+    failed = []
+    for stem in tasks:
+        for s in seeds:
+            try:
+                run_pfn_full(a.study, stem, s, device, a.root)
+            except Exception as exc:  # noqa: BLE001 - recorded as a failed unit (tracking) and listed here
+                import traceback
+                traceback.print_exc()
+                failed.append(f"{stem} s{s}: {type(exc).__name__}: {exc}")
+                if str(device).startswith("cuda"):
+                    torch.cuda.empty_cache()
+    for f in failed:
+        print(f"[failed] {f}", file=sys.stderr, flush=True)
+    return 1 if failed else 0
+
+
+def read_tabpfn8_full(study, stem, seed, root=None) -> dict | None:
+    u = tsg().try_unit(pfn_full_key(study, stem, seed), root)
+    if u is None:
+        return None
+    r = records.record(u, "row")
+    t = r["test"]
+    return dict(err=float(t["err"]), wrong=t.get("wrong"), n=int(t["n"]), split=r.get("split_sha256"),
+                split_kind="grid", test=r["test_sha256"], capped=r["split_sha256_capped"],
+                y_sd_ratio=float(r["y_sd_ratio"]), n_train=int(r["n_train"]))
+
+
+# ---- cost, jobs, timing
+
+
+def n_full(stem) -> float:
+    return float(np.mean(list(FULL_TRAIN_ROWS[stem].values())))
+
+
+def size_ratio(stem) -> float:
+    """Uncapped over capped training rows (mean over the evaluation seeds)."""
+    cap = cap_of(stem)
+    return n_full(stem) / min(n_full(stem), cap) if cap else 1.0
+
+
+def full_extra_gb(stem) -> float:
+    """Host memory added by the uncapped rows (a guess: the recorded process RSS of a capped job is mostly the
+    interpreter and libraries; 0.5 GB per extra 3000 rows covers the data, the raw view and the per-step tensors)."""
+    return 0.5 * (size_ratio(stem) - 1.0)
+
+
+def full_unit_seconds(arm, stem) -> float:
+    """Estimated r760 seconds of one round-7 unit (a guess; the timing lines replace it): the parent's unit estimate x
+    (uncapped / capped training rows) ^ ``SCALE_POWER``; tabpfn8_full the S0-7 per-seed guess 30 s + 0.02 s per
+    training row used."""
+    a = ARMS[arm]
+    if a["kind"] == "pfn_full":
+        return 30.0 + 0.02 * min(n_full(stem), PFN_FULL_CAP)
+    return unit_seconds(a["parent"], stem) * size_ratio(stem) ** SCALE_POWER[a["family"]]
+
+
+def full_timing_task() -> str:
+    """The binding task with the most uncapped training rows (the costliest case base)."""
+    return max(binding_tasks(), key=n_full)
+
+
+def pfn_full_job_lines(study=sg.STUDY, tasks=None, timing=False) -> list[dict]:
+    """One sequential --device cuda line (as S0-7): at most one TabPFN process on the shared H100."""
+    m = tsg()
+    py, cwd, logs = m.R760["python"], m.R760["cwd"], m.R760["logs"]
+    if timing:
+        t = full_timing_task()
+        return [dict(name="s2_timing_tabpfn8_full_cuda", cwd=cwd,
+                     argv=[py, "tools/t1_sota_gap.py", "timing", "--arm", "tabpfn8_full", "--study", study,
+                           "--device", "cuda"], log=f"{logs}/{study}/s2_timing_tabpfn8_full_cuda.log",
+                     est_seconds=int(60 + full_unit_seconds("tabpfn8_full", t)),
+                     mem_gb=int(math.ceil(max(4.0, 2 * (m._sizes(t)[4] + full_extra_gb(t))))))]
+    tasks = list(tasks) if tasks else list(arm_tasks("tabpfn8_full"))
+    tag = f"seq{len(tasks)}_{hashlib.sha256(' '.join(tasks).encode()).hexdigest()[:8]}"
+    argv = [py, "tools/t1_sota_gap.py", "run", "--arm", "tabpfn8_full", "--study", study, "--tasks", *tasks,
+            "--seeds", *map(str, sg.EVAL_SEEDS), "--device", "cuda"]
+    return [dict(name=f"s2_tabpfn8_full_{tag}", cwd=cwd, argv=argv, log=f"{logs}/{study}/s2_tabpfn8_full__{tag}.log",
+                 est_seconds=int(sum(full_unit_seconds("tabpfn8_full", t) for t in tasks) * len(sg.EVAL_SEEDS)),
+                 mem_gb=int(math.ceil(max(4.0, max(2 * (m._sizes(t)[4] + full_extra_gb(t)) for t in tasks)))))]
+
+
+def full_timing_key(study, arm, task, cid, device, epochs):
+    return records.key(study, "s2timing", task, arm, f"{cid}_{device}_e{int(epochs)}", f"s{s1.TIMING_SEED}")
+
+
+def run_full_timing(study, arm, device="cpu", epochs=s1.TIMING_EPOCHS, root=None, data=None, task=None) -> list[dict]:
+    """Timing units of a round-7 arm (recorded; read back when present) on the uncapped split of ``task`` (default
+    the largest binding task), development seed 20 (no evaluation seed, no test row), half A for early stopping:
+    be and ModernNCA-q / TabM ``epochs`` epochs without early stop (unit = s/epoch x 110 x 1.2 + 10 s, as round 5),
+    CatBoost one whole fit at its budget, TabPFN one fit on the PFN_RULE rows plus the validation prediction. Rows
+    carry the peak GPU memory (cuda) and the process peak RSS: the memory check of the larger case base."""
+    import resource
+    from model.t1 import native_baselines as nb
+    from tools import t1_grid_search as gs
+    m = tsg()
+    a = ARMS[arm]
+    family, kind = a["family"], a["kind"]
+    task = task or full_timing_task()
+    seed = s1.TIMING_SEED
+    if a["device"] == "cpu":
+        device = "cpu"
+    elif kind == "pfn_full":
+        device = str(sg.resolve_device(device))
+    else:
+        from model.t1 import nnknn_wide as nw
+        device = str(nw.resolve_device(device))
+    data = data if data is not None else load_full(task, seed)
+    rec = full_record(task, seed, data)
+    if kind == "pfn_full":
+        entries = [("pfn8", {})]
+    elif is_native(arm):
+        entries = native_timing_entries(arm)
+    else:
+        entries = s1.timing_entries(a["source_arm"])
+    raw = native_raw(arm, data, seed) if is_native(arm) else None
+    whole = family == "catboost_native" or kind == "pfn_full"
+    rows = []
+    for cid, params in entries:
+        ep = NATIVE_EPOCHS if family == "catboost_native" else 1 if kind == "pfn_full" else int(epochs)
+        config = dict(kind="t1_sota_stage2_timing", protocol=PROTOCOL_STAGE2_R7, arm=arm, family=family, task=task,
+                      candidate_id=cid, parameters=records.jsonable(params), seed=seed, epochs=ep,
+                      device=device.split(":")[0], data=dict(m.task_info(task)["data"], splits=full_splits(task)),
+                      uncapped=rec, early_stop_rows=s1.EARLY_STOP_ROWS)
+
+        def compute(run, cid=cid, params=params, ep=ep):
+            if device.startswith("cuda"):
+                torch.cuda.reset_peak_memory_stats()
+            t0 = time.perf_counter()
+            model, info, ep_run = None, {}, 1
+            if kind == "pfn_full":
+                keep = pfn_rows(data.y_train.numpy(), data.task_type, seed)
+                _, info = pfn_fit_predict(data, seed, device, keep, parts=("validation",))
+                info = dict(info, n_used=int(len(keep)))
+            elif is_native(arm):
+                d = native_fit_data(arm, data, seed, raw)
+                model, info = nb.fit(family, params, d, seed, ep, NATIVE_PATIENCE if family == "catboost_native"
+                                     else ep, gs.numeric_metrics)
+                ep_run = int(info.get("epochs_run") or len(native_history(model, info)) or 1)
+            else:
+                d = s1.grid_data(a["source_arm"], data, seed, params)
+                model, info = s1.fit_family(family, params, d, seed, ep, ep, device)
+                ep_run = int(info.get("epochs_run") or ep)
+            if device.startswith("cuda"):
+                torch.cuda.synchronize()
+            total = time.perf_counter() - t0
+            per = total / max(ep_run, 1)
+            row = dict(arm=arm, family=family, candidate_id=cid, device=device, task=task,
+                       n_train=int(len(data.y_train)), n_train_used=info.get("n_used", int(len(data.y_train))),
+                       epochs_run=ep_run, fit_seconds=total, seconds_per_epoch=per,
+                       unit_seconds=total if whole else 1.2 * NATIVE_UNIT_EPOCHS * per + 10.0,
+                       peak_gpu_gb=(torch.cuda.max_memory_allocated() / 1e9) if device.startswith("cuda") else None,
+                       peak_rss_gb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6,
+                       params=records.jsonable(params))
+            if model is not None:
+                if is_native(arm):
+                    run.save_state("model", {"format": "joblib", "bytes": nb.to_bytes(model)})
+                else:
+                    model = model.cpu() if hasattr(model, "cpu") else model
+                    run.save_state("model", records.storable(dict(model_state=model.state_dict(), info=info)))
+            run.log_record("row", records.jsonable(row))
+            run.log_final(records.numeric({k: v for k, v in row.items() if k != "params"}))
+        u = m.ensure(full_timing_key(study, arm, task, cid, device.split(":")[0], ep), config, compute, root)
+        rows.append(records.unordered(u.record("row")))
+    return rows
+
+
+def cmd_timing_full(a) -> int:
+    arm = a.arm
+    torch.set_num_threads(NATIVE_THREADS if ARMS[arm]["device"] == "cpu" else a.threads)
+    rows = run_full_timing(a.study, arm, a.device, a.epochs, a.root)
+    for r in rows:
+        gpu = f", peak GPU {r['peak_gpu_gb']:.2f} GB" if r.get("peak_gpu_gb") is not None else ""
+        print(f"{arm} {r['candidate_id']} on {r['device']} ({r['task']}, {r['n_train_used']} training rows): "
+              f"{r['seconds_per_epoch']:.3f} s per epoch (fit) over {r['epochs_run']}, {r['unit_seconds']:.1f} s per "
+              f"unit{gpu}, process peak RSS {r['peak_rss_gb']:.2f} GB", flush=True)
+    task = rows[0]["task"]
+    measured = float(np.mean([r["unit_seconds"] for r in rows]))
+    formula = full_unit_seconds(arm, task)
+    n_cfg = max(1, len(declared(arm)))
+    total = sum(full_unit_seconds(arm, t) for t in arm_tasks(arm)) * len(sg.EVAL_SEEDS) * n_cfg
+    unit = "CPU-h" if ARMS[arm]["device"] == "cpu" else "GPU-h"
+    print(f"{arm}: measured {measured:.1f} s per unit on {task} vs the formula's {formula:.1f} s (ratio "
+          f"{measured / formula:.2f}); the arm's formula total {total / 3600:.1f} {unit}, scaled "
+          f"{total * measured / formula / 3600:.1f} {unit}", flush=True)
+    return 0
+
+
+# ---- summary
+
+
+def line_arm(line: str) -> str:
+    return next(x for x in ROUND7_ARMS if line == x or line in lines_of(x))
+
+
+def round7(study, tasks, cells, parent_split, choice_rows, missing, split_rows, root=None) -> dict:
+    """Round-7 cells, comparison rows, per-task and cell rows (reads runs/ only). Uncapped cells exist on the binding
+    tasks; a line enters the 9-task and 29-task scopes only when it is complete on every binding task it applies to,
+    and then takes the parent's recorded cells on the other tasks (identical split there). Cap-effect rows compare
+    on the capped units' target scale (regression errors x sd_uncapped / sd_capped). Rows are written only when a
+    round-7 unit exists; all rows are references (no decision rule)."""
+    full_tasks = [t for t in tasks if t in binding_tasks()]
+    capped = [t for t in tasks if t in capped_tasks()]
+    present = [x for x in ROUND7_ARMS if x != "tabpfn8_full" and arm_present(study, x, full_tasks, root)]
+    pfn_present = bool(full_tasks) and records.unit_tree(study, PFN_FULL_PROBE, root=root).is_dir()
+    out = dict(present=present + (["tabpfn8_full"] if pfn_present else []), comps=[], per_task=[], cells=[],
+               full_tasks=full_tasks, capped=capped, complete={})
+    if not out["present"]:
+        return out
+    own, capscale, ref = {}, {}, {}
+
+    def check(name, stem, s, grid, n, test, capped_sha):
+        got = (grid, test, capped_sha, int(n))
+        if ref.setdefault((stem, s), got) != got:
+            raise ValueError(f"{name} {stem} s{s}: uncapped split {got} differs from {ref[(stem, s)]}")
+        par = parent_split.get((stem, s))
+        if par is not None and (par["grid"] != capped_sha or int(par["n"]) != int(n)):
+            raise ValueError(f"{name} {stem} s{s}: its capped split {str(capped_sha)[:12]} / n_test {n} is not the "
+                             f"capped units' {str(par['grid'])[:12]} / {par['n']}")
+        split_rows.append(dict(baseline=name, task=stem, seed=s, split_kind="uncapped", split=grid, n_test=n,
+                               check="test rows equal the capped split's (checked at run time); capped digest "
+                                     + ("equal to the capped units'" if par else "recorded (no capped unit read)")))
+
+    def add(line, stem, s, score, task, ratio):
+        own.setdefault((line, stem), {})[s] = test_cell(score, task)
+        cs = dict(score, err=float(score["err"]) * ratio) if task == "regression" else score
+        capscale.setdefault((line, stem), {})[s] = test_cell(cs, task)
+
+    for stem in full_tasks:
+        task = sg.task_type_of(stem)
+        for x in present:
+            if stem not in arm_tasks(x):
+                continue
+            for s in sg.EVAL_SEEDS:
+                view, miss = load_eval_seed(study, x, stem, s, root)
+                if view is None:
+                    missing.append(dict(miss, kind=x))
+                    continue
+                fu = view.get("full")
+                if fu is None:
+                    raise ValueError(f"{x} {stem} s{s}: units without the uncapped record")
+                check(x, stem, s, view["split"]["grid"], view["split"]["n"], fu["test"], fu["capped"])
+                for line, v in select_cells(view, task, x).items():
+                    add(line, stem, s, v, task, fu["y_sd_ratio"])
+                    choice_rows.append(dict(arm=line, task=stem, seed=s, members="+".join(v["members"]),
+                                            n_members=len(v["members"]), test_error=v["err"], n=v["n"],
+                                            ranked_on=f"{s}:A+{s}:B", early_stop_rows=s1.EARLY_STOP_ROWS, cap="off",
+                                            n_train=fu["n_train"]))
+        if pfn_present:
+            for s in sg.EVAL_SEEDS:
+                got = read_tabpfn8_full(study, stem, s, root)
+                if got is None:
+                    missing.append(dict(arm="tabpfn8_full", task=stem, seed=s, unit=f"{PFN_FULL_PROBE} pfn8",
+                                        kind="tabpfn8_full"))
+                    continue
+                check("tabpfn8_full", stem, s, got["split"], got["n"], got["test"], got["capped"])
+                add("tabpfn8_full", stem, s, got, task, got["y_sd_ratio"])
+    own = {k: v for k, v in own.items() if all(s in v for s in sg.EVAL_SEEDS)}
+    capscale = {k: v for k, v in capscale.items() if k in own}
+    comb = {}
+    for line, parent in FULL_LINES.items():
+        need = [t for t in full_tasks if t in arm_tasks(line_arm(line))]
+        out["complete"][line] = ok = bool(need) and all((line, t) in own for t in need)
+        if not ok:
+            continue
+        for t in tasks:
+            src = own.get((line, t)) if t in full_tasks else cells.get((parent, t))
+            if src is not None:
+                comb[(line, t)] = src
+    by_type = {k: [t for t in tasks if sg.task_type_of(t) == k] for k in ("classification", "regression")}
+    sc7 = {f"capped tasks, cap off ({len(capped)})": capped, f"cap binds ({len(full_tasks)})": full_tasks,
+           f"all ({len(tasks)})": tasks, f"all, classification ({len(by_type['classification'])})":
+           by_type["classification"], f"all, regression ({len(by_type['regression'])})": by_type["regression"]}
+    for b in COMPARE7:
+        out["comps"] += [comparison_row(comb, "be_eval_full_top5", b, tl, scope, False) for scope, tl in sc7.items()]
+    capcells = {**cells, **{k: v for k, v in capscale.items() if out["complete"].get(k[0])}}
+    eff = {"cap effect, cap binds, capped scale": full_tasks,
+           "cap effect, cap binds, classification": [t for t in full_tasks if t in by_type["classification"]],
+           "cap effect, cap binds, regression, capped scale": [t for t in full_tasks if t in by_type["regression"]]}
+    for a7, b7 in CAP_EFFECT:
+        out["comps"] += [comparison_row(capcells, a7, b7, tl, scope, False) for scope, tl in eff.items()]
+    for (line, stem), by in sorted(own.items()):
+        errs = [by[s]["test_error"] for s in sg.EVAL_SEEDS]
+        cs = [capscale[(line, stem)][s]["test_error"] for s in sg.EVAL_SEEDS]
+        out["per_task"].append(dict(arm=line, task=stem, task_type=sg.task_type_of(stem),
+                                    used_in_development=stem in sg.FOCUS_GUARD, test_error_mean=float(np.mean(errs)),
+                                    test_error_mean_capped_scale=float(np.mean(cs)), cap="off"))
+        out["cells"] += [dict(arm=line, task=stem, seed=s, **by[s]) for s in sg.EVAL_SEEDS]
+    return out
+
+
+def round7_md(r7, missing, fmt) -> list[str]:
+    md = ["", "## Round 7 (DECLARATION section 17): the 3000-row training cap off", "",
+          f"Capped tasks: {len(r7['capped'])}; the cap binds (uncapped training rows > 3000) on {len(r7['full_tasks'])}"
+          f" ({', '.join(r7['full_tasks'])}); on the other capped tasks the uncapped split is the capped split and the "
+          "recorded units are used. The `_full` arms differ from their parents only in the cap (same configurations, "
+          "seeds, training, early stopping on half A, selection). tabpfn8_full: TabPFN v2, 8 estimators, no tuning, "
+          f"on the uncapped training rows, at most {PFN_FULL_CAP} ({PFN_RULE}). A `_full` line enters the 9-task and "
+          "29-task scopes only when it is complete on every binding task, and there takes the capped parent's cells "
+          "on the tasks where the cap does not bind or which have no cap. Cap-effect rows compare each `_full` line "
+          "with its capped parent on the binding tasks, regression errors put on the capped units' target scale "
+          "(x sd_uncapped / sd_capped). One pass, exploratory, 3 seeds; every row is a descriptive reference, no "
+          "decision rule. Test rows: every uncapped unit checked at run time that its validation and test rows equal "
+          "the capped split's; the summary checks that the uncapped units agree and that the recorded capped digest "
+          "equals the capped units' (splits.csv, split_kind uncapped)."]
+    if not r7["present"]:
+        return md + ["", "No round-7 unit yet: no rows."]
+    for x in ROUND7_ARMS:
+        n_miss = sum(1 for r in missing if r["kind"] == x)
+        top = x if x == "tabpfn8_full" else lines_of(x)[0]
+        state = ("no unit yet" if x not in r7["present"] else
+                 f"read, {n_miss} (task, seed) cells missing, {'complete' if r7['complete'].get(top) else 'incomplete'}")
+        md.append(f"- {x} ({ARMS[x]['device'].upper()} arm): {state}")
+    md += ["", "| A | vs B | scope | tasks | W/T/L | GMR (A/B) | finite |", "|---|---|---|---:|---|---:|---:|"]
+    md += [f"| {c['A']} | {c['B']} | {c['scope']} | {c['tasks']} | {c['wtl']} | {fmt(c['gmr'])} | {c['finite_tasks']} |"
+           for c in r7["comps"]]
     return md

@@ -859,3 +859,105 @@ units. The `be` screen took about 2 GPU-hours; `bea` is guessed at about twice t
 the recomputation under checkpointing), about 4 GPU-hours. `timing --arm bea --device cuda` first (the 3 timing
 configurations on tabarena_363681, peak GPU memory recorded); the job line's estimate is the Stage 1 formula
 (`config_seconds`, the `be` formula x 2) and, like `be`'s, overstates the measured cost.
+
+## 17. Round 7: the Stage 2 comparison with the 3000-row training cap off (declared 2026-12-14, before any round-7 unit was run or any round-7 number was computed)
+
+Status: exploratory, our choice of design under the owner's order of 2026-12-14 ("turn off the 3000-row cap and rerun
+the experiments once, fast, no iteration"), not a PI decision. One pass; 3 evaluation seeds (50, 51, 52); every row of
+this round is a descriptive reference: there is no decision rule and no claim of a win.
+
+### 17.1 Scope
+
+Only the Stage 2 final comparison (sections 14 and 15) on the test rows of the evaluation seeds. The cap is
+`max_train: 3000` in the split options of 9 of the 29 T1 tasks (`configs/t1/allcase_fix_20261206/<task>.yaml`, copied
+from `configs/t1/grid_transfer_20261013.yaml`; the tenth transfer dataset there, tabarena_363697, is not a T1 task).
+`model.t1.data.make_splits` applies it after the validation rows are carved from the OpenML outer training rows: it
+keeps `max_train` of the remaining training rows (random_state seed + 3, stratified for classification). Removing it
+changes only the training part: the outer split, the validation rows (1/4 of the outer training rows) and the test rows
+stay the same, and the preprocessing is again fitted on the training rows (now all of them).
+
+Uncapped training rows (seeds 50 / 51 / 52, measured 2026-12-14 with `make_splits` without `max_train`):
+
+| task | uncapped training rows | the cap binds |
+|---|---|---|
+| classification__tabarena_363681 | 6342 / 6342 / 6342 | yes |
+| regression__tabarena_363631 | 26970 / 26970 / 26970 | yes |
+| regression__tabarena_363686 | 6888 / 6888 / 6888 | yes |
+| regression__tabarena_363693 | 22865 / 22864 / 22865 | yes |
+| regression__tabarena_363705 | 10632 / 10631 / 10631 | yes |
+| classification__tabarena_363623 | 2500 / 2499 / 2499 | no |
+| classification__tabarena_363702 | 1595 / 1594 / 1595 | no |
+| classification__tabarena_363704 | 2212 / 2211 / 2211 | no |
+| classification__tabarena_363711 | 849 / 849 / 849 | no |
+
+On the 4 tasks where the cap does not bind, `make_splits` never cut anything, so the uncapped split is the capped split
+and the recorded units are the uncapped units; nothing is rerun there (`run` refuses those tasks and says why). The other
+20 tasks have no cap and keep their recorded units. New units are therefore needed on 5 tasks.
+
+### 17.2 Arms
+
+Each `_full` arm differs from its parent ONLY in the cap: the same 32 configurations (same configuration ids, files
+`stage2/<arm>.json`), the same evaluation seeds, the same training function and budget, early stopping and the
+best-state restore on validation half A of the seed, the same selection code (rank by the mean of the half-A and
+half-B ranks; `<arm>_top5` = mean test prediction of the best 5, `<arm>_pick1` = the best single configuration).
+
+- `be_eval_full` (GPU; parent `be_eval`, section 14);
+- `mnca_eval_full`, `tabm_eval_full`, `catboost_eval_full` (CPU, one thread; parents of section 15);
+- `tabpfn8_full` (GPU; parent the S0-7 line `tabpfn8`): TabPFN v2, 8 estimators, no tuning, raw columns with ordinal
+  categoricals as S0-7, on the uncapped training rows. TabPFN v2's documented regime is at most 10,000 training rows:
+  when the training part is larger, it is fitted on 10,000 training rows drawn by `train_test_split(train_size=10000,
+  random_state=<evaluation seed>, stratify=y for classification)`; otherwise on all of them. This draws on
+  tabarena_363631, 363693 and 363705 (all regression, so unstratified); the unit records the rows used, the rows
+  available and the digest of the drawn rows.
+
+Units: `runs/t1/<study>/<task>/<family>/s2f/<cid>/s<seed>` (stage `s2f`, not the parents' `s2e`) and
+`runs/t1/<study>/s2f_pfn/<task>/pfn8/s<seed>`; timing units under `s2timing/<task>/<arm>/`. No recorded unit is
+touched. Every unit records the number of training rows it used (`n_train`), the capped count (`n_train_capped`), the
+removed cap, the capped split digest, the test-row and validation-row digests and the ratio of the training-target
+standard deviations (uncapped / capped; 1 for classification).
+
+The all-case models attend over the case base: `be` trains on ModernNCA batches (at most 1024 queries, a sampled share
+of all N cases as candidates) and predicts in chunks bounded by `EVAL_ELEMENTS`; ModernNCA-q evaluates in 1024-row
+chunks. Neither is redesigned. A unit that cannot fit (for example out of GPU memory) fails and is recorded as failed
+with the error; it is never silently capped, and the summary lists it in missing.csv with that reason.
+
+### 17.3 Test rows and splits
+
+At run time every round-7 unit loads the capped split too and requires equal validation and test index lists, the
+capped training rows within the uncapped ones, and (evaluation seeds) the training-row count of 17.1; it stops
+otherwise. The summary requires all round-7 units of a (task, seed) to agree on the uncapped split digest, the test-row
+digest and the capped digest, and the recorded capped digest to equal the split digest of the capped units of the same
+(task, seed); splits.csv lists these checks (split_kind `uncapped`).
+
+Regression errors are RMSE of the train-standardised target: removing the cap changes the training mean and standard
+deviation, so an uncapped error is on a slightly different scale than its capped parent's. Comparisons among uncapped
+lines use their own scale; the cap-effect rows put the uncapped errors on the capped scale (error x sd_uncapped /
+sd_capped).
+
+### 17.4 Rows (`summarize --stage 2`, written only once a round-7 unit exists; all references)
+
+- `be_eval_full_top5` vs each of `tabpfn8_full`, `catboost_eval_full_top5`, `tabm_eval_full_top5`,
+  `mnca_eval_full_top5`, on (a) the 9 capped tasks with the cap off, (b) the 5 tasks where the cap binds, (c) all 29
+  tasks, and (c) split into classification and regression. In (a) and (c) a `_full` line takes the capped parent's
+  cells on the tasks where the cap does not bind or there is no cap (identical splits there); a line enters these
+  scopes only when it is complete on every binding task.
+- Cap effect per method: `<arm>_full_top5` vs `<arm>_top5` and `tabpfn8_full` vs `tabpfn8` on the 5 binding tasks
+  (all, classification, regression), regression errors on the capped scale.
+- per_task.csv and cells.csv carry the new lines' errors (with `cap = off` and the capped-scale mean); missing.csv lists
+  missing round-7 cells as before.
+
+### 17.5 Cost (estimates, not measured; `timing --arm <arm>` first: it times the arm on the uncapped
+regression__tabarena_363631, seed 20, records peak GPU memory and process RSS, and prints the formula total scaled by the
+measured ratio)
+
+The estimate is the parent's unit estimate x (uncapped / capped training rows) ^ p, p = 2 for the all-case models
+(be, ModernNCA-q: N / 1024 batches per epoch, each against a share of all N cases) and p = 1 for TabM and CatBoost;
+TabPFN 30 s + 0.02 s per training row used per seed.
+
+| arm | job lines | estimate |
+|---|---|---|
+| `be_eval_full` | 1 sequential `--device cuda` line | about 32 GPU-h (quadratic guess; likely an overstatement, as the GPU is far from busy on 3000 rows) |
+| `tabpfn8_full` | 1 sequential `--device cuda` line | about 1 GPU-h |
+| `mnca_eval_full` | 303 CPU lines (one unit is about 7 h on tabarena_363631) | about 1,270 CPU-h |
+| `tabm_eval_full` | 45 CPU lines | about 116 CPU-h |
+| `catboost_eval_full` | 15 CPU lines | about 4 CPU-h |

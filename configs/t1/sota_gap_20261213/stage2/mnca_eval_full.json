@@ -1,0 +1,615 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "arm": "mnca_eval_full",
+ "round": 7,
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#17",
+ "parent": "mnca_eval",
+ "family": "modernnca_q",
+ "stage": "s2f",
+ "device": "cpu",
+ "plan_item": "round 7: the Stage 2 comparison with the 3000-row training cap off (DECLARATION section 17)",
+ "role": "mnca_eval with the 3000-row training cap off, on the tasks where the cap binds; everything else as the parent",
+ "cap": {
+  "removed": "max_train of the task's split options (configs/t1/allcase_fix_20261206/<task>.yaml)",
+  "value": [
+   3000
+  ],
+  "capped": "model.t1.data.make_splits keeps max_train of the training rows left after the validation rows are carved (random_state seed + 3)",
+  "uncapped": "make_splits with the same options minus max_train: the same OpenML outer split, the same validation and test rows, all remaining training rows"
+ },
+ "capped_tasks": [
+  "classification__tabarena_363623",
+  "classification__tabarena_363681",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363711",
+  "regression__tabarena_363631",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "regression__tabarena_363705"
+ ],
+ "tasks": [
+  "classification__tabarena_363681",
+  "regression__tabarena_363631",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "regression__tabarena_363705"
+ ],
+ "cap_does_not_bind": [
+  "classification__tabarena_363623",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363711"
+ ],
+ "train_rows_uncapped": {
+  "classification__tabarena_363623": {
+   "50": 2500,
+   "51": 2499,
+   "52": 2499
+  },
+  "classification__tabarena_363681": {
+   "50": 6342,
+   "51": 6342,
+   "52": 6342
+  },
+  "classification__tabarena_363702": {
+   "50": 1595,
+   "51": 1594,
+   "52": 1595
+  },
+  "classification__tabarena_363704": {
+   "50": 2212,
+   "51": 2211,
+   "52": 2211
+  },
+  "classification__tabarena_363711": {
+   "50": 849,
+   "51": 849,
+   "52": 849
+  },
+  "regression__tabarena_363631": {
+   "50": 26970,
+   "51": 26970,
+   "52": 26970
+  },
+  "regression__tabarena_363686": {
+   "50": 6888,
+   "51": 6888,
+   "52": 6888
+  },
+  "regression__tabarena_363693": {
+   "50": 22865,
+   "51": 22864,
+   "52": 22865
+  },
+  "regression__tabarena_363705": {
+   "50": 10632,
+   "51": 10631,
+   "52": 10631
+  }
+ },
+ "eval_seeds": [
+  50,
+  51,
+  52
+ ],
+ "split_check": "each unit loads the capped split too and requires equal validation and test index lists and capped training rows within the uncapped ones; it records the capped split digest, the test-row digest and the uncapped training-row count; the summary requires every uncapped unit of a (task, seed) to agree and the recorded capped digest to equal the capped units' split digest",
+ "unit_path": "runs/t1/<study>/<task>/modernnca_q/s2f/<cid>/s<seed>",
+ "training": "as mnca_eval (unchanged)",
+ "selection": "as mnca_eval: rank by the mean of the half-A and half-B ranks of the seed, mnca_eval_full_top5 = mean test prediction of the best 5, mnca_eval_full_pick1 = the best single configuration",
+ "configs": [
+  {
+   "cid": "628189de253bd138",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "7e3abf82c0a32be0",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "25a5ea920fb64c6e",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "0406a1762e77207e",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "fc0f567cccdf7322",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "3f9c0afa9cd0399c",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "1ad98b71e59afdc1",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "b8fc7eaacf302edf",
+   "params": {
+    "dim": 128,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "c01c239269072527",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "39ac981086f69588",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "2323d1590bf9f6dd",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "c17ce2b6e7c04946",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "37ef2ecdd712ac99",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "a043b37299cc0bb0",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "f18fbc7122fd1a4b",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "80b7214b98f26cc6",
+   "params": {
+    "dim": 128,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "725921267a74b01c",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "d6319b772b94c7da",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "df1356e0712a87a9",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "4f8ce74ccfe3a0cb",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "f19852bf223deb84",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "dc39d71a8eb2ed6b",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "12b122e01f5187fa",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "08ca54560e5f0d5e",
+   "params": {
+    "dim": 512,
+    "n_blocks": 0,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "cc3f14cb9aa5240b",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "2cb7afe06d2d4490",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "706d7de6a3804f43",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "4f12d04e1b964beb",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.1,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "e73148051c0510f0",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "d501ca7ea811c4d5",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.01,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "9a3f96000133a576",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.3,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  },
+  {
+   "cid": "91af6b940730aa11",
+   "params": {
+    "dim": 512,
+    "n_blocks": 1,
+    "dropout": 0.3,
+    "lr": 0.001,
+    "sample_rate": 0.5,
+    "d_block": 512,
+    "weight_decay": 0.0002,
+    "temperature": 1.0,
+    "n_frequencies": 77,
+    "frequency_scale": 0.04431360576139521,
+    "d_embedding": 34
+   }
+  }
+ ]
+}
