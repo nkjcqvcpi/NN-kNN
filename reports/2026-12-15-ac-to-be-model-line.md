@@ -22,8 +22,10 @@ description disagree, the code is followed and the disagreement is stated.
 ## 1. Summary
 
 The NN-kNN all-case core `ac` predicts a label as an attention-weighted vote of all stored cases, where the attention
-comes from a per-case bias minus a per-feature, per-case weighted distance. In development it trailed the four
-reference methods (TabPFN v2, CatBoost, TabM, ModernNCA). The Stage 0 probes pointed away from the reuse stage and
+comes from a per-case bias minus a per-feature, per-case weighted distance. In earlier studies (evaluation seeds), the
+`ac` core alone trailed CatBoost, TabM and TabPFN v2 (GMR 1.18, 1.34, 1.47); the best earlier pipeline, F retrieval
+plus the pair random forest (`pairrf_F`), was ahead of CatBoost (GMR 0.913) and behind TabM, ModernNCA and TabPFN v2
+(section 3.3). The Stage 0 probes pointed away from the reuse stage and
 towards the retrieval core: a local linear correction, cross-fitting of the adapter and an extra "no adapter" option
 did not help, and the pair random-forest adapter gave no gain on top of ModernNCA's stronger retrieval. We therefore
 replaced the core in four steps. `wide` put a learned encoder with periodic numeric embeddings (PLR) in front of one
@@ -47,6 +49,11 @@ label vote, but they no longer have its per-feature distance or its per-case fea
 | `bea` | a per-case adaptation term trained jointly with the retrieval: each case contributes \( y_i + \delta_\theta(q, i) \) on the top-256 cases | can an adaptation term move predictions off the neighbours' label range (section 16 "H7")? | `bea` vs `be`: 1.0298, 9/3/4 (regression 1.0719, 5/0/3; classification 0.9893, 4/3/1) | rule (GMR at most 0.98): not supported, not carried forward |
 
 Source: `results/t1/sota_gap_20261213_r760/summary.md` (first row), `stage1/summary.md` (other rows).
+
+Caveat on the `ac` row (DECLARATION section 2). The base `ac` core is the fixed `allcase_fix_20261206` winner, chosen
+earlier on the validation rows of the same development seeds, and every Stage 0 core early-stopped on all validation
+rows, the rows it is scored on. Its absolute errors are therefore optimistic and not comparable with evaluation-seed
+numbers. Stage 1 and later units stop on half A, so the `ac` headline is not on the same footing as the later rows.
 
 Final comparison on the evaluation seeds (Stage 2, test rows, `be_eval_top5` as A):
 
@@ -85,8 +92,12 @@ screen of `be`. All 29 tasks had been used in earlier development, so even these
   there.
 
 **Validation halves.** Each split's validation rows are cut 50/50 into half A and half B (`train_test_split`,
-stratified by class when possible, `random_state = seed + 20261213`; DECLARATION section 2). In Stage 1 and Stage 2,
-every unit, the parents and the baselines included, early-stops and restores its best epoch on half A of its own seed.
+stratified by class when possible, `random_state = seed + 20261213`; DECLARATION section 2). In Stage 1, every unit,
+the parents and the baselines included, early-stops and restores its best epoch on half A of its own seed. In Stage 2
+only the arms `be_eval`, `mnca_eval`, `tabm_eval` and `catboost_eval` do so. The recorded lines `ac`, `ac` + pair RF,
+`pairrf_F` and the recorded native winners (`catboost_native`, `tabm_native`, `modernnca_q`) early-stopped on all
+validation rows of the evaluation seed (`stage2/summary.md`), and TabPFN v2 does not early-stop. This asymmetry applies
+to the headline comparisons with `ac` (0.7008) and `ac` + pair RF (0.8658) and to the "recorded winner" column of 8.6.
 
 **Selection rules.** Each arm has 32 configurations, the size of the `ac` grid (the "equal count" rule).
 
@@ -204,7 +215,8 @@ Evaluation seeds, earlier studies (diagnosis plan, sections 1 and 2.3). The `ac`
 1.18 against CatBoost, 1.34 against TabM (native) and 1.47 against TabPFN v2. Our best pipeline then, F retrieval plus
 the pair random forest (`pairrf_F`), had GMR 0.913 (10/1/18) against CatBoost (native), 1.047 (10/0/19) against TabM
 (native), 1.054 (10/2/17) against ModernNCA (quantile) and 1.104 (4/3/17, 24 tasks) against TabPFN v2. ModernNCA-q
-uses the same prediction rule as `ac` (a softmax-weighted label average over a Euclidean distance), so the plan
+uses the same read-out rule as `ac` (a softmax-weighted label average over a distance; `ac`'s distance is per-case and
+per-feature weighted, ModernNCA-q's is a plain Euclidean distance of its embeddings), so the plan
 attributed that gap to representation, regularisation and candidate sampling (hypothesis H1).
 
 Stage 0 probes (development seeds, validation rows, cross-seed selection; `results/t1/sota_gap_20261213_r760/summary.md`):
@@ -227,6 +239,12 @@ Stage 0 probes (development seeds, validation rows, cross-seed selection; `resul
 | S0-12 | noise floor and target skew (H11, H9) | Spearman \( \rho \) of the absolute skew vs \( \ln(e_{rf4}/e_{TabPFN}) \) | 15 | - | - | no focus task near its floor; \( \rho = 0.186 \): no target-transform arm |
 
 Source: `results/t1/sota_gap_20261213_r760/summary.md`.
+
+Caveat (DECLARATION section 2). Every Stage 0 core early-stopped on all validation rows of its split, the rows it is
+scored on, and the base `ac` core (the `allcase_fix_20261206` winner) and the ModernNCA-q winner refitted by S0-2 were
+both selected earlier on the validation rows of the same development seeds. Parent and child arms share this
+contamination, so the comparisons inside the table stay fair, but the absolute errors are optimistic and not comparable
+with evaluation-seed numbers or with the half-A stopping of Stage 1 and later.
 
 Reading. The probes that changed the plan were S0-2, S0-3, S0-9 and S0-10: none of the cheap fixes to the reuse stage
 or the read-out helped, and our reuse stage added nothing on top of ModernNCA's retrieval. That left the retrieval core
@@ -254,9 +272,9 @@ numeric columns (standardised) followed by one-hot columns. For numeric column \
 \[ v_j = \mathrm{ReLU}\big(A\, [\cos(2\pi f_j x_j);\ \sin(2\pi f_j x_j)] + a\big) \in \mathbb{R}^{d_e}, \]
 
 where \( f_j \in \mathbb{R}^{K_f} \) is the column's trainable frequency vector (initialised from
-\( \mathcal{N}(0, \sigma^2) \), \( \sigma \) = `frequency_scale`, \( K_f \) = `n_frequencies`), and \( A \in
-\mathbb{R}^{d_e \times 2K_f} \) and \( a \) are one linear layer shared by all numeric columns ("lite"), with \( d_e \) =
-`d_embedding`.
+\( \mathcal{N}(0, \sigma^2) \), where \( \sigma \) is `frequency_scale` and \( K_f \) is `n_frequencies`), and \( A \in
+\mathbb{R}^{d_e \times 2K_f} \) and \( a \) are one linear layer shared by all numeric columns ("lite"), where \( d_e \)
+is `d_embedding`.
 
 *Categorical handling.* The one-hot columns are not embedded; they are concatenated unchanged after the numeric
 embeddings.
@@ -333,7 +351,8 @@ Source: `stage1/summary.md`.
 
 On the development seeds, `wide` has lower error than `ac` (GMR 0.8942). PLR and width are the factors that mattered
 inside the `wide` space; weight decay plus dropout did not. Against the leaky reference `wide` lost every task, which
-first read as "another, weaker ModernNCA". Against the fair reference it is level (GMR 1.0300, 7/0/8).
+first read as "another, weaker ModernNCA". Against the fair reference it is slightly behind, at the edge of level (GMR
+1.0300, 7/0/8; the Stage 2 orientation threshold reads at least 1.02 as behind).
 
 ### 4.7 What was found wrong or mis-aligned in `wide`
 
@@ -344,17 +363,22 @@ the repository's ModernNCA-q and found no hard bug, but eight differences (DECLA
    `wide` early-stopped on half A and was chosen on the other seed's half B. This favours `mnca_q`; the gap was largest
    on the tasks with the fewest scoring rows (yacht, tabarena_363625, 363626, 363614).
 2. Inputs. ModernNCA-q quantile-transforms the numeric columns to a normal distribution (fitted on the training rows
-   with noise); `wide` used standardised inputs, on which PLR frequencies with \( \sigma > 1 \) (about a third of the
-   draws) give near-random codes.
+   with noise); `wide` used standardised inputs. Measured: 11 of the 32 `wide` draws have \( \sigma > 1 \)
+   (`configs/t1/sota_gap_20261213/stage1/wide.json`). Hypothesis from the code reading (the declaration's assertion,
+   not measured): on standardised inputs such frequencies give near-random codes.
 3. Encoder. ModernNCA's block is BN, Linear(dim, d_block), ReLU, Dropout, Linear(d_block, dim); `wide`'s block is BN,
    Linear(dim, dim), ReLU, Dropout. ModernNCA has a final BatchNorm only when `n_blocks` > 0; `wide` always has one.
 4. Training step. ModernNCA uses \( \max(2, \lceil N/1024 \rceil) \) batches per epoch, and as candidates the batch
-   itself plus \( \lfloor r (N - B) \rfloor \) other rows (at least about 65% of the cases in its grid); `wide` used a
+   itself plus \( \lfloor r (N - B) \rfloor \) other rows (at least about half of the cases; about 65% when
+   \( N \le 2048 \), where there are 2 batches, with the grid's lower `sample_rate` 0.3; on a 3,000-row task, 3 batches
+   of 1,000 rows and \( r = 0.3 \) give 1,600 candidates, 53%; `nnknn_wide2` docstring, `mnca_batches`, `mnca_extra`;
+   DECLARATION 10.1 says "at least about 65%", which the code does not support for \( N > 2048 \)); `wide` used a
    uniform share \( r \in [0.05, 0.6] \) of the cases in 75% of its draws, batches of 128-512 rows, and one joint
    BatchNorm pass over queries and candidates (ModernNCA uses two passes).
 5. Search space. 27 of the 32 chosen `wide` configurations had \( \tau \ge 1 \) (three near the upper edge 4), while
-   the draw put about 62% of its mass below 1; about 10 of 32 draws had `lr` < 3e-4 with only 1-4 steps per epoch;
-   `d_embedding` was capped at 32 (ModernNCA-q uses 34).
+   the draw put about 62% of its mass below 1; 5 of 32 draws had `lr` < 3e-4
+   (`configs/t1/sota_gap_20261213/stage1/wide.json`; the declaration's figure of about 10 does not match the
+   configuration file), with only 1-4 steps per epoch; `d_embedding` was capped at 32 (ModernNCA-q uses 34).
 6. Per-case biases under AdamW moved every case at every step through Adam momentum, including cases that were not
    sampled.
 7. `stop_metric = error` duplicates `loss` for regression and is coarse on small half-A sets for classification.
@@ -372,7 +396,7 @@ the default (`MNCA_EQUIVALENT`).
 
 | switch | values (first = ModernNCA-q's choice) | what it fixes (item of 4.7) | why |
 |---|---|---|---|
-| `input` | `quantile` (`native_baselines.QuantileNumeric`, same fit and seed as ModernNCA-q, tables stored in the model) / `standard` | 2 | PLR on quantile-normal inputs avoids near-random codes for high frequencies |
+| `input` | `quantile` (`native_baselines.QuantileNumeric`, same fit and seed as ModernNCA-q, tables stored in the model) / `standard` | 2 | hypothesis from the code reading: PLR on quantile-normal inputs avoids near-random codes for high frequencies (untested; the corrected space also narrowed `frequency_scale` to [0.01, 0.2], so the two changes are not separated) |
 | `block`, `d_block` | `mnca` (vendored `MLP_Block`: BN, Linear(dim, d_block), ReLU, Dropout, Linear(d_block, dim)) / `plain` | 3 | ModernNCA's bottleneck block |
 | `final_norm` | `mnca` (final BN only when `n_blocks` > 0) / `always` | 3 | ModernNCA's encoder ends without BN when it has no blocks |
 | `sampling` | `mnca` (\( \max(2, \lceil N/1024 \rceil) \) near-equal batches; candidates = the batch, own case masked, plus \( \lfloor r(N - B) \rfloor \) uniform rows outside it) / `uniform` | 4 | ModernNCA's candidate sets are larger and include the batch |
@@ -383,7 +407,8 @@ the default (`MNCA_EQUIVALENT`).
 | `stop_metric` | `loss` / `error` | 7 | the error criterion was redundant or coarse |
 
 The prediction is unchanged in kind: \( \hat y(q) = \sum_i w_i y_i \) with \( w = \mathrm{softmax}((b - d)/\tau) \) over
-the stored cases, own case excluded for training queries, \( d \) the Euclidean distance of the encoder outputs. One
+the stored cases, own case excluded for training queries, where \( d \) is the Euclidean distance of the encoder
+outputs. One
 AdamW group covers the encoder (`lr`, `weight_decay`), as in ModernNCA; AdamW's decay also acts on the BatchNorm and
 Linear biases, as in ModernNCA. With `n_blocks` = 0 and `final_norm` = `mnca` there is no BatchNorm at all, so in those
 configurations there is no learned diagonal weight on the embedding.
@@ -451,9 +476,10 @@ Source: `stage1/summary.md`.
 
 The parity arm is inside the band (1.0033), so the corrected implementation behaves like ModernNCA-q under one
 protocol. The declaration asks that the band be read against ModernNCA's own seed-to-seed spread; that spread was not
-summarised in the result files read here (not recorded). `wide2` is level with the fair ModernNCA reference (0.9832,
-7/1/7). Against `wide` the corrections give GMR 0.9656 but only 6 of 16 task wins, so the step from `wide` to `wide2`
-is a small and mixed improvement in error; its main value was to make the comparison with ModernNCA interpretable.
+computed here (it can be read from `stage1/screen_spread.csv`, which holds the per-seed pick errors of `mnca_s1` on both
+development seeds). `wide2` is level with the fair ModernNCA reference (0.9832, 7/1/7). Against `wide` the
+corrections give GMR 0.9656 but only 6 of 16 task wins, so the step from `wide` to `wide2` is a small and mixed
+improvement in error; its main value was to make the comparison with ModernNCA interpretable.
 
 ### 5.5 Selection noise (sections 11 and 12)
 
@@ -488,6 +514,14 @@ different answers for `be`; on the development seeds `be_selAB_top5` vs `be` is 
 
 `be` is `wide2` with a TabM-mini style shared-weight ensemble inside the encoder.
 
+*Plan and implementation differ.* The diagnosis plan's S1-2 (`../reports/2026-12-13-nnknn-vs-sota-diagnosis.md`,
+section 4.2) described a BatchEnsemble in which each member has its own rank-1 adapter, its own feature-weight vector
+and its own temperature, with \( k \in \{8, 16, 32\} \), a \( k = 8 \) pilot on 6 focus tasks before a full run, and an
+explanation as the union of the members' top cases. The code (`nnknn_wide2.Encoder2`, `_adapter_signs`) and DECLARATION
+10.3 have one multiplicative sign-initialised adapter per member on the encoder input, a shared temperature, shared
+biases and \( k \in \{8, 16\} \); no pilot was run, and the retrieval output is the mean attention. This document follows
+the code.
+
 *What is per member.* Member \( j \in \{1, \dots, k\} \) owns one trainable vector \( r_j \in \mathbb{R}^{P} \), where
 \( P \) is the width of the encoder input after the PLR embeddings. It multiplies the input elementwise:
 \( u^{(j)} = r_j \odot u \).
@@ -502,7 +536,7 @@ members' rows as one batch. All members use the same training batch and the same
 \( 2^{c} \) patterns of the \( c \) source columns allow it; with \( 2^c < k \) repeats are unavoidable. After
 initialisation \( r_j \) is trained (in the encoder's AdamW group, with its weight decay).
 
-*Member attention and prediction.* With \( h^{(j)}(x) \) the encoder output for member \( j \),
+*Member attention and prediction.* Let \( h^{(j)}(x) \) denote the encoder output for member \( j \). Then
 
 \[ d^{(j)}_i(q) = \lVert h^{(j)}(q) - h^{(j)}(x_i) \rVert_2, \qquad w^{(j)}(q) = \mathrm{softmax}\big((b - d^{(j)}(q))/\tau\big), \]
 
@@ -536,20 +570,22 @@ Extra parameters: \( k \cdot P \) adapter entries. Compute: every encoder pass p
 and the attention matrices are \( k \) times larger. Measured on tabarena_363681 (3,000 training rows, 120 input
 columns), seed 20, 3 configurations, 5 epochs (`stage1/timing.csv`):
 
-| arm | seconds per epoch (3 configurations) | peak GPU memory (GB) |
-|---|---|---|
-| `acd` (the `ac` code with the duplicate-excluding LOO switch; one CPU thread) | 11.13, 10.98, 10.96 | - (CPU) |
-| `mnca_s1` (one CPU thread) | 0.356, 0.165, 0.117 | - (CPU) |
-| `wide` (GPU) | 1.287, 0.159, 0.067 | 0.07, 0.07, 0.08 |
-| `wide2` (GPU) | 1.246, 0.087, 0.059 | 0.12, 0.11, 0.11 |
-| `be` (GPU) | 0.860, 0.082, 0.055 | 0.90, 1.32, 1.34 |
-| `bea` (GPU) | 0.420, 0.071, 0.077 | 1.20, 1.58, 1.56 |
+| arm | seconds per epoch (3 configurations) | first-epoch seconds (3 configurations) | peak GPU memory (GB) |
+|---|---|---|---|
+| `acd` (the `ac` code with the duplicate-excluding LOO switch; one CPU thread) | 11.13, 10.98, 10.96 | - (not recorded) | - (CPU) |
+| `mnca_s1` (one CPU thread) | 0.356, 0.165, 0.117 | - (not recorded) | - (CPU) |
+| `wide` (GPU) | 1.287, 0.159, 0.067 | 5.67, 0.11, 0.08 | 0.07, 0.07, 0.08 |
+| `wide2` (GPU) | 1.246, 0.087, 0.059 | 6.01, 0.26, 0.10 | 0.12, 0.11, 0.11 |
+| `be` (GPU) | 0.860, 0.082, 0.055 | 4.06, 0.24, 0.07 | 0.90, 1.32, 1.34 |
+| `bea` (GPU) | 0.420, 0.071, 0.077 | 1.94, 0.12, 0.08 | 1.20, 1.58, 1.56 |
 
 Source: `stage1/timing.csv` (also `stage1/summary.md`). The timed configurations differ between arms, so the rows are
 not paired; `ac` itself was not timed. The spread between the three configurations of one arm is large (for
-`be`, 0.055 to 0.860 s per epoch); the file does not say how much of it is configuration size and how much is
-start-up time (not recorded). The whole `be` screen (16 tasks x 2 seeds x 32 configurations) took about 2 GPU-hours
-(DECLARATION section 14).
+`be`, 0.055 to 0.860 s per epoch). In every GPU arm the first timed configuration has a much slower first epoch (1.94 to
+6.01 s, against 0.07 to 0.26 s for the other configurations), so that configuration carries the GPU warm-up and its
+seconds per epoch (an average over 5 epochs that includes the first) are inflated; the per-epoch figures of the second
+and third configurations are the better guide. The whole `be` screen (16 tasks x 2 seeds x 32 configurations) took
+about 2 GPU-hours (DECLARATION section 14).
 
 ### 6.3 Why an ensemble should help a neighbour model (hypotheses, not tested separately)
 
@@ -584,11 +620,13 @@ Source: `stage1/summary.md`.
 
 The pair random-forest adapter (Heuzi's local pair forest; `allcase_pair_adapter.py`, `pairwise_training.fit_forest`)
 works on the core's frozen retrieval. It keeps each query's \( K = 10 \) heaviest cases. A forest (leaf size 5 or 20)
-is trained on pairs of training rows described by \( [a, b, a - b] \), where \( a \) and \( b \) are the core's
-standardised representations of the two rows (for `be` the member-mean embeddings); the target is the label difference
-\( y_a - y_b \) (regression, antisymmetrised) or "same class" (classification). The corrected contribution of each of
-the \( K \) cases replaces its label, either as a residual on top of the all-case prediction (`res`) or renormalised
-over the top \( K \) (`ren`). The 4 options (leaf x mode) are chosen cross-seed.
+is trained on retrieved pairs (each training row as a query with its top-\( K \) leave-one-out cases,
+`alternative_adaptation.retrieved_pairs`, weighted by the retrieval weight), described by \( [a, b, a - b] \), where
+\( a \) and \( b \) are the core's standardised representations of the query and the case (for `be` the member-mean
+embeddings). The forest is fitted on both orders of each pair (`pairwise_training.fit_forest`); the target is the label
+difference \( y_a - y_b \) for regression (negated for the reversed order) or "same class" for classification. The
+corrected contribution of each of the \( K \) cases replaces its label, either as a residual on top of the all-case
+prediction (`res`) or renormalised over the top \( K \) (`ren`). The 4 options (leaf x mode) are chosen cross-seed.
 
 | A | vs B | tasks | W/T/L | GMR (A/B) |
 |---|---|---:|---|---:|
@@ -700,26 +738,26 @@ Source: `stage1/summary.md`.
 |---|---:|---:|---:|
 | regression abalone | 0.7107 | 0.6984 | 0.983 |
 | regression airfoil | 0.2146 | 0.2015 | 0.939 |
-| regression car | 0.1376 | 0.1799 | 1.307 |
+| regression car | 0.1376 | 0.1799 | 1.308 |
 | regression tabarena_363625 | 0.2510 | 0.2653 | 1.057 |
 | regression tabarena_363686 | 0.3184 | 0.3180 | 0.999 |
 | regression tabarena_363693 | 0.6729 | 0.6617 | 0.983 |
 | regression wine | 0.6918 | 0.6868 | 0.993 |
-| regression yacht | 0.0468 | 0.0639 | 1.365 |
+| regression yacht | 0.0468 | 0.0639 | 1.366 |
 | classification digits | 0.0111 | 0.0111 | 1.000 |
 | classification tabarena_363614 | 0.0000 | 0.0000 | - |
 | classification tabarena_363623 | 0.0336 | 0.0324 | 0.964 |
 | classification tabarena_363626 | 0.2619 | 0.2738 | 1.045 |
 | classification tabarena_363681 | 0.2867 | 0.2819 | 0.983 |
-| classification tabarena_363702 | 0.0338 | 0.0320 | 0.947 |
-| classification tabarena_363704 | 0.2168 | 0.2087 | 0.963 |
+| classification tabarena_363702 | 0.0338 | 0.0320 | 0.944 |
+| classification tabarena_363704 | 0.2168 | 0.2087 | 0.962 |
 | classification tabarena_363711 | 0.1162 | 0.1162 | 1.000 |
 
-Source: `stage1/scoring_errors.csv`. The ratio column divides the two 2-seed means; the GMR in 7.3 averages per-seed log
-ratios, so the two can differ slightly.
+Source: `stage1/scoring_errors.csv`. The ratio column divides the two unrounded 2-seed means (`scoring_error_mean`); the
+GMR in 7.3 averages per-seed log ratios, so the two can differ slightly.
 
 Measured: on regression, `bea` improved five tasks by small amounts (airfoil 0.939 is the largest) and broke three:
-yacht (1.365), car (1.307) and tabarena_363625 (1.057). The large losses outweigh the small gains, hence the regression
+yacht (1.366), car (1.308) and tabarena_363625 (1.057). The large losses outweigh the small gains, hence the regression
 GMR of 1.0719. On classification, `bea` changed four tasks slightly for the better and one for the worse even though the
 classification form is designed to be nearly inert. Hypothesis (not tested): the classification differences come from
 a changed training path (the adaptation network's dropout consumes random draws, and the early-stopping epoch can move)
@@ -745,6 +783,12 @@ not known. The per-case contributions \( \bar c_i \) are exposed (`retrieve(...,
 prediction still decomposes as \( \sum_i \bar w_i \bar c_i \) over named cases, but a contribution that mostly encodes
 the query would not be a case-based explanation.
 
+The input restriction was not the only part of the plan's S1-3 that the declared `bea` dropped. The plan's S1-3 keep
+rule required, on the scoring rows, a regression GMR against the parent of at most 0.97 together with a regression
+wrong-direction rate below 35%, classification not worse (GMR at most 1.01), and a permutation test with GMR at least
+1.10 (diagnosis plan, section 4.2). The declared `bea` rule (DECLARATION 16.4) is GMR at most 0.98 against `be` on all
+16 tasks, with the regression subset as a pre-stated secondary reading; it contains none of these conditions.
+
 ---
 
 ## 8. Final comparison on the evaluation seeds (Stage 2, declared 2026-12-14)
@@ -756,8 +800,11 @@ screen unit (300 epochs, patience 40, early stopping on half A). Selection is th
 `be_eval_top5` averages the best five, `be_eval_pick1` is the best single configuration. In round 5, CatBoost, TabM and
 ModernNCA-q got the same treatment on their own 32-point grids (`catboost_eval`, `tabm_eval`, `mnca_eval`). TabPFN v2 is
 untuned. The `ac` line is the recorded per-task `ac` configuration (chosen earlier on the development seeds), and
-`ac + pair RF` is its evaluation-seed counterpart of rf4. Every baseline cell's split digest and test size were checked
-against the `be_eval` units (662 checks).
+`ac + pair RF` is its evaluation-seed counterpart of rf4 (adapter option chosen on the evaluation seed's validation
+rows). `pairrf_F` is the earlier F retrieval core plus the pair RF, the best earlier NN-kNN pipeline of the diagnosis
+plan. Unlike `be_eval` and the round-5 arms, the recorded lines (`ac`, `ac` + pair RF, `pairrf_F` and the recorded
+native winners) early-stopped on all validation rows of the evaluation seed, not on half A (`stage2/summary.md`;
+section 2). Every baseline cell's split digest and test size were checked against the `be_eval` units (662 checks).
 
 ### 8.2 Main table
 
@@ -787,6 +834,10 @@ against the `be_eval` units (662 checks).
 | `be_eval_top5` | `ac` + pair RF | classification | 14 | 12/1/1 | 0.7892 |
 | `be_eval_top5` | `ac` + pair RF | regression | 15 | 13/0/2 | 0.9440 |
 | `be_eval_top5` | `ac` + pair RF | outside the screen | 13 | 9/1/3 | 0.8341 |
+| `be_eval_top5` | `pairrf_F` (F + pair RF) | all | 29 | 24/2/3 | 0.8918 |
+| `be_eval_top5` | `pairrf_F` (F + pair RF) | classification | 14 | 11/2/1 | 0.8349 |
+| `be_eval_top5` | `pairrf_F` (F + pair RF) | regression | 15 | 13/0/2 | 0.9484 |
+| `be_eval_top5` | `pairrf_F` (F + pair RF) | outside the screen | 13 | 9/1/3 | 0.8737 |
 | `be_eval_top5` | `be_eval_pick1` | all | 29 | 22/3/4 | 0.9725 |
 
 Source: `stage2/summary.md` (also `stage2/comparisons.csv`). ModernNCA-q is not defined on classification
@@ -858,10 +909,25 @@ improved each of them against its recorded single winner, and reduced `be`'s lea
 | TabM | 0.9293 (18/3/8) | 0.9902 (15/3/11) | 0.9385 (21/2/6) |
 | ModernNCA-q (28 tasks) | 0.9509 (21/2/5) | 0.9761 (18/2/8) | 0.9742 (18/6/4) |
 
-Source: `stage2/summary.md`.
+Source: `stage2/summary.md`. The recorded winners early-stopped on all validation rows of the evaluation seed; the
+same-treatment arms on half A (section 2).
 
 The largest change is against TabM, which moved from "ahead" (0.9293) to "level" (0.9902). Without this round, the
 comparison would have credited `be` with a gain that came from selection and averaging, not from the model.
+
+Reference rows that help read the TabPFN v2 gap and the ModernNCA comparison (all tasks unless stated):
+
+| A | vs B | scope | tasks | W/T/L | GMR (A/B) |
+|---|---|---|---:|---|---:|
+| `tabm_eval_top5` | TabPFN v2 | all | 29 | 7/4/18 | 1.0072 |
+| `mnca_eval_top5` | TabPFN v2 | all | 28 | 8/2/18 | 1.0194 |
+| `catboost_eval_top5` | TabPFN v2 | all | 29 | 9/2/18 | 1.1770 |
+| `be_eval_pick1` | `mnca_eval_pick1` | all | 28 | 23/1/4 | 0.9702 |
+| `be_eval_pick1` | `mnca_eval_pick1` | regression | 15 | 15/0/0 | 0.9458 |
+
+Source: `stage2/summary.md` (round 5 block). Every same-treatment baseline also trails TabPFN v2 or is level with it
+overall, as `be_eval_top5` is (0.9973). Under pick-1 on both sides, `be` has the lower error than ModernNCA-q on all 15
+regression tasks.
 
 ### 8.7 Secondary metrics, including retrieval metrics (round 8, declared 2026-12-15)
 
@@ -922,7 +988,7 @@ cases far higher than plain kNN.
 | `wide` to `wide2` (ModernNCA alignment) | 0.9656 (6/0/10) | development, 16 tasks | weak and mixed |
 | `wide2` to `be` (shared-weight ensemble) | 0.8686 (12/2/2) | development, 16 tasks, paired configurations | the strongest single step |
 | selection: pick-1 to selAB_top5 | `be_selAB_top5` vs `be` 0.9707 (11/2/3); evaluation `be_eval_top5` vs `be_eval_pick1` 0.9725 (22/3/4) | development and evaluation | moderate; the same treatment also helps the baselines (8.6) |
-| whole line on evaluation seeds | `be_eval_top5` vs `ac` 0.7008 (26/0/3); vs `ac` + pair RF 0.8658 (25/1/3) | evaluation, 29 tasks, 3 seeds | the clearest result of the week, but the 16 screen tasks informed the design |
+| whole line on evaluation seeds | `be_eval_top5` vs `ac` 0.7008 (26/0/3); vs `ac` + pair RF 0.8658 (25/1/3); vs `pairrf_F` 0.8918 (24/2/3) | evaluation, 29 tasks, 3 seeds | the clearest result of the week, but the 16 screen tasks informed the design, and the recorded NN-kNN lines early-stopped on all validation rows while `be_eval` used half A (section 2) |
 | reuse stage on each core | 0.8967, 0.9286, 0.9788, 1.0329 | development | measured; causes are hypotheses (6.5) |
 | adaptation term (`bea`) | 1.0298 (9/3/4) | development | not supported in this form |
 
@@ -946,13 +1012,24 @@ distance and the per-case feature weights by an encoder and one distance in embe
 
 Source: model code (sections 3.1, 4.2, 5.1, 6.1, 7.2).
 
+Earlier evidence on what the removed per-case components contributed (earlier studies, evaluation seeds; diagnosis plan
+section 2.3, quoting weekly report section 16). On the 29-task aggregate, removing the per-case components from the
+`ac` retrieval core did not hurt measurably: without the per-case bias 9/3/17 (GMR 0.9738), with shared instead of
+per-case weights 14/1/14 (1.0100), without both 11/0/18 (1.0267). On the 15 regression tasks, retrieval only, removing
+both gave 2/0/13, GMR 1.1054, Holm-adjusted p 0.0079; the unadjusted comparison of "both removed" against "shared
+weights" (0/0/15, GMR 1.0905, p 0.0001) points to the per-case weights. With the pair RF, removing the bias gave 17/6/6,
+GMR 0.9570 (raw p 0.048, Holm 0.1919), so there the bias was, in direction, harmful. These results are from the `ac`
+line, not from an ablation inside `be`; they say that the per-case weights carried measurable accuracy on regression
+retrieval, which the new cores no longer have in that form.
+
 How often the selected `be` models use the bias: in the 87 (task, seed) cells of Stage 2, 135 of the 435 top-5 member
 slots and 26 of the 87 pick-1 choices have the per-case bias on; 75 of the 87 top-5 cells include at least one member
 with the bias on (counted from `stage2/choices.csv` and `configs/t1/sota_gap_20261213/stage1/be.json`).
 
 Explanations that no longer exist in `be`: "case \( n \) is near because it matches on features \( j_1, j_2 \)", and
-"case \( n \) weights feature \( j \) more than case \( m \) does". Explanations that remain: "the prediction is this
-weighted vote of these named cases", "case \( n \) has a learned prior weight \( b_n \)" (when the bias is on), and, for
+"case \( n \) weights feature \( j \) more than case \( m \) does". `ac` offered these in input-column terms on the 19
+tasks where it used raw inputs; on the other 10 (`representation = mlp`, DECLARATION section 8) its features were
+already the 16 MLP outputs. Explanations that remain: "the prediction is this weighted vote of these named cases", "case \( n \) has a learned prior weight \( b_n \)" (when the bias is on), and, for
 `bea`, "case \( n \)'s label was adjusted by \( \delta \)". The retrieval metrics (8.7) say that the named cases are as
 label-consistent as ModernNCA's and far more than plain kNN's.
 
@@ -987,13 +1064,14 @@ Explanations tested and not supported:
 | explanation | test | result |
 |---|---|---|
 | local-constant read-out (H2) | S0-3 local linear correction on `ac`, family A | `ll` vs rf4 1.0540; `ll_rf` 1.0665: not the main cause (on `ac`) |
-| skewed regression targets (H9) | S0-12 Spearman \( \rho \) of absolute skew vs gap to TabPFN | 0.186: no target-transform arm |
+| skewed regression targets (H9) | S0-12 Spearman \( \rho \) of absolute skew vs gap to TabPFN (on `ac` + pair RF, \( \ln(e_{rf4}/e_{TabPFN}) \)) | 0.186: no target-transform arm (on `ac` + pair RF) |
 | the label range of a weighted mean (section 16 "H7") | `bea` vs `be` | 1.0298 all, 1.0719 regression: not supported in this form |
 | a post-hoc case-difference adapter on the strong core | `be_rf` vs `be` | 1.0329: no gain |
 | TabPFN v2 as the reuse stage on `be`'s cases | `be_pfn` vs TabPFN v2 | 1.0395: route dropped |
 | in-sample adapter training (H6c) | S0-10 on `ac` | 1.0020 and 1.0543: not supported |
 
-Not tested in this line: a larger case base (the cap-off rerun is in progress), a correction whose input excludes the
+Neither H2 nor H9 was tested on `be`; both rows above were measured on the `ac` core (S0-12 on `ac` + pair RF). Not
+tested in this line: a larger case base (the cap-off rerun is in progress), a correction whose input excludes the
 query embedding, and a prior-fitted component other than TabPFN v2 on retrieved cases. The diagnosis plan's hypothesis
 H4 (prior-fitted models dominate in the small-data regime) remains a hypothesis.
 
@@ -1002,7 +1080,14 @@ H4 (prior-fitted models dominate in the small-data regime) remains a hypothesis.
 - The design was informed by 16 of the 29 tasks (the Stage 1 screen), and all 29 tasks had been used in earlier
   development. The 13 tasks outside the screen are not clean held-out tasks.
 - Stage 1 decisions rest on 2 development seeds, scored on half B of the validation rows (often small: yacht's half B
-  has 31 rows, tabarena_363614's 75, tabarena_363626's 84; `stage1/be_pfn_rows.csv`). Stage 2 rests on 3 evaluation seeds. No significance test was run.
+  has 31 rows, tabarena_363614's 75, tabarena_363626's 84; `stage1/be_pfn_rows.csv`). Stage 2 rests on 3 evaluation
+  seeds. No significance test was run.
+- `stage1/summary.md` reports 2 missing Stage 1 units and points to `missing.csv`, but no `stage1/missing.csv` exists, so
+  their identity is not recorded. Verdicts are printed on the tasks complete on both sides (DECLARATION 10.4); read
+  the `tasks` column of each row.
+- The Stage 2 comparisons with the recorded lines (`ac`, `ac` + pair RF, `pairrf_F`, the recorded native winners) are
+  not on one stopping protocol: those lines early-stopped on all validation rows of the evaluation seed, `be_eval` on
+  half A (section 2).
 - TabPFN v2 is the only prior-fitted baseline (8 estimators, untuned). TabPFN-2.5 and RealMLP were not included.
 - All numbers are under the 3,000-row training cap, which binds on 5 tasks.
 - The selection rule for `be_eval` (selAB_top5) was decided on `wide2`, and section 11's own rule had dropped top-5 for
@@ -1059,7 +1144,9 @@ is not recorded in the declaration.
 ## Appendix A. Search spaces and training budgets
 
 Budget for every Stage 1 and Stage 2 unit of the arms below: at most 300 epochs, patience 40, early stopping and
-best-state restore on validation half A of the unit's own seed. Every arm has 32 configurations.
+best-state restore on validation half A of the unit's own seed. Every arm has 32 configurations. The Stage 2 `ac` line
+is not such a unit: it is the recorded `allcase_fix_20261206` unit, which early-stopped on all validation rows of the
+evaluation seed (section 2).
 
 | arm | family | configurations | fixed settings | searched values |
 |---|---|---|---|---|
