@@ -7,7 +7,7 @@ behavior as the selectable reference). What this module adds:
   (plan section 7, k=5), instead of the core default manual bias 0; opt-in
   ablation ``bias_init="learned_distance_percentile"``: a percentile of all
   non-self learned case-case distances;
-* leave-one-out retrieval by stable case ID, with near-zero distance exclusion during training;
+* leave-one-out retrieval by stable case ID, keeping distinct cases even at zero distance;
 * early stopping / checkpoint selection on the validation stream only;
 * declared maintenance checkpoints (epoch boundaries) with optimizer realignment;
 * optional MCB: a no-gradient EMA copy of the online encoder represents stored

@@ -208,7 +208,24 @@ def _train(task, run=None, cfg_updates=None, setup_seed=None, nan_val=False, ran
     return metric, model
 
 
-def test_training_combines_case_id_and_distance_masks(root, monkeypatch):
+def test_training_keeps_distinct_cases_at_zero_and_near_zero_distance():
+    X = torch.tensor([[0.], [0.], [1e-9], [1.]])
+    cfg = CoreConfig(task_type="classification", pre_topk_mask=False, bias_init="manual")
+    model = build_model(X, torch.tensor([0, 0, 0, 1]), cfg, 2)
+    model.train()
+    query = X[1:2]
+    result = model.retrieve(query, query_case_ids=[1])
+    assert result["excluded"].tolist() == [[False, True, False, False]]
+    assert (result["weights"] > 0).tolist() == [[True, False, True, True]]
+
+    # Table 1 supplies no IDs. Explicit distance-based audits also retain the old mask.
+    legacy = model.retrieve(query)
+    assert legacy["excluded"].tolist() == [[True, True, True, False]]
+    audit = model.retrieve(query, query_case_ids=[1], exclude_identical=True)
+    assert torch.equal(audit["excluded"], legacy["excluded"])
+
+
+def test_training_excludes_only_the_query_case_id(root, monkeypatch):
     original_retrieve = NN_KNN_Model.retrieve
     observed_stages = set()
 
@@ -216,21 +233,20 @@ def test_training_combines_case_id_and_distance_masks(root, monkeypatch):
         result = original_retrieve(model, query, query_case_ids=query_case_ids, **kwargs)
         if model.training:
             assert query_case_ids is not None
-            assert kwargs.get("exclude_identical") is not False
             assert torch.equal(query, model.cases[query_case_ids])
             case_ids = model.case_ids[result["case_indices"]]
-            expected_mask = (query_case_ids[:, None] == case_ids) | (result["distances"] < 1e-8)
+            expected_mask = query_case_ids[:, None] == case_ids
             assert torch.equal(result["excluded"], expected_mask)
             observed_stages.add(model.adapt_enabled)
         return result
 
     monkeypatch.setattr(NN_KNN_Model, "retrieve", check_retrieve)
-    with open_unit("retrieval-combined-mask") as run:
+    with open_unit("retrieval-id-mask") as run:
         _retrieval("classification", run=run, epochs=1)
     assert observed_stages
 
     observed_stages.clear()
-    with open_unit("supervised-combined-mask") as run:
+    with open_unit("supervised-id-mask") as run:
         _train("regression", run=run, cfg_updates={"training_epochs": 1})
     assert observed_stages == {False, True}
 
