@@ -961,3 +961,96 @@ TabPFN 30 s + 0.02 s per training row used per seed.
 | `mnca_eval_full` | 303 CPU lines (one unit is about 7 h on tabarena_363631) | about 1,270 CPU-h |
 | `tabm_eval_full` | 45 CPU lines | about 116 CPU-h |
 | `catboost_eval_full` | 15 CPU lines | about 4 CPU-h |
+
+## 18. Round 8: secondary metrics of the Stage 2 comparison (declared 2026-12-15, before any round-8 number was computed)
+
+Status: the owner's decision of 2026-12-15 ("add all of these as secondary metrics to the final comparison"); the
+definitions, unit layout and table layout below are our choice, exploratory, not a PI decision. The primary metrics
+stay as they are (classification error = 1 - accuracy, regression RMSE of the train-standardised target, GMR and W/T/L
+of sections 14, 15 and 17); nothing in this round changes a primary row, a recorded unit or a running job. Every
+round-8 row is descriptive: no decision rule, no claim of a win. Tool `tools/t1_sota_metrics.py` (`inspect`,
+`retrieval`, `summarize`), tests `tests/test_t1_sota_metrics_20261215.py`.
+
+### 18.1 Lines
+
+Capped (sections 14, 15): `be_eval_top5`, `be_eval_pick1`, `tabpfn8`, `catboost_eval_top5`, `catboost_eval_pick1`,
+`tabm_eval_top5`, `tabm_eval_pick1`, `mnca_eval_top5`, `mnca_eval_pick1`. Cap off (section 17, the 5 binding tasks):
+the same lines with `_full` (`tabpfn8_full`), wherever units exist. Members and the pick-1 choice are exactly those of
+`tools/t1_sota_stage2.select_cells` (the ranking on the seed's validation halves A and B); top-5 lines average the
+members' test probabilities (classification) or predictions (regression) exactly as the primary top-5 does. Capped and
+cap-off lines are kept apart (cap-off rows only on the binding tasks, each line on its own target scale).
+
+### 18.2 Prediction metrics (per task and evaluation seed, on the test rows)
+
+Classification (probabilities p [n, C], labels y):
+- accuracy = share of rows with argmax_c p = y; EM (exact match) is reported too and equals accuracy for
+  single-label classification (one label per row);
+- ROC-AUC: binary C = 2: AUC of p[:, 1] against y = 1; multiclass: one-vs-rest macro AUC = mean over the classes c
+  present in the test rows with at least one positive and one negative row of AUC(p[:, c], y = c); classes absent from
+  the test rows are skipped (their count is recorded). AUC is the Mann-Whitney statistic with ties counted 1/2. The
+  recorded probabilities are used as they are (no clipping);
+- log-loss = mean of -ln p'[y], p' = p clipped below at 1e-7, then each row renormalised to sum 1.
+
+Regression (train-standardised target, the scale of the primary RMSE): RMSE (the primary number, repeated), MAE =
+mean |pred - y|, R^2 = 1 - sum (pred - y)^2 / sum (y - mean_test(y))^2 (mean over the test rows of that seed).
+
+Source: the recorded test predictions only (be_eval / native units: array `test_prediction`; TabPFN units: state
+`predictions["test"]`); nothing is refitted. A line whose top-5 or pick-1 has a member without a finite test prediction
+(primary cell inf) has no secondary cell: it is listed in `metrics_missing.csv` with that reason.
+
+### 18.3 Retrieval metrics (test queries against the training cases)
+
+Lines: `be_eval_top5`, `be_eval_pick1`, `mnca_eval_top5`, `mnca_eval_pick1` (and `_full`), and the reference `knn`
+(`knn_full` on the uncapped split): plain Euclidean distance on the standardised / encoded inputs `make_splits`
+produces (`data.X_train`, `data.X_test`), no learning. Not applicable (no retrieval step, no proxy invented):
+`tabpfn8`, `catboost_eval_*`, `tabm_eval_*` and their `_full` lines.
+
+Ranking of the N training cases for a query:
+- be: the mean attention over the members of the configuration (`WideCBR2.retrieve(X)["weights"]`), computed in the
+  log domain as logsumexp_j log_softmax_j - ln k (the same order, no underflow); top-5: the mean over the 5
+  configurations of their mean attention (the weights whose label average is the top-5 prediction);
+- mnca: ModernNCA's own neighbour weights softmax(-||e(q) - e(i)|| / T) over the training cases (its evaluation step);
+  top-5: the mean over the 5 configurations of these weights;
+- knn: ascending Euclidean distance.
+Ties are broken by the lower training-row index. The weights are recomputed from the recorded weights (forward pass
+only, eval mode) for the pick-1 configuration and the top-5 members only; each unit's label average of its recomputed
+weights is compared with its recorded test prediction (the largest absolute difference is recorded; above 1e-2 the
+unit stops as "not the recorded model").
+
+Relevance (a PROXY: a case with the same label, or a close target, is not the same as a case useful for the query):
+- classification: case i is relevant to query q when y_i = y_q; gain g_i = 1 if relevant, else 0;
+- regression (train-standardised units): relevant when |y_i - y_q| <= 0.25; graded gain g_i = max(0, 1 - |y_i - y_q|).
+
+Per query, K in {1, 5, 10}:
+- Precision@K = relevant cases among the top K / K;
+- Hits@K = 1 if any of the top K is relevant, else 0;
+- MRR = 1 / rank of the first relevant case in the ranked list of ALL N training cases (list length N), 0 when no
+  training case is relevant;
+- Recall@K = relevant among the top K / number of relevant training cases (standard definition; undefined and left out
+  of the mean for a query with no relevant case, the count is recorded). It is small by construction when many cases
+  are relevant (for example a frequent class);
+- nDCG@K = DCG@K / IDCG@K, DCG@K = sum_{r=1..K} g_(r) / log2(r + 1) over the ranked cases, IDCG@K the same sum over the
+  K largest gains among ALL N training cases (the ideal ranking over all cases); undefined (left out, counted) when
+  IDCG@K = 0.
+A unit's value is the mean over its test queries; a task's value the mean over the 3 evaluation seeds.
+
+Units (new paths only): `runs/t1/<study>/s2m/<task>/<arm>/s<seed>`, arm in `be_eval`, `mnca_eval`, `knn`,
+`be_eval_full`, `mnca_eval_full`, `knn_full`; each holds per-query metric arrays of its lines, the top-10 case
+indices and weights per line, the member configuration ids and the identities of the units it read. No existing unit
+is written.
+
+### 18.4 Tables (`summarize`, reads runs/ only, writes `results/t1/<study>/stage2/metrics_per_task.csv`,
+`metrics_comparisons.csv`, `metrics_missing.csv`, `metrics.md`)
+
+Per-task means over the 3 seeds for every line and metric. For each secondary metric, be vs each baseline:
+`be_eval_top5` vs `tabpfn8`, `catboost_eval_top5`, `tabm_eval_top5`, `mnca_eval_top5`; `be_eval_pick1` vs `tabpfn8`,
+`catboost_eval_pick1`, `tabm_eval_pick1`, `mnca_eval_pick1`; retrieval: `be_eval_top5` vs `mnca_eval_top5` and `knn`,
+`be_eval_pick1` vs `mnca_eval_pick1` and `knn`; the same with `_full` on the binding tasks. Scopes: all,
+classification, regression (a metric defined for one task type only gets that scope).
+- Error-like metrics (log-loss, MAE, 1 - AUC, 1 - R^2, RMSE as a reference): W/T/L on the per-task seed means (tie
+  |d| <= 1e-9) and the GMR of `tools/t1_pair_gate.compare` (per task the mean over seeds of ln(A / B), geometric mean
+  over tasks; no offset: a task with a zero value on either side is left out of the GMR and counted as not finite).
+- Bounded scores (accuracy / EM, AUC, R^2, Precision@K, Hits@K, MRR, Recall@K, nDCG@K): W/T/L (higher is better, tie
+  |d| <= 1e-9) and the mean over tasks of the difference A - B of the seed means.
+A cell enters a comparison only with all 3 seeds on both sides. Missing inputs (no unit, an incomplete arm, a
+not-applicable method) are listed in `metrics_missing.csv`, never dropped silently.
