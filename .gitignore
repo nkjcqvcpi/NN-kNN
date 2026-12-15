@@ -50,3 +50,7 @@ checkpoints/regression_covid_physical_reg.h5
 # only the loader code datasets/*.py is tracked here.
 /datasets/*
 !/datasets/*.py
+
+# Chinese versions of reports stay local.
+*_ZH.md
+*_ZH_*.md
