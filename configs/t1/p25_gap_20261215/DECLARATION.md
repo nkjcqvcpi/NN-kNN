@@ -1,0 +1,148 @@
+# p25_gap_20261215_r760: why is the current all-case core `ac` worse than the IJCAI-25 NN-kNN paper?
+
+Status: **exploratory, our choice, not a PI decision.** A diagnostic, descriptive only: no decision rule, no claim.
+Declared 2026-12-15 before any unit of this study was run; no result of this study is known. Owner's order of
+2026-12-15: find out why the current `ac` is worse than the IJCAI-25 paper.
+
+Known context (other studies, not this one): `ac` on our T1 splits reaches accuracy 0.667 on zebra (seeds 50-52:
+0.455 / 1.0 / 0.545) and 0.614 on zebra_special; an upstream rerun of the current softmax core under 10-fold gave 0.518
+/ 0.523; the paper's Table 2 reports 0.982 (Zebra (a), w = 4, k = 5) and 0.932 (Zebra (b), w = 4, k = 5). Nobody had
+run the paper's network in this repo.
+
+Sources: paper `literature/cbr/ijcai/2025_ijcai_ye_nnknn-neural-network.pdf` ("P25"); the authors' testbed notebook
+`nnknn.ipynb` at upstream commit fd957e9 (model code as 914899b) and its `config.yaml`; the legacy generator
+`datasets/cls_small_data.py` (equal to fd957e9's `dataset/cls_small_data.py` except one commented Colab import).
+
+Code (new files only; no existing module, tool, Table 1 path or shared core file changes):
+`model/t1/nnknn_p25.py` (family `nnknn_p25`), `tools/t1_p25_gap.py` (runner, jobs, timing, summary),
+`tests/test_t1_p25_gap.py`, `configs/t1/p25_gap_20261215/arms.json` (written by `tools/t1_p25_gap.py arms`; `arms
+--check` compares it with the code).
+
+## 1. The network and its six switches
+
+Common to both ends (the same in P25 and in `ac`): per-feature squared differences weighted by glocal weights
+`W = lrelu(G) lrelu(F)` (slope 0.001; S patterns F, ones when S = 1 else U[0, 1]; G = 1/S), distance
+`d = sqrt(relu(sum_j W_nj (q_j - c_nj)^2))`, score `z_n = b_n - d_n` with a learned per-case bias, Adam with weight decay
+1e-5, per-case parameters and F at one learning rate, gradient clipping at norm 0.5, prediction = argmax of the class
+sums, one case per training row. Classification only: the notebook has no NN-kNN regression read-out (its
+`RegressionNet` is a plain MLP) and every task here is a classification task.
+
+| switch | P25 end (paper / notebook) | ac end (current core) |
+|---|---|---|
+| `act` | `sigmoid`: `a_n = sigmoid(8/A (b_n - d_n) - 4)` per case, no normalisation across cases; A = the initial bias value (fixed) | `softmax`: `a = softmax((b - d) / tau)` over the eligible cases (cases compete) |
+| `case_weight` | `on`: learned per-case weight (init 1) multiplies `a_n` | `off`: none |
+| `loss` | `ce_sums`: CrossEntropyLoss on the raw class sums `s_c = sum_n a_n cw_n [y_n = c]` as logits | `mass_nll`: ac's floored class-mass NLL of `s / sum s` |
+| `loo` | `off`: a training query sees its own case | `on`: its own case excluded by case id |
+| `scale` | `raw`: inputs as generated | `standard`: StandardScaler fitted on the case-base rows |
+| `bias_init` | `knn_raw`: B = mean unweighted distance to the k-th nearest other case (k in {1, 5}), in the model's coordinates | `ac`: mean 5th-nearest learned distance under the initial W (ac's knn_mean rule) |
+
+Either bias value is also A (the sigmoid slope reference). Tests: with every switch at the P25 end the initialisation,
+forward pass, CE loss and one optimiser step equal a port of the notebook's code (loose tolerance); with every switch
+at the ac end the initial bias, F, predictions, training loss with leave-one-out, best epoch and trained predictions
+equal `allcase_fix` `nnknn_ac` (loose tolerance); each switch changes only its own part.
+
+## 2. Where the paper, the notebook and this implementation differ (what was followed)
+
+1. **Bias data.** The notebook computes B once, on all rows of the data set (`Xs`, test fold included), before the
+   folds. Here B is computed on each unit's case base (the training rows the model stores). Followed: case base (no
+   test rows enter training). Effect on the value: small (B from 99 vs 110 Zebra points).
+2. **Folds.** The order says stratified 10-fold; the notebook uses `KFold(n_splits=10, shuffle=True,
+   random_state=42)` (not stratified). Followed: the notebook (the question is the paper's number).
+3. **Learning rate.** Text 1e-2, notebook Zebra cell 5e-2 (all three groups). Both are in the P25 grid.
+4. **Patience.** Text: 40 epochs; notebook `config.yaml`: 100. Followed: 40 (text and order).
+5. **Epoch budget.** Notebook 1000; ac's allcase_fix budget 300. Paper protocol 1000, T1 protocol 300.
+6. **Batch size.** `config.yaml` 100 for every data set; a later notebook cell sets 32 (whether it ran for Table 2 is
+   unknown). Followed: 100 on the P25 side, 64 (ac's) on the ac side.
+7. **Selection rule.** Notebook: after every epoch the test fold is scored; the state is kept when accuracy strictly
+   improves (first epoch always kept); training stops when it has not improved for more than `patience` epochs; the
+   reported number is that best accuracy. Implemented exactly so (`Rule`, `test_acc`).
+8. **Seeding.** The notebook does not seed; here the construction and batch order are seeded by the fold (paper) or
+   split seed (T1). No determinism flags.
+9. **Batch order.** Notebook: DataLoader shuffle; here ac's `torch.randperm` with a seeded generator (both ends).
+10. **Digits and Breast Cancer** are MinMax-scaled on the whole data set by the legacy generator; the paper protocol's
+    `raw` is the legacy output; the T1 protocol's `raw` is the unscaled loader output (`model/t1/data._load_raw`).
+11. **Zebra data.** Legacy: one data set (`np.random.seed(42)`). T1: `default_rng(seed)`, other y values per seed.
+12. **Unused notebook parts.** `negative_weights` (neg_weight_flag False), case sampling (off for small data), feature
+    extractor (none): left out.
+
+## 3. Protocols
+
+- **paper** (folds 0-9): legacy data, notebook folds. Each fold trains twice: `full` (case base = the nine training
+  folds; rule `test_acc`: the paper's exact protocol) and `split` (a stratified validation part of the test fold's
+  size, seed 1000 + fold, split off the nine folds; case base = the rest; rules `test_acc`, `val_acc`, `val_loss` on
+  the same curve; the test fold is scored once from each rule's restored state).
+- **t1** (seeds 50-59): `model/t1/data.make_splits` indices (60/20/20 stratified, split seed = evaluation seed), raw
+  rows from `_load_raw`; rules `val_loss` (ac's early stopping: the arm's own loss on the validation rows, tolerance
+  1e-9), `val_acc`, `test_acc` (reference only).
+- **Why 10 seeds (50-59) instead of 3:** zebra has 22 and zebra_special 44 T1 test rows per seed, so one row moves
+  accuracy by 0.045 / 0.023, and `ac`'s three recorded seeds already span 0.455-1.0. This is a diagnostic of a gap,
+  not a result table; the 3-seed rule applies to result tables. The paper protocol has 10 folds anyway.
+- Training runs until every rule of the variant has stopped (patience 40) or the budget is spent, so each rule
+  selects what a run stopped by that rule alone would select.
+
+## 4. The ladder (arms; `arms.json` lists every configuration)
+
+Hyperparameters: P25 side S in {1, 4}, k in {1, 5}, lr in {1e-2, 5e-2}, batch 100; ac side S in {1, 4},
+tau in {0.25, 0.5, 1, 2} (ac's all-case grid), lr in {1e-3, 1e-2} (lr_case = lr_glocal), batch 64. k is a grid value
+only where it has an effect (sigmoid with knn_raw: B sets bias level and slope); under softmax a uniform bias cancels,
+and the `ac` rule fixes k = 5, so k is fixed at 5 there. tau is a grid value only under softmax (from ac's grid).
+
+| arm | origin | switches flipped | configurations |
+|---|---|---|---|
+| `p25` | P25 | none | 8 |
+| `p25_softmax` / `p25_nocw` / `p25_massnll` / `p25_loo` / `p25_standard` / `p25_acbias` | P25 | act / case_weight / loss / loo / scale / bias_init | 16 / 8 / 8 / 8 / 8 / 4 |
+| `ac_like` | ac | none | 16 |
+| `ac_sigmoid` / `ac_cw` / `ac_cesums` / `ac_noloo` / `ac_raw` / `ac_knnbias` | ac | act / case_weight / loss / loo / scale / bias_init | 4 / 16 / 16 / 16 / 16 / 16 |
+
+160 configurations per task; 1600 units per (task, protocol). Units:
+`runs/t1/p25_gap_20261215_r760/<protocol>/<task>/<arm>/<cid>/<f<fold>|s<seed>>` with TensorBoard curves per variant,
+the `row` and `history` records, and the weights of every rule's selected state (`<variant>__<rule>`). A complete unit
+is skipped; one complete with another config fails.
+
+**Pattern check (paper claim: with w >= 2 on Zebra (b) one pattern ignores x and another ignores y).** Every unit
+records, for each selected state, `lrelu(F)` and its row shares, the dominant pattern of each case (argmax of
+`lrelu(G)`) counted by region (x < 100 / x >= 100, raw x), and the mean per-feature share of W by region. The summary
+shows them for the selected configuration of `p25` and `ac_like` on zebra_special (readings paper_i, honest_ii,
+t1_valloss).
+
+## 5. Tasks
+
+First batch: `zebra` (Zebra (a)) and `zebra_special` (Zebra (b)). Second batch: every other classification data set
+of the paper's Table 2 that is also a T1 task: `iris`, `wine`, `breast_cancer`, `balance`, `digits` (Table 2 has Iris,
+Zebra (a), Zebra (b), Wine, Breast Cancer, Balance, Digits; T1's classification tasks are iris, wine, breast_cancer,
+balance, digits, zebra, zebra_special and seven TabArena tasks; the TabArena tasks are not in the paper).
+
+## 6. Summary (`tools/t1_p25_gap.py summarize`; reads runs/ only; writes results/t1/p25_gap_20261215_r760/)
+
+Readings (value = test accuracy; the configuration of an arm is chosen by the same criterion, mean over folds/seeds,
+ties to the first in grid order): `paper_i` (full, test-fold selection: the paper's protocol), `paper_i_split` (the
+same on the split variant's smaller case base), `honest_ii` (split, validation accuracy), `honest_ii_loss` (split,
+validation loss), `t1_valloss` (ac's protocol, primary T1 reading), `t1_valacc`, `t1_oracle` (T1 test selection,
+reference). Tables: accuracy per arm and reading; selection effect `paper_i_split - honest_ii` and case-base effect
+`paper_i - paper_i_split` (paired by fold); the `p25` arm per (w, k, lr) beside Table 2; one-switch differences from both
+ends paired by fold/seed (mean, sd, min, max, up/tie/down) and `all` (ac_like - p25); a mechanical reading table (the
+single switch with the largest absolute mean difference from each end); the pattern table; completeness (writes its
+files and exits 2 when a unit of a task that has any unit is missing). Everything is descriptive.
+
+## 7. Running (r760, CPU; launching is reserved for the experiment-runner agent or the human)
+
+`python tools/t1_p25_gap.py jobs --batch first` prints the 8 first-batch lines (per task and protocol, the P25-side arms
+and the ac-side arms) and the summary; `--batch second` prints the second batch (iris and wine grouped the same way,
+breast_cancer, balance and digits one line per arm and protocol). `--device cuda` is supported (useful for digits only).
+Estimates from a few-second smoke on zebra (accel): 1-9 s per unit; first batch about 5-10 CPU-h (wall about 2-3 h with
+the 8 lines in parallel). Second batch: iris and wine about as zebra; balance and breast_cancer about 5-25 CPU-h each;
+digits several hundred CPU-h on CPU (cost per epoch grows with the square of the case base times the feature count):
+run digits with `--device cuda` or after the others. `timing` prints per-task estimates on the target host.
+
+## 8. Known limits
+
+- Not a switch, so not isolated: batch size (100 vs 64), learning-rate grid ({1e-2, 5e-2} vs {1e-3, 1e-2}), epoch budget
+  (per protocol, same for both ends). The `all` row (ac_like - p25) contains them; the one-switch arms do not.
+- `ac` used an MLP representation on balance, breast_cancer, iris and wine (its recorded winners); `ac_like` here is raw
+  only, and its configuration is chosen on the evaluation seeds' validation rows (ac's on development seeds 20-21).
+- The validation part of the paper protocol is small (11 rows on zebra), so `honest_ii` is noisy; selection on a
+  part of this size is itself a source of error, which is part of what the comparison shows.
+- The `split` variant's case base is smaller than `full`'s; the case-base effect is reported separately.
+- `ac_knnbias` changes only a uniform bias level under softmax (it cancels up to weight decay): a near-null arm by
+  construction, kept as a check. The order's switch definition was followed.
+- One-switch effects are measured at one end each; interactions are visible only as the difference between the two ends.

@@ -1,0 +1,782 @@
+"""Why is the current all-case core ``ac`` worse than the IJCAI-25 NN-kNN paper? (study p25_gap_20261215_r760)
+
+Exploratory, our choice, not a PI decision (configs/t1/p25_gap_20261215/DECLARATION.md, written before any unit
+existed). A diagnostic: every number it produces is descriptive. Model: ``model/t1/nnknn_p25.py`` (family
+``nnknn_p25``, one switch per difference between the paper's network "P25" and ``ac``). Sub-commands:
+
+    python tools/t1_p25_gap.py run --study S --protocol paper|t1 --tasks T.. --arm A.. [--folds F.. | --seeds N..]
+                                   [--configs CID..] [--device cpu|cuda]
+        train and record every (arm, task, configuration, fold/seed) unit under runs/t1/S/<protocol>/<task>/<arm>/
+        <cid>/<f<fold>|s<seed>>; a complete unit is skipped (never retrained), a unit complete with another config
+        fails (ConfigMismatchError).
+    python tools/t1_p25_gap.py jobs --study S [--batch first|second|all] [--device cpu]
+        print the runner command lines in order: per (task, protocol) the arms; the cheap tasks (zebra, zebra_special,
+        iris, wine) are grouped into two lines per (task, protocol) (the arms on the P25 side, the arms on the ac
+        side), the others get one line per (arm, task, protocol); then the summary.
+    python tools/t1_p25_gap.py timing [--tasks T..] [--epochs 20] [--assume-epochs 150]
+        time a few epochs of one P25 and one ac configuration per task (paper protocol, fold 0, nothing recorded)
+        and print the estimated CPU hours per task and batch.
+    python tools/t1_p25_gap.py arms [--check]
+        write (or compare) configs/t1/p25_gap_20261215/arms.json from the definitions below.
+    python tools/t1_p25_gap.py summarize --study S [--out DIR]
+        read runs/ only and write results/t1/S/summary.md and CSV files (descriptive, no decision rule); exits 2 when a
+        unit of a task that has any unit is missing (the files are written and say INCOMPLETE).
+
+Protocols. ``paper``: the data generated the authors' way (``datasets/cls_small_data.py``, the legacy generator,
+equal to upstream fd957e9 apart from a commented import; Zebra uses np.random.seed(42); raw coordinates), the
+notebook's 10-fold split ``KFold(10, shuffle=True, random_state=42)``; each fold trains twice: ``full`` (case base =
+the nine training folds, the paper's exact protocol, selection by test-fold accuracy) and ``split`` (a validation part
+of the test fold's size, stratified, split off the training folds; case base = the rest; every rule recorded on the
+same curve). ``t1``: the T1 loader and split of model/t1/data.py (60/20/20 stratified, split seed = evaluation seed;
+zebra rows drawn with that seed), raw inputs from ``_load_raw`` and the T1 split indices.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import itertools
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import time
+
+os.environ.setdefault("NNKNN_DEVICE", "cpu")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+
+from model.common import tracking  # noqa: E402
+from model.t1 import records  # noqa: E402
+from model.t1 import nnknn_p25 as p25  # noqa: E402
+
+DEFAULT_STUDY = "p25_gap_20261215_r760"
+PACK = REPO / "configs" / "t1" / "p25_gap_20261215"
+STATUS = "exploratory, our choice, not a PI decision"
+VERSION = 1
+FIRST_BATCH = ("zebra", "zebra_special")
+SECOND_BATCH = ("iris", "wine", "breast_cancer", "balance", "digits")
+TASKS = FIRST_BATCH + SECOND_BATCH
+CHEAP = ("zebra", "zebra_special", "iris", "wine")
+PROTOCOLS = ("paper", "t1")
+FOLDS = tuple(range(10))
+SEEDS = tuple(range(50, 60))
+EPOCHS = {"paper": 1000, "t1": 300}  # notebook training_epochs 1000; ac's allcase_fix budget 300
+PATIENCE = 40  # paper text ("no improvement for 40 epochs") and ac
+KFOLD_SEED = 42  # the notebook's KFold(n_splits=10, shuffle=True, random_state=42)
+VAL_SPLIT_SEED = 1000  # + fold: the validation part of the paper protocol's 'split' variant
+T1_SPLITS = dict(test_frac=0.2, val_frac=0.2)
+
+P25_HP = dict(S=(1, 4), k=(1, 5), lr=(1e-2, 5e-2), batch=100)  # notebook Zebra cell / paper text; config batch 100
+AC_HP = dict(S=(1, 4), tau=(0.25, 0.5, 1.0, 2.0), lr=(1e-3, 1e-2), batch=64)  # ac's all-case grid
+FIXED_K, FIXED_TAU = 5, 1.0  # recorded, without effect: k outside sigmoid + knn_raw, tau outside softmax
+
+FLIP_FROM_P25 = {"act": "p25_softmax", "case_weight": "p25_nocw", "loss": "p25_massnll", "loo": "p25_loo",
+                 "scale": "p25_standard", "bias_init": "p25_acbias"}
+FLIP_FROM_AC = {"act": "ac_sigmoid", "case_weight": "ac_cw", "loss": "ac_cesums", "loo": "ac_noloo",
+                "scale": "ac_raw", "bias_init": "ac_knnbias"}
+ARMS: dict[str, tuple[str, dict]] = {"p25": ("p25", dict(p25.P25_END)), "ac_like": ("ac", dict(p25.AC_END))}
+for _sw, _name in FLIP_FROM_P25.items():
+    ARMS[_name] = ("p25", {**p25.P25_END, _sw: p25.AC_END[_sw]})
+for _sw, _name in FLIP_FROM_AC.items():
+    ARMS[_name] = ("ac", {**p25.AC_END, _sw: p25.P25_END[_sw]})
+P25_SIDE = ("p25",) + tuple(FLIP_FROM_P25.values())
+AC_SIDE = ("ac_like",) + tuple(FLIP_FROM_AC.values())
+
+# Paper Table 2 (IJCAI-25), NN-kNN accuracy mean (sd) by (task, w = S, k)
+PAPER_TABLE2 = {
+    ("iris", 1, 5): (0.980, 0.031), ("iris", 4, 5): (0.973, 0.044),
+    ("zebra", 1, 1): (0.945, 0.164), ("zebra", 4, 1): (0.964, 0.073),
+    ("zebra", 1, 5): (0.800, 0.172), ("zebra", 4, 5): (0.982, 0.036),
+    ("zebra_special", 1, 1): (0.764, 0.057), ("zebra_special", 4, 1): (0.923, 0.041),
+    ("zebra_special", 1, 5): (0.718, 0.076), ("zebra_special", 4, 5): (0.932, 0.047),
+    ("wine", 1, 1): (0.922, 0.075), ("wine", 4, 1): (0.972, 0.038),
+    ("wine", 1, 5): (0.838, 0.103), ("wine", 4, 5): (0.843, 0.110),
+    ("breast_cancer", 1, 5): (0.986, 0.019), ("breast_cancer", 4, 5): (0.984, 0.018),
+    ("balance", 1, 5): (0.942, 0.025), ("balance", 4, 5): (0.952, 0.032),
+    ("digits", 1, 5): (0.983, 0.008), ("digits", 4, 5): (0.986, 0.010),
+}
+PAPER_NAME = {"zebra": "Zebra (a)", "zebra_special": "Zebra (b)", "iris": "Iris", "wine": "Wine",
+              "breast_cancer": "Breast Cancer", "balance": "Balance", "digits": "Digits"}
+
+VARIANT_RULES = {("paper", "full"): ("test_acc",), ("paper", "split"): ("test_acc", "val_acc", "val_loss"),
+                 ("t1", "split"): ("test_acc", "val_acc", "val_loss")}
+# reading -> (protocol, variant, within-run rule, configuration criterion, mode); the value is always the test accuracy
+READINGS = {
+    "paper_i": ("paper", "full", "test_acc", "test_acc", "max"),  # the paper's protocol (selection on the test fold)
+    "paper_i_split": ("paper", "split", "test_acc", "test_acc", "max"),  # the same on the smaller case base
+    "honest_ii": ("paper", "split", "val_acc", "val_acc", "max"),  # the same rule on a validation part
+    "honest_ii_loss": ("paper", "split", "val_loss", "val_loss", "min"),
+    "t1_valloss": ("t1", "split", "val_loss", "val_loss", "min"),  # ac's protocol (primary T1 reading)
+    "t1_valacc": ("t1", "split", "val_acc", "val_acc", "max"),
+    "t1_oracle": ("t1", "split", "test_acc", "test_acc", "max"),  # selection on the T1 test rows (reference)
+}
+MAIN_READINGS = ("paper_i", "honest_ii", "t1_valloss")
+
+
+# ----------------------------------------------------------------------------- arms and configurations
+
+
+def arm_grid(arm: str) -> list[dict]:
+    """Every configuration of ``arm``: S and lr from its origin's grid; k only where it has an effect (sigmoid with
+    knn_raw, where B also sets the slope); tau only under softmax (from ac's grid); the origin's batch size."""
+    origin, spec = ARMS[arm]
+    hp = P25_HP if origin == "p25" else AC_HP
+    ks = P25_HP["k"] if spec["act"] == "sigmoid" and spec["bias_init"] == "knn_raw" else (FIXED_K,)
+    taus = AC_HP["tau"] if spec["act"] == "softmax" else (FIXED_TAU,)
+    return [dict(S=S, k=k, tau=tau, lr=lr, batch=hp["batch"])
+            for S, k, tau, lr in itertools.product(hp["S"], ks, taus, hp["lr"])]
+
+
+def cid(params: dict) -> str:
+    return f"S{params['S']}-k{params['k']}-t{params['tau']:g}-lr{params['lr']:g}-b{params['batch']}"
+
+
+def arms_document() -> dict:
+    return dict(status=STATUS, study=DEFAULT_STUDY, family=p25.FAMILY, version=VERSION,
+                switches={k: dict(p25=v[0], ac=v[1]) for k, v in p25.SWITCHES.items()},
+                arms={a: dict(origin=o, spec=s, configurations=[cid(p) for p in arm_grid(a)])
+                      for a, (o, s) in ARMS.items()},
+                tasks=dict(first_batch=list(FIRST_BATCH), second_batch=list(SECOND_BATCH)),
+                protocols=dict(paper=dict(folds=list(FOLDS), kfold="KFold(10, shuffle=True, random_state=42)",
+                                          variants=["full", "split"]),
+                               t1=dict(seeds=list(SEEDS), **T1_SPLITS)),
+                epochs=EPOCHS, patience=PATIENCE, readings={k: list(v) for k, v in READINGS.items()})
+
+
+# ----------------------------------------------------------------------------- data
+
+
+def paper_dataset(task: str) -> tuple[np.ndarray, np.ndarray]:
+    """The authors' data (the legacy generator ``datasets/cls_small_data.py``); the global numpy RNG is left as it
+    was. Balance: the legacy ``BAL`` parse on the shared ``balance-scale.data`` (the legacy function reads a Colab
+    path)."""
+    import datasets.cls_small_data as legacy
+    if task == "balance":
+        from datasets.paths import datasets_root
+        Xs, ys = [], []
+        for line in (datasets_root() / "balance-scale.data").read_text().splitlines(keepends=True):
+            if len(line) < 9:
+                continue
+            Xs.append([int(line[2]), int(line[4]), int(line[6]), int(line[8])])
+            ys.append({"L": 0, "B": 1, "R": 2}[line[0]])
+        return np.asarray(Xs, dtype=np.float32), np.asarray(ys, dtype=np.int64)
+    fn = {"zebra": "Zebra", "zebra_special": "Zebra_Special", "iris": "Iris", "wine": "Wine",
+          "breast_cancer": "Breast_Cancer", "digits": "Digits"}[task]
+    state = np.random.get_state()
+    try:
+        X, y = getattr(legacy, fn)()
+    finally:
+        np.random.set_state(state)
+    return X.numpy().astype(np.float32), y.numpy().astype(np.int64)
+
+
+def paper_folds(n: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    from sklearn.model_selection import KFold
+    return [(np.asarray(a), np.asarray(b)) for a, b in KFold(n_splits=10, shuffle=True, random_state=KFOLD_SEED).split(np.arange(n))]
+
+
+def paper_split(task: str, fold: int) -> dict:
+    from sklearn.model_selection import train_test_split
+    X, y = paper_dataset(task)
+    tr, te = paper_folds(len(y))[int(fold)]
+    case, va = train_test_split(tr, test_size=len(te), random_state=VAL_SPLIT_SEED + int(fold), stratify=y[tr])
+    return dict(X=X, y=y, variants={"full": (tr, None, te), "split": (np.sort(case), np.sort(va), te)},
+                source="legacy generator datasets/cls_small_data.py (upstream fd957e9)")
+
+
+def t1_split(task: str, seed: int) -> dict:
+    from model.t1 import data as t1data
+    d = t1data.make_splits(task, "classification", int(seed), **T1_SPLITS)
+    X, y, _ = t1data._load_raw(task, "classification", int(seed))
+    s = d.meta["split_indices"]
+    idx = {k: np.asarray(s[k], dtype=np.int64) for k in ("train", "validation", "test")}
+    return dict(X=np.asarray(X, dtype=np.float32), y=np.asarray(y, dtype=np.int64),
+                variants={"split": (idx["train"], idx["validation"], idx["test"])},
+                source="model/t1/data.py make_splits (indices) + _load_raw (raw rows)")
+
+
+def split_data(protocol: str, task: str, split: int) -> dict:
+    return paper_split(task, split) if protocol == "paper" else t1_split(task, split)
+
+
+def scaled(X: np.ndarray, case_idx: np.ndarray, scale: str) -> np.ndarray:
+    if scale == "raw":
+        return X.astype(np.float32)
+    from sklearn.preprocessing import StandardScaler
+    return StandardScaler().fit(X[case_idx]).transform(X).astype(np.float32)
+
+
+def digest(sd: dict) -> str:
+    h = hashlib.sha256()
+    h.update(np.ascontiguousarray(sd["X"], dtype=np.float32).tobytes())
+    h.update(np.ascontiguousarray(sd["y"], dtype=np.int64).tobytes())
+    for v in sorted(sd["variants"]):
+        for part in sd["variants"][v]:
+            h.update(b"|" + (b"none" if part is None else np.asarray(part, dtype=np.int64).tobytes()))
+    return h.hexdigest()
+
+
+def case_groups(task: str, X_raw_cases: np.ndarray) -> dict:
+    """Case groups for the pattern record: Zebra (b) by region (x < 100: x relevant; x >= 100: y relevant)."""
+    if task == "zebra_special":
+        left = X_raw_cases[:, 0] < 100
+        return {"x_lt_100": left, "x_ge_100": ~left}
+    return {"all": np.ones(len(X_raw_cases), dtype=bool)}
+
+
+def split_name(protocol: str, split: int) -> str:
+    return f"f{int(split)}" if protocol == "paper" else f"s{int(split)}"
+
+
+# ----------------------------------------------------------------------------- one unit
+
+
+def unit_key(study: str, protocol: str, task: str, arm: str, c: str, split: int):
+    return records.key(study, protocol, task, arm, c, split_name(protocol, split))
+
+
+def unit_config(study, protocol, task, arm, params, split, data_digest, epochs, patience) -> dict:
+    origin, spec = ARMS[arm]
+    return dict(study=study, family=p25.FAMILY, version=VERSION, status=STATUS, protocol=protocol, task=task, arm=arm,
+                origin=origin, spec=spec, params=params, cid=cid(params), split=split_name(protocol, split),
+                epochs=int(epochs), patience=int(patience), data_sha256=data_digest,
+                variants={v: list(r) for (p, v), r in VARIANT_RULES.items() if p == protocol})
+
+
+def fit_variant(task, spec, params, sd, variant, seed, device, epochs, patience, rules) -> dict:
+    """Train one variant; per rule: its epoch, criterion value, the test (and validation) metrics of its state
+    (scored once from the restored state), the pattern record and the state itself."""
+    case, val, test = sd["variants"][variant]
+    Xs = scaled(sd["X"], case, spec["scale"])
+    y = sd["y"]
+    num_classes = int(len(np.unique(y)))
+    t = lambda a: torch.as_tensor(Xs[a], device=device)  # noqa: E731
+    ty = lambda a: torch.as_tensor(y[a], device=device)  # noqa: E731
+    model = p25.P25Net(t(case), ty(case), num_classes, spec, S=params["S"], k=params["k"], tau=params["tau"], seed=seed)
+    streams = {"test": (t(test), ty(test))}
+    if val is not None:
+        streams["val"] = (t(val), ty(val))
+    t0 = time.time()
+    out = p25.train(model, t(case), ty(case), lr=params["lr"], batch_size=params["batch"], epochs=epochs,
+                    patience=patience, seed=seed, streams=streams, rules=rules)
+    seconds = time.time() - t0
+    groups = case_groups(task, sd["X"][case])
+    res, states = {}, {}
+    for name, r in out["rules"].items():
+        p25.load_state(model, r["state"])
+        m_test = p25.evaluate(model, *streams["test"])
+        m_val = p25.evaluate(model, *streams["val"]) if "val" in streams else dict(acc=None, loss=None)
+        res[name] = dict(epoch=r["epoch"], value=r["value"], stopped=r["stopped"], test_acc=m_test["acc"],
+                         test_loss=m_test["loss"], val_acc=m_val["acc"], val_loss=m_val["loss"],
+                         patterns=p25.patterns(model, groups))
+        states[name] = r["state"]
+    return dict(result=dict(rules=res, epochs_run=out["epochs_run"], seconds=seconds, n_case=int(len(case)),
+                            n_val=0 if val is None else int(len(val)), n_test=int(len(test)),
+                            bias_init_value=float(model.bias_init_value)),
+                history=out["history"], states=states)
+
+
+def run_unit(study, protocol, task, arm, params, split, *, device="cpu", epochs=None, patience=PATIENCE,
+             sd=None, root=None) -> tuple[str, bool]:
+    """Record one unit; returns (run id, trained). A complete unit with this config is skipped."""
+    sd = split_data(protocol, task, split) if sd is None else sd
+    epochs = EPOCHS[protocol] if epochs is None else int(epochs)
+    config = unit_config(study, protocol, task, arm, params, split, digest(sd), epochs, patience)
+    key = unit_key(study, protocol, task, arm, cid(params), split)
+    if tracking.load_unit(key, config=config, root=root, arrays=False) is not None:
+        return key.run_id, False
+    _, spec = ARMS[arm]
+    seed = int(split)
+    variants, histories, states = {}, {}, {}
+    for (p, v), rules in VARIANT_RULES.items():
+        if p != protocol:
+            continue
+        fv = fit_variant(task, spec, params, sd, v, seed, torch.device(device), epochs, patience, rules)
+        variants[v], histories[v], states[v] = fv["result"], fv["history"], fv["states"]
+    row = dict(study=study, protocol=protocol, task=task, arm=arm, origin=ARMS[arm][0], spec=spec, params=params,
+               cid=cid(params), split=split_name(protocol, split), split_value=int(split), seed=seed, device=device,
+               status=STATUS, data_source=sd["source"], variants=variants)
+    with tracking.open_run(key, config=config, root=root) as run:
+        run.log_record("row", records.ordered(row))
+        run.log_record("history", records.ordered(histories))
+        records.log_curves(run, histories)
+        for v, per_rule in states.items():
+            for name, state in per_rule.items():
+                run.save_state(f"{v}__{name}", records.storable(state), meta={"kind": "model", "variant": v,
+                                                                             "rule": name, "family": p25.FAMILY})
+        final = {}
+        for v, res in variants.items():
+            for name, r in res["rules"].items():
+                final[f"{v}/{name}/test_acc"] = r["test_acc"]
+                final[f"{v}/{name}/epoch"] = r["epoch"]
+            final[f"{v}/epochs_run"] = res["epochs_run"]
+        run.log_final(records.numeric(final))
+        records.save_rng(run)
+    return key.run_id, True
+
+
+def cmd_run(args) -> int:
+    torch.set_num_threads(int(args.threads))
+    arms = list(ARMS) if args.arm == ["all"] else args.arm
+    for a in arms:
+        if a not in ARMS:
+            raise SystemExit(f"unknown arm {a!r}; known: {sorted(ARMS)}")
+    tasks = list(TASKS) if args.tasks == ["all"] else args.tasks
+    for t in tasks:
+        if t not in TASKS:
+            raise SystemExit(f"unknown task {t!r}; known: {TASKS}")
+    splits = (args.folds if args.folds is not None else list(FOLDS)) if args.protocol == "paper" else \
+        (args.seeds if args.seeds is not None else list(SEEDS))
+    if args.protocol == "paper" and args.seeds is not None or args.protocol == "t1" and args.folds is not None:
+        raise SystemExit("--folds goes with --protocol paper, --seeds with --protocol t1")
+    records.check_study(args.study)
+    trained = skipped = 0
+    for task in tasks:
+        for split in splits:
+            sd = split_data(args.protocol, task, split)
+            for arm in arms:
+                for params in arm_grid(arm):
+                    if args.configs and cid(params) not in args.configs:
+                        continue
+                    rid, done = run_unit(args.study, args.protocol, task, arm, params, split, device=args.device,
+                                         epochs=args.epochs, patience=args.patience, sd=sd)
+                    trained, skipped = trained + done, skipped + (not done)
+                    print(f"[{'trained' if done else 'skipped'}] {rid}", flush=True)
+    print(f"done: {trained} trained, {skipped} skipped (complete units are never retrained)")
+    return 0
+
+
+# ----------------------------------------------------------------------------- jobs and timing
+
+
+def job_lines(study: str, batch: str = "all", device: str = "cpu") -> list[str]:
+    tasks = {"first": FIRST_BATCH, "second": SECOND_BATCH, "all": TASKS}[batch]
+    base = f"python tools/t1_p25_gap.py run --study {study} --device {device}"
+    lines = []
+    for task in tasks:
+        for protocol in PROTOCOLS:
+            groups = [P25_SIDE, AC_SIDE] if task in CHEAP else [(a,) for a in ARMS]
+            for g in groups:
+                lines.append(f"{base} --protocol {protocol} --tasks {task} --arm {' '.join(g)}")
+    lines.append(f"python tools/t1_p25_gap.py summarize --study {study}")
+    return lines
+
+
+def cmd_jobs(args) -> int:
+    for line in job_lines(args.study, args.batch, args.device):
+        print(line)
+    return 0
+
+
+def units_per_task() -> dict:
+    return {p: sum(len(arm_grid(a)) for a in ARMS) * (len(FOLDS) if p == "paper" else len(SEEDS)) for p in PROTOCOLS}
+
+
+def cmd_timing(args) -> int:
+    torch.set_num_threads(int(args.threads))
+    counts = units_per_task()
+    total = {}
+    print("task, s/epoch p25 (full), s/epoch ac (full), est. CPU-h paper, est. CPU-h t1 (assuming "
+          f"{args.assume_epochs} epochs per training)")
+    for task in args.tasks:
+        sd = paper_split(task, 0)
+        per = []
+        for arm in ("p25", "ac_like"):
+            params = arm_grid(arm)[0]
+            t0 = time.time()
+            fit_variant(task, ARMS[arm][1], params, sd, "full", 0, torch.device(args.device), args.epochs, 10 ** 9,
+                        ("test_acc",))
+            per.append((time.time() - t0) / args.epochs)
+        s = float(np.mean(per))
+        n_all = len(sd["y"])
+        # cost per epoch ~ (case base)^2: 'full' = 0.9 n, 'split' = 0.8 n, T1 = 0.6 n against the timed 'full'
+        h_paper = counts["paper"] * s * (1 + (0.8 / 0.9) ** 2) * args.assume_epochs / 3600
+        h_t1 = counts["t1"] * s * (0.6 / 0.9) ** 2 * args.assume_epochs / 3600
+        total[task] = (h_paper, h_t1)
+        print(f"{task} (n={n_all}), {per[0]:.4f}, {per[1]:.4f}, {h_paper:.1f}, {h_t1:.1f}", flush=True)
+    for name, tasks in (("first", FIRST_BATCH), ("second", SECOND_BATCH)):
+        have = [t for t in tasks if t in total]
+        if have:
+            print(f"batch {name}: {sum(sum(total[t]) for t in have):.1f} CPU-h over {have}")
+    return 0
+
+
+def cmd_arms(args) -> int:
+    path = PACK / "arms.json"
+    text = json.dumps(arms_document(), indent=1) + "\n"
+    if args.check:
+        if not path.is_file() or path.read_text() != text:
+            print(f"{path} differs from the definitions in tools/t1_p25_gap.py")
+            return 1
+        print(f"{path} matches")
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    print(f"wrote {path}")
+    return 0
+
+
+# ----------------------------------------------------------------------------- summary
+
+
+def collect(study: str, root=None) -> list[dict]:
+    tree = records.unit_tree(study, root=root)
+    if not tree.is_dir():
+        return []
+    out = []
+    for info in tracking.iter_runs(tree):
+        data = tracking.load_run(info.path, arrays=False)
+        try:
+            row = records.record(data, "row")
+        except KeyError:
+            continue
+        if row.get("study") == study and row.get("arm") in ARMS:
+            out.append(row)
+    return out
+
+
+def index(rows: list[dict]) -> dict:
+    """{(protocol, task, arm): {cid: {split: row}}}"""
+    idx: dict = {}
+    for r in rows:
+        idx.setdefault((r["protocol"], r["task"], r["arm"]), {}).setdefault(r["cid"], {})[r["split"]] = r
+    return idx
+
+
+def expected_splits(protocol: str) -> list[str]:
+    return [split_name(protocol, s) for s in (FOLDS if protocol == "paper" else SEEDS)]
+
+
+def completeness(idx: dict) -> tuple[list[dict], int]:
+    present_tasks = {(p, t) for p, t, _ in idx}
+    rows, missing_total = [], 0
+    for protocol, task in sorted(present_tasks):
+        for arm in ARMS:
+            got = idx.get((protocol, task, arm), {})
+            exp = len(arm_grid(arm)) * len(expected_splits(protocol))
+            have = sum(1 for c in (cid(p) for p in arm_grid(arm)) for s in expected_splits(protocol) if s in got.get(c, {}))
+            rows.append(dict(protocol=protocol, task=task, arm=arm, expected=exp, complete=have, missing=exp - have))
+            missing_total += exp - have
+    return rows, missing_total
+
+
+def rule_entry(row: dict, variant: str, rule: str) -> dict | None:
+    v = row["variants"].get(variant)
+    return None if v is None else v["rules"].get(rule)
+
+
+def select_config(per_cid: dict, variant: str, rule: str, criterion: str, mode: str, order: list[str],
+                  splits: list[str]) -> str | None:
+    """The configuration with the best mean ``criterion`` over the splits (only configurations complete on every
+    split); ties go to the first in grid order."""
+    best, best_c = None, None
+    for c in order:
+        units = per_cid.get(c, {})
+        if not all(s in units for s in splits):
+            continue
+        vals = [rule_entry(units[s], variant, rule)[criterion] for s in splits]
+        if any(v is None or not math.isfinite(float(v)) for v in vals):
+            continue
+        m = float(np.mean(vals))
+        if best is None or (m > best if mode == "max" else m < best):
+            best, best_c = m, c
+    return best_c
+
+
+def reading_values(idx: dict, protocol: str, task: str, arm: str, reading: str) -> dict | None:
+    """Selected configuration and its per-split test accuracies under ``reading``."""
+    p, variant, rule, criterion, mode = READINGS[reading]
+    if p != protocol or (protocol, task, arm) not in idx:
+        return None
+    per_cid = idx[(protocol, task, arm)]
+    present = {s for u in per_cid.values() for s in u}
+    use = [s for s in expected_splits(protocol) if s in present]  # a partial run (fewer folds/seeds) reads what exists
+    order = [cid(pp) for pp in arm_grid(arm)]
+    c = select_config(per_cid, variant, rule, criterion, mode, order, use)
+    if c is None:
+        return None
+    vals = {s: float(rule_entry(per_cid[c][s], variant, rule)["test_acc"]) for s in use}
+    return dict(cid=c, values=vals, **stats(list(vals.values())))
+
+
+def stats(values: list[float]) -> dict:
+    a = np.asarray(values, dtype=float)
+    if not a.size:
+        return dict(mean=None, sd=None, min=None, max=None, n=0)
+    return dict(mean=float(a.mean()), sd=float(a.std()), min=float(a.min()), max=float(a.max()), n=int(a.size))
+
+
+def paired(a: dict, b: dict) -> dict:
+    """b - a over the common splits (b = the flipped arm)."""
+    common = [s for s in a["values"] if s in b["values"]]
+    d = np.asarray([b["values"][s] - a["values"][s] for s in common], dtype=float)
+    if not d.size:
+        return dict(mean=None, sd=None, min=None, max=None, n=0, up=0, tie=0, down=0)
+    return dict(mean=float(d.mean()), sd=float(d.std()), min=float(d.min()), max=float(d.max()), n=int(d.size),
+                up=int((d > 0).sum()), tie=int((d == 0).sum()), down=int((d < 0).sum()))
+
+
+def per_config_rows(idx: dict) -> list[dict]:
+    out = []
+    for (protocol, task, arm), per_cid in sorted(idx.items()):
+        for params in arm_grid(arm):
+            c = cid(params)
+            units = per_cid.get(c, {})
+            if not units:
+                continue
+            row = dict(protocol=protocol, task=task, arm=arm, cid=c, **params, n=len(units))
+            for reading, (p, variant, rule, criterion, _) in READINGS.items():
+                if p != protocol:
+                    continue
+                e = [rule_entry(u, variant, rule) for u in units.values()]
+                e = [x for x in e if x is not None]
+                row[f"{reading}_test_acc"] = stats([x["test_acc"] for x in e])["mean"]
+                row[f"{reading}_test_acc_sd"] = stats([x["test_acc"] for x in e])["sd"]
+                row[f"{reading}_criterion"] = stats([x[criterion] for x in e if x[criterion] is not None])["mean"]
+                row[f"{reading}_epoch"] = stats([x["epoch"] for x in e])["mean"]
+            out.append(row)
+    return out
+
+
+def fmt(x, nd=3) -> str:
+    return "-" if x is None else f"{x:.{nd}f}"
+
+
+def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int]:
+    rows = collect(study, root)
+    idx = index(rows)
+    out = Path(out) if out is not None else records.results_dir(records.unit_tree(study, root=root), root)
+    out.mkdir(parents=True, exist_ok=True)
+    comp, missing = completeness(idx)
+    tasks = [t for t in TASKS if any(k[1] == t for k in idx)]
+    md = [f"# p25_gap: why is ac worse than the IJCAI-25 paper? ({study})", "",
+          f"Status: **{STATUS}**. Diagnostic, descriptive only; no decision rule. Declaration: "
+          "configs/t1/p25_gap_20261215/DECLARATION.md. Accuracy = share of test rows classified correctly; mean (sd "
+          "over folds or seeds, numpy std as in the paper's notebook).", ""]
+    if missing:
+        md += [f"**INCOMPLETE: {missing} unit(s) missing** (completeness.csv).", ""]
+    # readings per arm
+    arm_rows = []
+    for task in tasks:
+        for arm in ARMS:
+            for reading in READINGS:
+                protocol = READINGS[reading][0]
+                r = reading_values(idx, protocol, task, arm, reading)
+                if r is None:
+                    continue
+                arm_rows.append(dict(task=task, arm=arm, reading=reading, protocol=protocol, cid=r["cid"],
+                                     mean=r["mean"], sd=r["sd"], min=r["min"], max=r["max"], n=r["n"]))
+    get = {(r["task"], r["arm"], r["reading"]): r for r in arm_rows}
+    md += ["## 1. Accuracy per arm (selected configuration per reading)", "",
+           "Readings: `paper_i` = paper protocol, case base = nine folds, epoch and configuration chosen by test-fold "
+           "accuracy (the paper's selection); `paper_i_split` = the same selection on the smaller case base of the "
+           "`split` variant; `honest_ii` = same curve as `paper_i_split`, epoch and configuration chosen by the "
+           "validation part's accuracy, test fold scored once; `honest_ii_loss` = chosen by the validation loss; "
+           "`t1_valloss` = T1 split, ac's early stopping and configuration choice on the validation loss (primary T1 "
+           "reading); `t1_valacc` = on validation accuracy; `t1_oracle` = epoch and configuration by T1 test "
+           "accuracy (reference only).", ""]
+    for task in tasks:
+        md += [f"### {task} ({PAPER_NAME[task]})", "", "| arm | " + " | ".join(READINGS) + " |",
+               "|---|" + "---|" * len(READINGS)]
+        for arm in ARMS:
+            cells = [f"{fmt(get[(task, arm, rd)]['mean'])} ({fmt(get[(task, arm, rd)]['sd'])})"
+                     if (task, arm, rd) in get else "-" for rd in READINGS]
+            md.append(f"| {arm} | " + " | ".join(cells) + " |")
+        md.append("")
+    # selection effect
+    md += ["## 2. How much of the paper's number is selection on the test fold (paper protocol, per arm)", "",
+           "selection = `paper_i_split - honest_ii` (same trained curves, paired by fold); case base = "
+           "`paper_i - paper_i_split` (nine folds against nine folds minus the validation part); total = "
+           "`paper_i - honest_ii`. mean (sd) over the 10 folds.", "",
+           "| task | arm | paper_i | honest_ii | selection | case base | total |", "|---|---|---|---|---|---|---|"]
+    sel_rows = []
+    for task in tasks:
+        for arm in ARMS:
+            a, b, c = (reading_values(idx, "paper", task, arm, r) for r in ("paper_i", "paper_i_split", "honest_ii"))
+            if a is None or b is None or c is None:
+                continue
+            sel, base, tot = paired(c, b), paired(b, a), paired(c, a)
+            sel_rows.append(dict(task=task, arm=arm, paper_i=a["mean"], paper_i_split=b["mean"], honest_ii=c["mean"],
+                                 selection_mean=sel["mean"], selection_sd=sel["sd"], case_base_mean=base["mean"],
+                                 case_base_sd=base["sd"], total_mean=tot["mean"], total_sd=tot["sd"]))
+            md.append(f"| {task} | {arm} | {fmt(a['mean'])} | {fmt(c['mean'])} | {fmt(sel['mean'])} ({fmt(sel['sd'])}) "
+                      f"| {fmt(base['mean'])} ({fmt(base['sd'])}) | {fmt(tot['mean'])} ({fmt(tot['sd'])}) |")
+    md.append("")
+    # Table 2 alongside
+    md += ["## 3. P25 arm against the paper's Table 2 (fixed configurations, no configuration choice)", "",
+           "Per (S = w, k, lr): mean (sd) over folds; `paper_i` = epoch by test-fold accuracy, `honest_ii` = epoch "
+           "by validation accuracy, `t1_valloss` = T1 split with ac's early stopping.", "",
+           "| task | w | k | lr | Table 2 | paper_i | honest_ii | t1_valloss |", "|---|---|---|---|---|---|---|---|"]
+    pc = per_config_rows(idx)
+    pcg = {(r["protocol"], r["task"], r["arm"], r["cid"]): r for r in pc}
+    t2_rows = []
+    for task in tasks:
+        for params in arm_grid("p25"):
+            c = cid(params)
+            pr, tr = pcg.get(("paper", task, "p25", c)), pcg.get(("t1", task, "p25", c))
+            if pr is None and tr is None:
+                continue
+            t2 = PAPER_TABLE2.get((task, params["S"], params["k"]))
+            cell = dict(task=task, w=params["S"], k=params["k"], lr=params["lr"],
+                        table2=None if t2 is None else t2[0], table2_sd=None if t2 is None else t2[1],
+                        paper_i=pr and pr.get("paper_i_test_acc"), paper_i_sd=pr and pr.get("paper_i_test_acc_sd"),
+                        honest_ii=pr and pr.get("honest_ii_test_acc"), honest_ii_sd=pr and pr.get("honest_ii_test_acc_sd"),
+                        t1_valloss=tr and tr.get("t1_valloss_test_acc"), t1_valloss_sd=tr and tr.get("t1_valloss_test_acc_sd"))
+            t2_rows.append(cell)
+            md.append(f"| {task} | {params['S']} | {params['k']} | {params['lr']:g} | "
+                      f"{'-' if t2 is None else f'{t2[0]:.3f} ({t2[1]:.3f})'} | {fmt(cell['paper_i'])} ({fmt(cell['paper_i_sd'])}) "
+                      f"| {fmt(cell['honest_ii'])} ({fmt(cell['honest_ii_sd'])}) | {fmt(cell['t1_valloss'])} ({fmt(cell['t1_valloss_sd'])}) |")
+    md.append("")
+    # one-switch differences
+    md += ["## 4. One switch at a time (flipped arm minus its origin, paired by fold / seed)", "",
+           "From the P25 end each arm flips one switch to ac's value; from the ac end one switch to the paper's value. "
+           "`all` = ac_like minus p25 (every switch and the hyperparameter grids differ). mean (sd) [min, max] "
+           "up/tie/down.", ""]
+    sw_rows = []
+    for reading in READINGS:
+        protocol = READINGS[reading][0]
+        block = []
+        for task in tasks:
+            for end, origin, flips in (("p25", "p25", FLIP_FROM_P25), ("ac", "ac_like", FLIP_FROM_AC)):
+                a = reading_values(idx, protocol, task, origin, reading)
+                if a is None:
+                    continue
+                for sw, arm in list(flips.items()) + [("all", "ac_like" if end == "p25" else "p25")]:
+                    b = reading_values(idx, protocol, task, arm, reading)
+                    if b is None:
+                        continue
+                    d = paired(a, b)
+                    sw_rows.append(dict(reading=reading, task=task, end=end, switch=sw, arm=arm, origin=origin,
+                                        origin_mean=a["mean"], arm_mean=b["mean"], **{f"diff_{k}": v for k, v in d.items()}))
+                    block.append(f"| {task} | {end} | {sw} | {arm} | {fmt(a['mean'])} | {fmt(b['mean'])} | "
+                                 f"{fmt(d['mean'])} ({fmt(d['sd'])}) [{fmt(d['min'])}, {fmt(d['max'])}] | "
+                                 f"{d['up']}/{d['tie']}/{d['down']} |")
+        if block:
+            md += [f"### {reading}", "", "| task | end | switch | arm | origin | arm acc | diff | up/tie/down |",
+                   "|---|---|---|---|---|---|---|---|", *block, ""]
+    # mechanical reading
+    md += ["## 5. Mechanical reading: which single switch moves accuracy most from each end", "",
+           "Largest absolute mean paired difference among the six one-switch arms (the `all` row excluded); "
+           "descriptive, not a test.", "", "| reading | task | end | switch | mean diff | runner-up | its mean diff |",
+           "|---|---|---|---|---|---|---|"]
+    mech_rows = []
+    for reading in READINGS:
+        for task in tasks:
+            for end in ("p25", "ac"):
+                cand = [r for r in sw_rows if r["reading"] == reading and r["task"] == task and r["end"] == end
+                        and r["switch"] != "all" and r["diff_mean"] is not None]
+                cand.sort(key=lambda r: -abs(r["diff_mean"]))
+                if not cand:
+                    continue
+                top, nxt = cand[0], (cand[1] if len(cand) > 1 else None)
+                mech_rows.append(dict(reading=reading, task=task, end=end, switch=top["switch"], diff=top["diff_mean"],
+                                      runner_up=nxt and nxt["switch"], runner_up_diff=nxt and nxt["diff_mean"]))
+                md.append(f"| {reading} | {task} | {end} | {top['switch']} | {fmt(top['diff_mean'])} | "
+                          f"{'-' if nxt is None else nxt['switch']} | {fmt(None if nxt is None else nxt['diff_mean'])} |")
+    md.append("")
+    # patterns
+    md += ["## 6. Learned patterns on Zebra (b) (zebra_special): does one pattern ignore x and another y?", "",
+           "For the selected configuration of `p25` and `ac_like`: per fold / seed, each pattern's share of x "
+           "(lrelu(F) row normalised; x share near 1 = ignores y, near 0 = ignores x), the number of cases whose "
+           "dominant pattern (argmax of lrelu(G)) is each pattern by region, and the mean x share of the cases' "
+           "effective weights W by region (x < 100: x is relevant; x >= 100: y is relevant).", ""]
+    pat_rows = []
+    for arm in ("p25", "ac_like"):
+        for reading in ("paper_i", "honest_ii", "t1_valloss"):
+            protocol, variant, rule, _, _ = READINGS[reading]
+            r = reading_values(idx, protocol, "zebra_special", arm, reading)
+            if r is None:
+                continue
+            md += [f"### {arm}, {reading} (configuration {r['cid']})", "",
+                   "| split | pattern x shares | dominant counts x<100 | dominant counts x>=100 | W x share x<100 | W x share x>=100 |",
+                   "|---|---|---|---|---|---|"]
+            for s in r["values"]:
+                e = rule_entry(idx[(protocol, "zebra_special", arm)][r["cid"]][s], variant, rule)
+                pt = e["patterns"]
+                xs = [row[0] for row in pt["F_share"]]
+                gl, gr = pt["groups"].get("x_lt_100", {}), pt["groups"].get("x_ge_100", {})
+                wl = (gl.get("mean_W_share") or [None])[0]
+                wr = (gr.get("mean_W_share") or [None])[0]
+                pat_rows.append(dict(arm=arm, reading=reading, cid=r["cid"], split=s, pattern_x_share=xs,
+                                     dominant_left=gl.get("dominant_pattern_counts"),
+                                     dominant_right=gr.get("dominant_pattern_counts"), W_x_share_left=wl,
+                                     W_x_share_right=wr))
+                md.append(f"| {s} | {', '.join(fmt(x, 2) for x in xs)} | {gl.get('dominant_pattern_counts')} | "
+                          f"{gr.get('dominant_pattern_counts')} | {fmt(wl, 2)} | {fmt(wr, 2)} |")
+            md.append("")
+    md += ["## 7. Completeness", "", f"{sum(r['complete'] for r in comp)} of {sum(r['expected'] for r in comp)} "
+           f"expected units complete over the tasks that have any unit ({', '.join(tasks) or 'none'}).", ""]
+    write_csv(out / "arms.csv", arm_rows)
+    write_csv(out / "per_config.csv", pc)
+    write_csv(out / "selection_effect.csv", sel_rows)
+    write_csv(out / "table2.csv", t2_rows)
+    write_csv(out / "switches.csv", sw_rows)
+    write_csv(out / "mechanical_reading.csv", mech_rows)
+    write_csv(out / "patterns.csv", pat_rows)
+    write_csv(out / "completeness.csv", comp)
+    (out / "summary.md").write_text("\n".join(md) + "\n")
+    return out, missing
+
+
+def write_csv(path: Path, rows: list[dict]) -> None:
+    keys: list[str] = []
+    for r in rows:
+        for k in r:
+            if k not in keys:
+                keys.append(k)
+    with path.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=keys)
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: json.dumps(v) if isinstance(v, (list, dict)) else v for k, v in r.items()})
+
+
+def cmd_summarize(args) -> int:
+    out, missing = summarize(args.study, args.out)
+    print(f"wrote {out / 'summary.md'}" + (f" (INCOMPLETE: {missing} unit(s) missing)" if missing else ""))
+    return 2 if missing else 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--study", required=True)
+    r.add_argument("--protocol", required=True, choices=PROTOCOLS)
+    r.add_argument("--tasks", nargs="+", required=True)
+    r.add_argument("--arm", nargs="+", required=True)
+    r.add_argument("--folds", nargs="+", type=int)
+    r.add_argument("--seeds", nargs="+", type=int)
+    r.add_argument("--configs", nargs="+")
+    r.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
+    r.add_argument("--threads", type=int, default=1)
+    r.add_argument("--epochs", type=int, default=None, help="default: 1000 (paper), 300 (t1)")
+    r.add_argument("--patience", type=int, default=PATIENCE)
+    j = sub.add_parser("jobs")
+    j.add_argument("--study", default=DEFAULT_STUDY)
+    j.add_argument("--batch", default="all", choices=("first", "second", "all"))
+    j.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
+    t = sub.add_parser("timing")
+    t.add_argument("--tasks", nargs="+", default=list(TASKS))
+    t.add_argument("--epochs", type=int, default=20)
+    t.add_argument("--assume-epochs", type=int, default=150)
+    t.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
+    t.add_argument("--threads", type=int, default=1)
+    a = sub.add_parser("arms")
+    a.add_argument("--check", action="store_true")
+    s = sub.add_parser("summarize")
+    s.add_argument("--study", required=True)
+    s.add_argument("--out")
+    args = ap.parse_args(argv)
+    return dict(run=cmd_run, jobs=cmd_jobs, timing=cmd_timing, arms=cmd_arms, summarize=cmd_summarize)[args.cmd](args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
