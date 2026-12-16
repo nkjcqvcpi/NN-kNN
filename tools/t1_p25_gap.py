@@ -399,6 +399,10 @@ def cmd_run(args) -> int:
     for t in tasks:
         if t not in TASKS:
             raise SystemExit(f"unknown task {t!r}; known: {TASKS}")
+    off = [(a, t) for a in arms if a in HLR_ARMS for t in tasks if t not in FIRST_BATCH]
+    if off and args.arm != ["all"]:
+        raise SystemExit(f"{sorted({a for a, _ in off})} is declared on {list(FIRST_BATCH)} only (section 10); "
+                         f"not on {sorted({t for _, t in off})}")
     splits = (args.folds if args.folds is not None else list(FOLDS)) if args.protocol == "paper" else \
         (args.seeds if args.seeds is not None else list(SEEDS))
     if args.protocol == "paper" and args.seeds is not None or args.protocol == "t1" and args.folds is not None:
@@ -409,6 +413,8 @@ def cmd_run(args) -> int:
         for split in splits:
             sd = split_data(args.protocol, task, split)
             for arm in arms:
+                if arm in HLR_ARMS and task not in FIRST_BATCH:   # '--arm all': undeclared there, skipped
+                    continue
                 for params in arm_grid(arm):
                     if args.configs and cid(params) not in args.configs:
                         continue
@@ -451,13 +457,15 @@ def cmd_jobs(args) -> int:
     return 0
 
 
-def units_per_task() -> dict:
-    return {p: sum(len(arm_grid(a)) for a in ARMS) * (len(FOLDS) if p == "paper" else len(SEEDS)) for p in PROTOCOLS}
+def units_per_task(task: str | None = None) -> dict:
+    """Units per protocol on one task: every arm declared there (the hlr arms on the first-batch tasks only; with no
+    task, the arms of the ladder and the lowtau batch)."""
+    arms = [a for a in ARMS if a not in HLR_ARMS or (task is not None and task in FIRST_BATCH)]
+    return {p: sum(len(arm_grid(a)) for a in arms) * (len(FOLDS) if p == "paper" else len(SEEDS)) for p in PROTOCOLS}
 
 
 def cmd_timing(args) -> int:
     torch.set_num_threads(int(args.threads))
-    counts = units_per_task()
     total = {}
     print("task, s/epoch p25 b100 (full), s/epoch p25 b32 (full), s/epoch ac (full), est. CPU-h paper, est. CPU-h t1 (assuming "
           f"{args.assume_epochs} epochs per training)")
@@ -473,6 +481,7 @@ def cmd_timing(args) -> int:
         s = float(np.mean(per))
         n_all = len(sd["y"])
         # cost per epoch ~ (case base)^2: 'full' = 0.9 n, 'split' = 0.8 n, T1 = 0.6 n against the timed 'full'
+        counts = units_per_task(task)
         h_paper = counts["paper"] * s * (1 + (0.8 / 0.9) ** 2) * args.assume_epochs / 3600
         h_t1 = counts["t1"] * s * (0.6 / 0.9) ** 2 * args.assume_epochs / 3600
         total[task] = (h_paper, h_t1)
@@ -719,6 +728,8 @@ def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int
         md += [f"### {task} ({PAPER_NAME[task]})", "", "| arm | " + " | ".join(READINGS) + " |",
                "|---|" + "---|" * len(READINGS)]
         for arm in ARMS:
+            if arm in HLR_ARMS and not any((task, arm, rd) in get for rd in READINGS):
+                continue   # section 10's arm: a row only where it has units (no row of "-" elsewhere)
             cells = [f"{fmt(get[(task, arm, rd)]['mean'])} ({fmt(get[(task, arm, rd)]['sd'])})"
                      if (task, arm, rd) in get else "-" for rd in READINGS]
             md.append(f"| {arm} | " + " | ".join(cells) + " |")

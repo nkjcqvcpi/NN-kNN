@@ -3,6 +3,8 @@
 Exploratory, our choice, not a PI decision. Loose numerical tolerances only (no bitwise checks)."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 from pathlib import Path
@@ -529,6 +531,7 @@ def test_lowtau_summary_section_on_synthetic_units(tmp_path, monkeypatch):
     comp = list(csv.DictReader((out / "completeness.csv").open()))
     assert {r["batch"] for r in comp if r["arm"] in gap.LOWTAU_ARMS} == {"lowtau"}
     assert {r["batch"] for r in comp if r["arm"] in gap.LADDER} == {"ladder"}
+    assert "| ac_lowtau_hlr |" not in text   # no hlr unit: section 1 has no hlr row (layout as before)
 
 
 def _runs(tmp_path, monkeypatch):
@@ -750,3 +753,28 @@ def test_hlr_summary_subsection_on_synthetic_units(tmp_path, monkeypatch):
     out2, _ = gap.summarize(study, tmp_path / "out2")
     comp2 = list(csv.DictReader((out2 / "completeness.csv").open()))
     assert not [r for r in comp2 if r["task"] == "iris" and r["arm"] == "ac_lowtau_hlr"]
+    # section 1: the hlr row only where the arm has units (zebra), none on iris
+    sec1 = (out2 / "summary.md").read_text().split("## 2.")[0]
+    zebra_block, iris_block = sec1.split("### zebra ")[1].split("###")[0], sec1.split("### iris ")[1].split("###")[0]
+    assert "| ac_lowtau_hlr |" in zebra_block and "| ac_lowtau_hlr |" not in iris_block
+
+
+def test_hlr_arm_runs_on_the_first_batch_only(monkeypatch):
+    calls = []
+    monkeypatch.setattr(gap, "split_data", lambda protocol, task, split: None)
+    monkeypatch.setattr(gap.records, "check_study", lambda study: None)
+    monkeypatch.setattr(gap, "run_unit", lambda study, protocol, task, arm, params, split, **kw:
+                        (calls.append((task, arm)) or "rid", False))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert gap.main(["run", "--study", "x", "--protocol", "t1", "--tasks", "zebra", "iris", "--arm", "all",
+                         "--seeds", "0"]) == 0
+    assert ("zebra", "ac_lowtau_hlr") in calls and ("iris", "ac_lowtau_hlr") not in calls
+    assert {a for t, a in calls if t == "iris"} == set(gap.LADDER + gap.LOWTAU_ARMS)
+    with pytest.raises(SystemExit, match="declared on"):
+        gap.main(["run", "--study", "x", "--protocol", "t1", "--tasks", "iris", "--arm", "ac_lowtau_hlr",
+                  "--seeds", "0"])
+    # timing counts the hlr units on the first-batch tasks only
+    n = {a: len(gap.arm_grid(a)) for a in gap.ARMS}
+    base = sum(v for a, v in n.items() if a not in gap.HLR_ARMS)
+    assert gap.units_per_task("iris")["t1"] == base * len(gap.SEEDS) == gap.units_per_task()["t1"]
+    assert gap.units_per_task("zebra")["paper"] == (base + n["ac_lowtau_hlr"]) * len(gap.FOLDS)

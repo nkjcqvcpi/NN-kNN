@@ -426,7 +426,9 @@ def test_priority4_arms_vote_and_uniform_mixture():
         ref = f"aca_s{k}"
         assert a["family"] == ("nnknn_aa_vote" if arm.startswith("acv") else "nnknn_aa_umix")
         assert a["family"] in av.FAMILIES and a["priority"] == 4 and a["round"] == 9 and a["stage"] == f"s9_{arm}"
-        assert a["slow"] == s2.AUDIT_SLOW and s2.arm_tasks(arm) == SMALL
+        # the vote's cost factor grows with the set count (section 19.7); the uniform mixture costs as nnknn_aa_all_i
+        assert a["slow"] == pytest.approx(s2.AUDIT_SLOW * (max(1.0, 0.4 * k) if arm.startswith("acv") else 1.0))
+        assert s2.arm_tasks(arm) == SMALL
         # the same 6 grid points and per-task penalties as aca_sK, so the cids are equal; the units differ by stage
         assert s2.r9_grid(arm) == s2.r9_grid(ref)
         for stem in SMALL:
@@ -453,7 +455,9 @@ def test_priority4_arms_vote_and_uniform_mixture():
             cover.setdefault((v[v.index("--tasks") + 1], v[v.index("--seeds") + 1]), []).extend(range(lo, hi))
         assert set(cover) == {(t, str(s)) for t in SMALL for s in sg.EVAL_SEEDS}
         assert all(sorted(v) == list(range(6)) for v in cover.values())
-        assert s2.r9_cost(arm)["cpu_hours"] == pytest.approx(s2.r9_cost(ref)["cpu_hours"])
+        assert s2.r9_cost(arm)["cpu_hours"] == pytest.approx(s2.r9_cost(ref)["cpu_hours"] * a["slow"] / s2.AUDIT_SLOW)
+        assert all(j["est_seconds"] <= max(s2.CHUNK_SECONDS_R9, s2.r9_unit_seconds(arm, j["argv"][j["argv"].index(
+            "--tasks") + 1]) + 1) for j in lines)
     assert s2.R9_AGREE == (("acv_s1", "aca_s1"),)
     # the earlier round-9 files do not list the priority-4 rows
     for arm in R9:
@@ -498,3 +502,59 @@ def test_priority4_end_to_end_agreement_and_rows(fake9, monkeypatch, tmp_path):
     assert "| acv_s8 |" in md and "| acu_s8 |" in md   # fit seconds per arm
     fit = _csv(out / "r9_fit.csv")
     assert {f["arm"] for f in fit} == {"aca_s1", "acv_s1", "aca_s8", "acv_s8", "acu_s8"}
+
+
+# --------------------------------------------------------------------------- review fixes of 2026-12-16
+
+
+def test_vote_slow_factor_values():
+    assert [round(s2.vote_slow(k), 2) for k in (1, 8, 16)] == [1.6, 5.12, 10.24]
+    assert [s2.ARMS[f"acv_s{k}"]["slow"] for k in (1, 8, 16)] == [s2.vote_slow(k) for k in (1, 8, 16)]
+    # the factor is an estimate only: not in the declared file (whose cids equal aca_sK's)
+    for k in (1, 8, 16):
+        assert "slow" not in json.loads((tsg.PACK / s2.STAGE2_DIR / f"acv_s{k}.json").read_text())
+
+
+def test_non_finite_text_matches_whole_words_only():
+    for msg in ("Function 'MulBackward0' returned nan values in its 0th output.", "loss is inf",
+                "Input contains NaN, infinity or a value too large", "non-finite loss", "Nonfinite adapter loss",
+                "prediction is not finite", "got -inf"):
+        assert s2.non_finite_text(msg), msg
+    for msg in ("error during inference", "missing information", "index out of range", "infer the shape",
+                "must be finite and positive", "nanosecond timer"):
+        assert not s2.non_finite_text(msg), msg
+
+
+def _cells(lines, tasks, err=0.2, seeds=(50, 51, 52)):
+    return {(ln, t): {s: dict(test_error=err if ln.startswith("x") else 0.25, n=100, wrong=None) for s in seeds}
+            for ln in lines for t in tasks}
+
+
+def test_rule_verdict_needs_full_coverage_and_scope_all():
+    tasks = [f"regression__t{i}" for i in range(4)]
+    full = _cells(("x_pick1", "y_pick1"), tasks)
+    r = s2.r9_comparison(full, "x_pick1", "y_pick1", tasks, "all", sg.EVAL_SEEDS, 0.98, "t", declared=4)
+    assert r["tasks"] == 4 and r["finite_tasks"] == 4 and r["verdict"] == "below 0.98"
+    # a task short of the declared count: incomplete
+    part = _cells(("x_pick1", "y_pick1"), tasks[:3])
+    r = s2.r9_comparison(part, "x_pick1", "y_pick1", tasks, "all", sg.EVAL_SEEDS, 0.98, "t", declared=4)
+    assert r["tasks"] == 3 and r["verdict"] == "incomplete"
+    # a non-finite log-ratio on one task: incomplete
+    inf = _cells(("x_pick1", "y_pick1"), tasks)
+    for s in sg.EVAL_SEEDS:
+        inf[("x_pick1", tasks[0])][s] = dict(test_error=float("inf"), n=100, wrong=None)
+    r = s2.r9_comparison(inf, "x_pick1", "y_pick1", tasks, "all", sg.EVAL_SEEDS, 0.98, "t", declared=4)
+    assert r["finite_tasks"] == 3 and r["verdict"] == "incomplete"
+    # other scopes (per seed, without zebra, ...) never carry a verdict
+    r = s2.r9_comparison(full, "x_pick1", "y_pick1", tasks, "seed 50", (50,), 0.98, "t")
+    assert r["verdict"] == "-" and r["rule"].endswith("(read on scope all only)")
+    # no rule: a reference row, as before
+    r = s2.r9_comparison(full, "x_pick1", "y_pick1", tasks, "all", sg.EVAL_SEEDS, None, "t", declared=4)
+    assert r["verdict"] == "-" and r["rule"] == "reference"
+
+
+def test_set_count_rows_are_listed_pick1_first():
+    for k in (1, 8, 16, 32):
+        doc = json.loads((tsg.PACK / s2.STAGE2_DIR / f"aca_s{k}.json").read_text())
+        own = [(c["A"], c["B"], c["rule"]) for c in doc["comparisons"] if c["B"].startswith("aca_s4")]
+        assert own == [(f"aca_s{k}_pick1", "aca_s4_pick1", 0.98), (f"aca_s{k}_top5", "aca_s4_top5", None)]

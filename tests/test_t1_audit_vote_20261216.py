@@ -331,3 +331,17 @@ def test_stage_tools_fit_and_predict_through_the_grid():
         assert p.shape == (len(data["y_val"]), 1) and np.isfinite(p).all()
         assert _close(p, av.predict(av.from_state(dict(model_state=model.state_dict(), info=info)), data["X_val"]),
                       rtol=1e-6)
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_vote_attention_tracks_gradients_only_where_a_loss_reads_it(task):
+    # the log-space classification loss reads only the scores; regression's MSE and locality read the attentions
+    m, data = _built("nnknn_aa_vote", task, S=4)
+    b = torch.arange(12)
+    r = m.retrieve(data["X_train"][b], query_case_ids=b)
+    assert r["scores"].requires_grad
+    assert r["weights"].requires_grad == (task == "regression")
+    assert r["set_weights"].requires_grad == (task == "regression")
+    with torch.no_grad():
+        r0 = m.retrieve(data["X_train"][b], query_case_ids=b)
+    assert _close(r0["weights"], r["weights"].detach()) and not r0["weights"].requires_grad

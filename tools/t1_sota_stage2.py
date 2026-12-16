@@ -56,6 +56,7 @@ import itertools
 import json
 import math
 from pathlib import Path
+import re
 import sys
 import time
 
@@ -1885,9 +1886,10 @@ add_r9("aca_lt", LAMBDA_FAMILY, "lt", "small", lambdas=True, priority=2,
 add_r9("aca_cut", "nnknn_aa_all", "lt", "zebra", lambdas=True, priority=2,
        pairs=[dict(vs="aca_lt", lines=_BOTH, label="distance cutoff on vs off, identical splits")],
        role="AC-Audit with the ID-or-distance cutoff (nnknn_aa_all), the aca_lt grid, on the two Zebra tasks")
+_PICK_FIRST = ("pick1", "top5")      # priority 3 and 4 are read on pick-1 first (section 19.4)
 for _k in SET_COUNTS:
     add_r9(f"aca_s{_k}", LAMBDA_FAMILY, "sets", "small", sets=_k, lambdas=True, priority=3,
-           pairs=[] if _k == 4 else [dict(vs="aca_s4", lines=_BOTH, rule=R9_RULE,
+           pairs=[] if _k == 4 else [dict(vs="aca_s4", lines=_PICK_FIRST, rule=R9_RULE,
                                          label=f"F7: {_k} weight sets vs 4 (pick-1 below {R9_RULE})")],
            role=f"AC-Audit with {_k} glocal weight sets, 6 configurations (tau x lr_case, raw)")
 R9_CORE = ("ac_eval", "aca_eval", "ac_lt", "aca_lt", "aca_cut") + tuple(f"aca_s{k}" for k in SET_COUNTS)
@@ -1895,11 +1897,20 @@ R9_CORE = ("ac_eval", "aca_eval", "ac_lt", "aca_lt", "aca_cut") + tuple(f"aca_s{
 # Priority 4 (DECLARATION section 19.7, F8): one vote per weight set (nnknn_aa_vote: each set retrieves and predicts
 # alone, the predictions are averaged) and the uniform mixture (nnknn_aa_umix: the mixing coefficients frozen at their
 # uniform start, one retrieval), both model/t1/audit_vote.py, on the aca_sK grid and penalties. Pick-1 rows first.
-_PICK_FIRST = ("pick1", "top5")
 VOTE_COUNTS, UMIX_COUNTS = (1, 8, 16), (8, 16)
 R9_AGREE = (("acv_s1", "aca_s1"),)   # pairs whose predictions are compared per grid point and seed (r9_agree.csv)
+
+
+def vote_slow(k: int) -> float:
+    """Cost factor of the vote at ``k`` sets against one nnknn_ac fit: ``AUDIT_SLOW`` x max(1, 0.4 k). The vote's
+    per-set work grows with k x batch x cases and dominates on low-dimensional tasks; a one-thread synthetic check
+    (N = 1,000, tau 0.05) measured vote / nnknn_aa_all_i = 3.2 at k = 8 (D = 20) and 3.9-6.0 at k = 16 (D = 8-20),
+    1.7 at k = 16 with D = 100. An estimate for chunking and planning, not part of any unit config."""
+    return AUDIT_SLOW * max(1.0, 0.4 * int(k))
+
+
 for _k in VOTE_COUNTS:
-    add_r9(f"acv_s{_k}", "nnknn_aa_vote", "sets", "small", sets=_k, lambdas=True, priority=4,
+    add_r9(f"acv_s{_k}", "nnknn_aa_vote", "sets", "small", sets=_k, lambdas=True, priority=4, slow=vote_slow(_k),
            pairs=[dict(vs=f"aca_s{_k}", lines=_PICK_FIRST, rule=None if _k == 1 else R9_RULE,
                        label=(f"F8: one vote per set vs the mixed retrieval at 1 set (must agree up to numerical "
                               f"noise)" if _k == 1 else f"F8: one vote per set vs the mixed retrieval at {_k} sets "
@@ -2115,9 +2126,13 @@ def r9_unit_config(arm, stem, cid, params, seed, data) -> dict:
                 split_sha256=tsg().split_sha(data), test_prediction=True)
 
 
+_NON_FINITE = re.compile(r"\b(nan|inf|infinity|infinite|non-?finite|not finite)\b")
+
+
 def non_finite_text(text: str) -> bool:
-    t = text.lower()
-    return any(w in t for w in ("nan", "non-finite", "nonfinite", "not finite", "inf"))
+    """True when an exception message names non-finite values as whole words ("nan", "inf", "infinity",
+    "non-finite", "not finite"), so that words such as "inference" or "information" do not count."""
+    return _NON_FINITE.search(text.lower()) is not None
 
 
 def run_r9_unit(study, arm, stem, cid, params, seed, root=None, data=None):
@@ -2325,21 +2340,25 @@ def cmd_timing_r9(a) -> int:
 # ---- summary
 
 
-def r9_comparison(cells, a, b, tasks, scope, seeds, rule=None, label="") -> dict:
+def r9_comparison(cells, a, b, tasks, scope, seeds, rule=None, label="", declared=None) -> dict:
+    """One comparison row. A pre-stated rule is read only on the declared scope ``declared`` (the number of tasks
+    both lines are declared on; the "all" scope with every evaluation seed): there the verdict is "incomplete" unless
+    every declared task has all seeds on both lines and a finite log-ratio. Other scopes carry no verdict ("-")."""
     have = [t for t in tasks if (a, t) in cells and (b, t) in cells
             and all(s in cells[(a, t)] and s in cells[(b, t)] for s in seeds)]
     c = tsg().gmr_wtl(cells, a, b, have, seeds=tuple(seeds)) if have else None
     gmr = c["gmr"] if c else None
-    if rule is None:
+    finite = sum(math.isfinite(t["log_ratio"]) for t in c["per_task"]) if c else 0
+    if rule is None or declared is None:
         verdict = "-"
-    elif gmr is None or not math.isfinite(gmr):
+    elif gmr is None or not math.isfinite(gmr) or len(have) != int(declared) or finite != len(have):
         verdict = "incomplete"
     else:
         verdict = f"below {rule}" if gmr < rule else f"not below {rule}"
     return dict(A=a, B=b, scope=scope, seeds="+".join(map(str, seeds)), tasks=len(have),
-                wtl=f"{c['wins']}/{c['ties']}/{c['losses']}" if c else "-", gmr=gmr,
-                finite_tasks=sum(math.isfinite(t["log_ratio"]) for t in c["per_task"]) if c else 0,
-                rule=f"pick-1 GMR below {rule}" if rule is not None else "reference", verdict=verdict, label=label)
+                wtl=f"{c['wins']}/{c['ties']}/{c['losses']}" if c else "-", gmr=gmr, finite_tasks=finite,
+                rule=(f"pick-1 GMR below {rule}" + ("" if declared is not None else " (read on scope all only)")
+                      if rule is not None else "reference"), verdict=verdict, label=label)
 
 
 def r9_scopes(tl) -> dict:
@@ -2409,13 +2428,16 @@ def round9(study, tasks, cells, parent_split, root=None) -> dict:
         need = [t for t in tasks if t in arm_tasks(x)]
         out["complete"][x] = bool(need) and all((ln, t) in own for ln in lines_of(x) for t in need)
 
-    def task_list(line):
+    def task_list(line, among=tasks):
         x = line_arm9.get(line)
-        return [t for t in tasks if x is None or t in arm_tasks(x)]
+        return [t for t in among if x is None or t in arm_tasks(x)]
     for a_, b_, rule, label in r9_pairs():
         tl = [t for t in task_list(a_) if t in task_list(b_)]
+        # the rule's declared task count: every task both lines are declared on, whatever --tasks selects
+        n_decl = len([t for t in task_list(a_, tsg().stems()) if t in task_list(b_, tsg().stems())])
         for scope, st in r9_scopes(tl).items():
-            out["comps"].append(r9_comparison(comb, a_, b_, st, scope, sg.EVAL_SEEDS, rule, label))
+            out["comps"].append(r9_comparison(comb, a_, b_, st, scope, sg.EVAL_SEEDS, rule, label,
+                                              declared=n_decl if scope == "all" else None))
         for s in sg.EVAL_SEEDS:
             out["comps"].append(r9_comparison(comb, a_, b_, tl, f"seed {s}", (s,), rule, label))
     for (line, stem), by in sorted(own.items()):
@@ -2536,7 +2558,9 @@ def round9_md(r9, fmt) -> list[str]:
           "read only after the selection. CPU, one thread. Exploratory, 3 seeds, every row descriptive; the only "
           f"pre-stated readings are F2 (be_eval over ac_eval / aca_eval, descriptive), F7 (a weight-set count's pick-1 "
           f"GMR against 4 sets below {R9_RULE}) and F8 (acv_sK's pick-1 GMR against aca_sK below {R9_RULE} for K = 8 "
-          "or 16; acv_s1 equal to aca_s1 up to numerical noise; acu_sK the control). Scope 'without zebra' "
+          "or 16; acv_s1 equal to aca_s1 up to numerical noise; acu_sK the control). A rule is read on scope 'all' "
+          "only; its verdict is 'incomplete' unless every declared task has all three seeds on both lines and a "
+          "finite ratio. Scope 'without zebra' "
           "drops zebra and zebra_special; 'seed N' uses that seed only. Files: r9_comparisons.csv, r9_per_task.csv, "
           "r9_cells.csv, r9_choices.csv, r9_selected.csv, r9_tallies.csv, r9_fit.csv, r9_zebra.csv, r9_cut.csv, "
           "r9_agree.csv, r9_missing.csv."]

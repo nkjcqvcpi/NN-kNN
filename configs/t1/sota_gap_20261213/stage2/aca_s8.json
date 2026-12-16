@@ -204,15 +204,15 @@
    "label": "vs the recorded ac (one configuration chosen on the development seeds)"
   },
   {
-   "A": "aca_s8_top5",
-   "B": "aca_s4_top5",
-   "rule": null,
-   "label": "F7: 8 weight sets vs 4 (pick-1 below 0.98)"
-  },
-  {
    "A": "aca_s8_pick1",
    "B": "aca_s4_pick1",
    "rule": 0.98,
+   "label": "F7: 8 weight sets vs 4 (pick-1 below 0.98)"
+  },
+  {
+   "A": "aca_s8_top5",
+   "B": "aca_s4_top5",
+   "rule": null,
    "label": "F7: 8 weight sets vs 4 (pick-1 below 0.98)"
   }
  ],

@@ -229,8 +229,9 @@ choice (the tau profile shows each tau separately); `ac_raw_ce` changes two swit
 
 ## 10. Added 2026-12-16 after Heuzi's findings of 2026-12-15: low temperature with a high learning rate (`hlr`)
 
-Status: **exploratory, our choice, not a PI decision.** Declared before any unit of this arm exists; no result of it is
-known. Purely additive: one new arm appended after the lowtau arms; no existing arm, grid, unit key, unit config,
+Status: **exploratory, our choice, not a PI decision.** Declared before any unit of this arm exists; no result of this
+arm is known. Already read when it was declared: the first batch and the `lowtau` arms of section 9 on zebra and
+zebra_special (both protocols; the lowtau results were read and motivate the plan), and Heuzi's findings below. Purely additive: one new arm appended after the lowtau arms; no existing arm, grid, unit key, unit config,
 reading or command line of the `first`, `lowtau` or `second` batch changes (`arms.json` keeps every earlier entry byte
 for byte and gains an `hlr` entry at the end; the fingerprint tests of section 9 still pass, and the `second` batch is
 pinned to the ladder and the three lowtau arms).
@@ -255,7 +256,10 @@ Its configurations share tau with `ac_lowtau` (0.05, 0.1) but no learning rate, 
 `ac_lowtau` or `ac_like`. 8 configurations, 80 units per (task, protocol), 320 in all; same protocols, folds, seeds,
 epochs, patience, rules and readings as the ladder. Tasks: zebra and zebra_special only (`jobs --batch hlr`: one line
 per task and protocol, 4 lines and the summary; `--batch all` appends them after the second batch). On other tasks the
-arm is not declared, and `completeness.csv` does not count it there (batch label `hlr`).
+arm is not declared: `completeness.csv` does not count it there (batch label `hlr`), `run --arm all` skips it there,
+`run --arm ac_lowtau_hlr` refuses those tasks, `timing` counts its units only on zebra and zebra_special, and summary
+section 1 lists it only on a task where it has units (so the layout without hlr units is unchanged; added 2026-12-16,
+before any unit of this arm ran).
 
 Summary: section 8 gains a subsection 8c, written only when an `ac_lowtau_hlr` unit exists: per reading and task, the
 arm at its own selected configuration [tau, lr] and its difference to `ac_lowtau`, `ac_like`, `ac_raw` and `p25` (each

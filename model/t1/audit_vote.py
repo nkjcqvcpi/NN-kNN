@@ -181,17 +181,22 @@ class VoteFix(aa.AuditFix):
             excluded = self_mask if excluded is None else (excluded | self_mask)
         z = base.biases[idx].view(1, 1, -1) - d  # [S, B, N]
         tau = base.tau
-        zm = z if excluded is None else z.masked_fill(excluded, float("-inf"))
-        w = aa.normalize(zm.reshape(S * B, n), "softmax", tau).reshape(S, B, n)
-        if excluded is not None:  # AllCaseFix.retrieve's post-mask renormalisation, per set
-            w = w.masked_fill(excluded, 0.0)
-            denom = w.sum(dim=-1, keepdim=True)
-            all_zero = denom <= 0
-            if all_zero.any():
-                allowed = (~excluded).to(w.dtype)
-                w = torch.where(all_zero, allowed / allowed.sum(dim=-1, keepdim=True).clamp_min(1.0), w)
+        # the log-space classification loss reads only the scores, so on classification the attentions (used for the
+        # prediction and the true-mass counts) are built without gradient tracking: same values, less time and memory
+        track = torch.is_grad_enabled() and not (base.task_type == "classification"
+                                                 and self.spec.get("loss") == "log_space")
+        with torch.set_grad_enabled(track):
+            zm = z if excluded is None else z.masked_fill(excluded, float("-inf"))
+            w = aa.normalize(zm.reshape(S * B, n), "softmax", tau).reshape(S, B, n)
+            if excluded is not None:  # AllCaseFix.retrieve's post-mask renormalisation, per set
+                w = w.masked_fill(excluded, 0.0)
                 denom = w.sum(dim=-1, keepdim=True)
-            w = w / denom.clamp_min(1e-12)
+                all_zero = denom <= 0
+                if all_zero.any():
+                    allowed = (~excluded).to(w.dtype)
+                    w = torch.where(all_zero, allowed / allowed.sum(dim=-1, keepdim=True).clamp_min(1.0), w)
+                    denom = w.sum(dim=-1, keepdim=True)
+                w = w / denom.clamp_min(1e-12)
         zl = z if excluded is None else z.masked_fill(excluded, MASKED_LOG)
         log_a = torch.logsumexp(torch.log_softmax(zl / max(float(tau), 1e-8), dim=-1), dim=0) - math.log(S)
         excluded_all = None if excluded is None else excluded.all(0)
