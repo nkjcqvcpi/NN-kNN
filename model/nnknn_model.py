@@ -80,7 +80,7 @@ default_args = {
     "model_path": 'best_model.pth',
     # "feature_weightor_path": 'best_fw.pth',
 
-    "ignore_identical_in_training": True, #effectively leave one out when retrieving cases in training
+    "ignore_identical_in_training": True,  # Distance fallback for training queries without case IDs
     "freeze_feature_extractor": False,
     "feature_extractor_lr": 5e-4,
     "glocal_weightor_lr": 5e-4,
@@ -135,7 +135,7 @@ class GlocalFeatureWeight(nn.Module):
             glocal_weights: Tensor of shape (sample_num, set_num).
         """
 
-        # Ensure positive feature weights using LeakyReLU
+        # Legacy LeakyReLU weighting permits negative values.
         pos_feature_weights = F.leaky_relu(self.feature_weights, negative_slope=0.001)  # (set_num, D)
         glocal_weights = F.leaky_relu(glocal_weights, negative_slope=0.001)             # (N_cases, set_num)
 
@@ -562,7 +562,7 @@ class NN_KNN_Model(nn.Module):
                 - case_activation_default_percentage: (when case_activation_by_top_k_average false) Percentage of top cases to consider for default bias calculation.
                 - bias_manual_set: Whether to manually set the case default bias.
                 - bias_manual_value: (when bias_manual_set true) The manually set value for case default bias.
-                - ignore_identical_in_training: Whether to leave one out in training when sampling cases.
+                - ignore_identical_in_training: Exclude near-zero distances in training when query IDs are absent.
                 - top_k: (for explanation or for regression with locality regularization) K for Neighbor Agreement / nDCG in validation
                 - mcb_momentum: Momentum coefficient for EMA encoder updates (default: 0.999).
                 - mcb_normalize_embeddings: Whether to L2-normalize embeddings (default: False/True).
@@ -1047,17 +1047,15 @@ class NN_KNN_Model(nn.Module):
         ``case_features``, ``distances`` [B, N_sel] and ``weights`` [B, N_sel]
         (normalized activations a_i(x)).
 
-        ``exclude_identical``: None keeps the training-time default
-        (``ignore_identical_in_training and self.training``); True forces
-        leave-one-out exclusion of zero-distance cases (used for audits on
-        training cases); False disables it.
+        ``query_case_ids``: stable case ID per query. A matching ID is always
+        excluded, even when its embedding differs. Other cases remain eligible
+        by default, including those at zero distance.
+        ``exclude_identical``: True explicitly excludes distances below 1e-8,
+        False disables the distance check. By default only training without
+        query IDs uses ``ignore_identical_in_training`` (including Table 1).
         ``case_mask``: optional bool tensor over active slots; False entries are
         removed before normalization so remaining activations renormalize
         (counterfactual case removal / quarantine).
-        ``query_case_ids``: optional stable case ID per query. With
-        ``exclude_identical=False``, exclude only that case identity; equal
-        inputs from distinct cases remain available. Absent IDs keep the
-        maintained legacy behavior.
         ``force_case_ids``: optional stable IDs for a transient controlled
         decision in the normalized-softmax/pre-top-k path. All eligibility
         gates remain active. ``forced_weight_floor`` is an explicit positive
@@ -1127,7 +1125,7 @@ class NN_KNN_Model(nn.Module):
 
         distances = torch.sqrt(torch.relu(torch.sum(elementwise_distance, dim=-1)))  # [batch_size, num_selected_cases]
         if exclude_identical is None:
-            exclude_identical = bool(self.ignore_identical_in_training and self.training)
+            exclude_identical = bool(query_case_ids is None and self.ignore_identical_in_training and self.training)
         if exclude_identical:
             eps = 1e-8
             identical_mask = (distances < eps)
@@ -1549,7 +1547,8 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
             ``<stem>_cdh.pth`` the best stage-2 state (Table 1 and older callers rely on them).
         run: ``tracking.Run`` that records the training (default ``NullRun``: nothing is
             recorded and the checkpoint files above are written). With a real run no file is
-            written outside it, best states stay in memory, and the numbers are the same.
+            written outside it, best states stay in memory, and training excludes self
+            by stable case ID alone. Table 1 keeps the original distance-only check.
             Per epoch it logs ``val/loss``,
             ``val/acc`` (classification) or ``val/r2``, and ``train/stage`` at step = global
             epoch (stage-1 epochs, then stage-2 epochs continuing that count); it saves the
@@ -1585,8 +1584,13 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
     val_dataset = TensorDataset(X_val, y_val)
     val_loader = DataLoader(val_dataset, batch_size=cfg["batch_size"], shuffle=False)
     # DataLoader for batching
+    record = not isinstance(run, NullRun)
+    train_tensors = (X_train, y_train)
+    if record:
+        # Fresh case IDs match the original row indices and travel with shuffled queries.
+        train_tensors += (torch.arange(X_train.size(0), device=X_train.device),)
     train_loader = torch.utils.data.DataLoader(
-        torch.utils.data.TensorDataset(X_train, y_train),
+        torch.utils.data.TensorDataset(*train_tensors),
         batch_size=cfg["batch_size"],
         shuffle=True,
         drop_last=X_train.size(0) >= int(cfg["batch_size"])
@@ -1941,7 +1945,6 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
     # -------------------------
     # Setup + checkpoints (checkpoint files only without a run; a run keeps best states in memory)
     # -------------------------
-    record = not isinstance(run, NullRun)
     if not record:
         checkpoint_path = cfg.get("checkpoint_path", default_args["checkpoint_path"]) or "nnknn_tmp.pth"
         if checkpoint_path.endswith(".pth"):
@@ -2046,9 +2049,11 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
 
         model.train()
 
-        for X_batch, y_batch in train_loader:
+        for X_batch, y_batch, *batch_ids in train_loader:
             optimizer.zero_grad()
-            final_predictions, predicted_solution, pre_adapted_solution, topk_cases, topk_labels, topk_acts = model(X_batch)
+            final_predictions, predicted_solution, pre_adapted_solution, topk_cases, topk_labels, topk_acts = model(
+                X_batch, query_case_ids=batch_ids[0] if batch_ids else None,
+            )
 
             # ---- reuse your existing loss calculation ----
             if task == "classification":
@@ -2155,9 +2160,11 @@ def train_model(X_train, y_train, X_val, y_val, feature_extractor, cfg, *, run=N
         for epoch in range(start_epoch, training_epochs):
             model.train()
 
-            for X_batch, y_batch in train_loader:
+            for X_batch, y_batch, *batch_ids in train_loader:
                 optimizer.zero_grad()
-                final_predictions, predicted_solution, pre_adapted_solution, topk_cases, topk_labels, topk_acts = model(X_batch)
+                final_predictions, predicted_solution, pre_adapted_solution, topk_cases, topk_labels, topk_acts = model(
+                    X_batch, query_case_ids=batch_ids[0] if batch_ids else None,
+                )
 
                 # ---- reuse your existing loss calculation (unchanged) ----
                 if task == "classification":
