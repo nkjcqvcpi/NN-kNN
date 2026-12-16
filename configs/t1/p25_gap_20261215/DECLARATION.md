@@ -176,3 +176,53 @@ run digits with `--device cuda` or after the others. `timing` prints per-task es
 - `ac_knnbias` changes only a uniform bias level under softmax (it cancels up to weight decay): a near-null arm by
   construction, kept as a check. The order's switch definition was followed.
 - One-switch effects are measured at one end each; interactions are visible only as the difference between the two ends.
+
+## 9. Added 2026-12-15 after the first batch: low temperature and the paper's loss from the ac end (`lowtau`)
+
+Status: **exploratory, our choice, not a PI decision.** Declared before any unit of these arms exists; no result of
+them is known. Purely additive: three new arms appended to the ladder; no existing arm, grid, unit key, unit config,
+reading or first-batch command line changes (`arms.json` keeps every earlier entry byte for byte; a test pins
+fingerprints of the 14 ladder arms' entries, unit keys and unit configs as committed in 3e02ead).
+
+What prompted it (first batch, exploratory, zebra / zebra_special, T1 protocol): with every switch at the P25 end the
+network reaches 1.000 / 0.975; the ac-like end reaches 0.873 / 0.627. From the ac end the single switch that helps most
+is `scale` (raw instead of standardised inputs, +0.13 / +0.21). From the P25 end switching only the loss to the
+class-mass NLL loses 0.44 / 0.37.
+
+Hypotheses (to be read descriptively, no decision rule):
+- **H-tau.** The ac end fails on standardised inputs because its temperature grid (lowest value 0.25) is too soft once
+  distances are of order 1; raw coordinates 0-100 act like a temperature about 30 times smaller. If so, the ac end on
+  standardised inputs with a much lower tau should recover most of what `ac_raw` gains.
+- **H-loss.** The class-mass NLL is the other cause. If so, replacing it with the paper's cross-entropy on raw class
+  sums should help from the ac end as well, on top of the lower tau or of raw inputs.
+
+Arms (ac origin: S in {1, 4}, lr in {1e-3, 1e-2}, batch 64, k fixed at 5 as on the whole ac side):
+
+| arm | switches (others at the ac end) | tau grid | configurations |
+|---|---|---|---|
+| `ac_lowtau` | none (= `ac_like`, standardised inputs) | {0.005, 0.01, 0.02, 0.05, 0.1} | 20 |
+| `ac_lowtau_ce` | `loss` = `ce_sums` (the paper's CrossEntropyLoss on raw class sums) | {0.005, 0.01, 0.02, 0.05, 0.1} | 20 |
+| `ac_raw_ce` | `scale` = `raw`, `loss` = `ce_sums` (two switches) | ac's {0.25, 0.5, 1, 2} | 16 |
+
+`ac_lowtau` tests H-tau alone, `ac_lowtau_ce` H-tau and H-loss together, `ac_raw_ce` H-loss on top of raw inputs (to be
+read against `ac_raw` and `ac_cesums`). The new tau grid does not overlap ac's, so no configuration of `ac_lowtau`
+equals one of `ac_like`; together they give a tau profile from 0.005 to 2 on standardised inputs. No paper-end
+counterpart is added: the paper network on standardised inputs is the existing `p25_standard` (its sigmoid slope
+8/A scales with the bias B computed in the model's coordinates, so it has no temperature knob to extend).
+
+56 configurations per task; 560 units per (task, protocol); same protocols, folds, seeds, epochs, patience, rules and
+readings as the ladder. Tasks: zebra and zebra_special first (`jobs --batch lowtau`: one line per task and protocol
+with the three arms), then the second-batch tasks (`jobs --batch second` now includes the three arms: one more grouped
+line per protocol for iris and wine, one line per arm and protocol for breast_cancer, balance and digits).
+
+Summary: a new section 8 (`lowtau.csv`, `lowtau_tau_profile.csv`): per reading and task, each new arm at its own
+selected configuration with its selected tau, and its difference to `ac_like`, `ac_raw`, `ac_cesums` and `p25` (each
+at its own selected configuration, selected tau shown), paired by fold / seed (mean, up/tie/down); and a tau profile
+for the main readings (per tau value the configuration over S and lr chosen by the reading's criterion, for `ac_like`,
+`ac_raw`, `ac_cesums` and the three new arms). The ladder sections list the new arms as extra rows where they iterate
+over every arm; `completeness.csv` gains a `batch` column (`ladder` / `lowtau`), and a task's summary counts the
+lowtau units as missing until they are run.
+
+Known limits: the comparison with `ac_like` and `ac_raw` mixes the tau grid change with each arm's own configuration
+choice (the tau profile shows each tau separately); `ac_raw_ce` changes two switches at once, so its difference to
+`ac_like` is not a one-switch effect (against `ac_raw` it is the loss switch, against `ac_cesums` the scale switch).

@@ -431,6 +431,101 @@
     "S4-k5-t2-lr0.001-b64",
     "S4-k5-t2-lr0.01-b64"
    ]
+  },
+  "ac_lowtau": {
+   "origin": "ac",
+   "spec": {
+    "act": "softmax",
+    "case_weight": "off",
+    "loss": "mass_nll",
+    "loo": "on",
+    "scale": "standard",
+    "bias_init": "ac"
+   },
+   "configurations": [
+    "S1-k5-t0.005-lr0.001-b64",
+    "S1-k5-t0.005-lr0.01-b64",
+    "S1-k5-t0.01-lr0.001-b64",
+    "S1-k5-t0.01-lr0.01-b64",
+    "S1-k5-t0.02-lr0.001-b64",
+    "S1-k5-t0.02-lr0.01-b64",
+    "S1-k5-t0.05-lr0.001-b64",
+    "S1-k5-t0.05-lr0.01-b64",
+    "S1-k5-t0.1-lr0.001-b64",
+    "S1-k5-t0.1-lr0.01-b64",
+    "S4-k5-t0.005-lr0.001-b64",
+    "S4-k5-t0.005-lr0.01-b64",
+    "S4-k5-t0.01-lr0.001-b64",
+    "S4-k5-t0.01-lr0.01-b64",
+    "S4-k5-t0.02-lr0.001-b64",
+    "S4-k5-t0.02-lr0.01-b64",
+    "S4-k5-t0.05-lr0.001-b64",
+    "S4-k5-t0.05-lr0.01-b64",
+    "S4-k5-t0.1-lr0.001-b64",
+    "S4-k5-t0.1-lr0.01-b64"
+   ]
+  },
+  "ac_lowtau_ce": {
+   "origin": "ac",
+   "spec": {
+    "act": "softmax",
+    "case_weight": "off",
+    "loss": "ce_sums",
+    "loo": "on",
+    "scale": "standard",
+    "bias_init": "ac"
+   },
+   "configurations": [
+    "S1-k5-t0.005-lr0.001-b64",
+    "S1-k5-t0.005-lr0.01-b64",
+    "S1-k5-t0.01-lr0.001-b64",
+    "S1-k5-t0.01-lr0.01-b64",
+    "S1-k5-t0.02-lr0.001-b64",
+    "S1-k5-t0.02-lr0.01-b64",
+    "S1-k5-t0.05-lr0.001-b64",
+    "S1-k5-t0.05-lr0.01-b64",
+    "S1-k5-t0.1-lr0.001-b64",
+    "S1-k5-t0.1-lr0.01-b64",
+    "S4-k5-t0.005-lr0.001-b64",
+    "S4-k5-t0.005-lr0.01-b64",
+    "S4-k5-t0.01-lr0.001-b64",
+    "S4-k5-t0.01-lr0.01-b64",
+    "S4-k5-t0.02-lr0.001-b64",
+    "S4-k5-t0.02-lr0.01-b64",
+    "S4-k5-t0.05-lr0.001-b64",
+    "S4-k5-t0.05-lr0.01-b64",
+    "S4-k5-t0.1-lr0.001-b64",
+    "S4-k5-t0.1-lr0.01-b64"
+   ]
+  },
+  "ac_raw_ce": {
+   "origin": "ac",
+   "spec": {
+    "act": "softmax",
+    "case_weight": "off",
+    "loss": "ce_sums",
+    "loo": "on",
+    "scale": "raw",
+    "bias_init": "ac"
+   },
+   "configurations": [
+    "S1-k5-t0.25-lr0.001-b64",
+    "S1-k5-t0.25-lr0.01-b64",
+    "S1-k5-t0.5-lr0.001-b64",
+    "S1-k5-t0.5-lr0.01-b64",
+    "S1-k5-t1-lr0.001-b64",
+    "S1-k5-t1-lr0.01-b64",
+    "S1-k5-t2-lr0.001-b64",
+    "S1-k5-t2-lr0.01-b64",
+    "S4-k5-t0.25-lr0.001-b64",
+    "S4-k5-t0.25-lr0.01-b64",
+    "S4-k5-t0.5-lr0.001-b64",
+    "S4-k5-t0.5-lr0.01-b64",
+    "S4-k5-t1-lr0.001-b64",
+    "S4-k5-t1-lr0.01-b64",
+    "S4-k5-t2-lr0.001-b64",
+    "S4-k5-t2-lr0.01-b64"
+   ]
   }
  },
  "tasks": {
@@ -608,6 +703,34 @@
    "test_acc",
    "test_acc",
    "max"
+  ]
+ },
+ "lowtau": {
+  "added": "2026-12-15, after the first batch (DECLARATION.md section 9)",
+  "arms": [
+   "ac_lowtau",
+   "ac_lowtau_ce",
+   "ac_raw_ce"
+  ],
+  "tau": [
+   0.005,
+   0.01,
+   0.02,
+   0.05,
+   0.1
+  ],
+  "tau_arms": [
+   "ac_lowtau",
+   "ac_lowtau_ce"
+  ],
+  "tasks": [
+   "zebra",
+   "zebra_special",
+   "iris",
+   "wine",
+   "breast_cancer",
+   "balance",
+   "digits"
   ]
  }
 }

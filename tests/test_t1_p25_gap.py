@@ -387,14 +387,16 @@ def test_training_trackers_equal_the_rules_applied_to_the_curve():
 
 
 def test_arm_ladder_and_grids():
-    assert set(gap.ARMS) == {"p25", "ac_like", *gap.FLIP_FROM_P25.values(), *gap.FLIP_FROM_AC.values()}
-    for arm, (origin, spec) in gap.ARMS.items():
+    assert set(gap.LADDER) == {"p25", "ac_like", *gap.FLIP_FROM_P25.values(), *gap.FLIP_FROM_AC.values()}
+    assert set(gap.ARMS) == set(gap.LADDER) | set(gap.LOWTAU_ARMS)
+    for arm in gap.LADDER:
+        origin, spec = gap.ARMS[arm]
         start = p25.P25_END if origin == "p25" else p25.AC_END
         diff = {k for k in spec if spec[k] != start[k]}
         assert len(diff) == (0 if arm in ("p25", "ac_like") else 1)
     assert len(gap.arm_grid("p25")) == 16 and len(gap.arm_grid("ac_like")) == 16
     assert len(gap.arm_grid("p25_softmax")) == 32 and len(gap.arm_grid("ac_sigmoid")) == 4
-    assert sum(len(gap.arm_grid(a)) for a in gap.ARMS) == 220
+    assert sum(len(gap.arm_grid(a)) for a in gap.LADDER) == 220
     # batch 100 (config) and 32 (the authors' recorded run) on the P25 side, ac's 64 on the ac side
     for arm, (origin, _) in gap.ARMS.items():
         assert {p["batch"] for p in gap.arm_grid(arm)} == ({100, 32} if origin == "p25" else {64})
@@ -409,8 +411,119 @@ def test_arms_json_matches_the_tool():
 def test_job_lines():
     lines = gap.job_lines("p25_gap_20261215_r760", "first")
     assert len(lines) == 2 * 2 * 2 + 1 and lines[-1].endswith("summarize --study p25_gap_20261215_r760")
+    assert not any(a in line for line in lines for a in gap.LOWTAU_ARMS)  # the first batch as it ran
     second = gap.job_lines("p25_gap_20261215_r760", "second")
     assert sum("--tasks digits" in line for line in second) == 2 * len(gap.ARMS)
+    lowtau_group = "--arm " + " ".join(gap.LOWTAU_ARMS)
+    for task in ("iris", "wine"):  # cheap: one more grouped line per protocol
+        assert sum(f"--tasks {task} " in line and line.endswith(lowtau_group) for line in second) == 2
+    for task in ("breast_cancer", "balance", "digits"):
+        for arm in gap.LOWTAU_ARMS:
+            assert sum(f"--tasks {task} " in line and line.endswith(f"--arm {arm}") for line in second) == 2
+    lowtau = gap.job_lines("p25_gap_20261215_r760", "lowtau")
+    assert len(lowtau) == 2 * 2 + 1 and all(line.endswith(lowtau_group) for line in lowtau[:-1])
+    assert {line.split("--tasks ")[1].split()[0] for line in lowtau[:-1]} == {"zebra", "zebra_special"}
+    everything = gap.job_lines("p25_gap_20261215_r760", "all")
+    assert everything == lines[:-1] + lowtau[:-1] + second
+
+
+# ----------------------------------------------------------------------------- lowtau arms (added 2026-12-15)
+
+# fingerprints of the 14 ladder arms as committed in 3e02ead (before the lowtau arms): their arms.json entries, and
+# every unit key and unit config (both protocols, one split, a fixed data digest)
+LADDER_ARMS_SHA = "7f8e779dd13b34b8a8d83c80ca5882403bb38bf261ad4797b7855f53ec74c532"
+LADDER_UNITS_SHA = "054931db405bd62c1a0886ff340e64794ffe91df8aa302ad28a19d58275b6573"
+LADDER_ORDER = ("p25", "p25_softmax", "p25_nocw", "p25_massnll", "p25_loo", "p25_standard", "p25_acbias",
+                "ac_like", "ac_sigmoid", "ac_cw", "ac_cesums", "ac_noloo", "ac_raw", "ac_knnbias")
+
+
+def test_ladder_arms_unchanged_against_the_committed_arms_json():
+    import hashlib
+    assert set(gap.LADDER) == set(LADDER_ORDER)
+    doc = json.loads((gap.PACK / "arms.json").read_text())
+    entries = {a: doc["arms"][a] for a in LADDER_ORDER}
+    assert hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest() == LADDER_ARMS_SHA
+    # the ladder entries come first, in their original order; the lowtau arms are appended
+    assert list(doc["arms"]) == list(gap.LADDER) + list(gap.LOWTAU_ARMS)
+    h = hashlib.sha256()
+    for arm in LADDER_ORDER:
+        for params in gap.arm_grid(arm):
+            for protocol, split in (("paper", 3), ("t1", 51)):
+                k = gap.unit_key("S", protocol, "zebra", arm, gap.cid(params), split)
+                c = gap.unit_config("S", protocol, "zebra", arm, params, split, "d" * 64, gap.EPOCHS[protocol],
+                                    gap.PATIENCE)
+                h.update(json.dumps([k.run_id, str(k), c], sort_keys=True, default=str).encode())
+    assert h.hexdigest() == LADDER_UNITS_SHA
+
+
+def test_lowtau_arms_and_grids():
+    assert gap.LOWTAU_TAU == (0.005, 0.01, 0.02, 0.05, 0.1)
+    assert gap.ARMS["ac_lowtau"] == ("ac", p25.AC_END)
+    assert gap.ARMS["ac_lowtau_ce"] == ("ac", {**p25.AC_END, "loss": "ce_sums"})
+    assert gap.ARMS["ac_raw_ce"] == ("ac", {**p25.AC_END, "loss": "ce_sums", "scale": "raw"})
+    like = gap.arm_grid("ac_like")
+    for arm in ("ac_lowtau", "ac_lowtau_ce"):
+        g = gap.arm_grid(arm)
+        assert len(g) == 2 * 5 * 2
+        assert {p["tau"] for p in g} == set(gap.LOWTAU_TAU)
+        assert {(p["S"], p["lr"], p["batch"], p["k"]) for p in g} == {(p["S"], p["lr"], p["batch"], p["k"]) for p in like}
+        assert not {gap.cid(p) for p in g} & {gap.cid(p) for p in like}
+    assert gap.arm_grid("ac_raw_ce") == like
+    for arm in gap.LOWTAU_ARMS:
+        assert gap.active_hparams(arm) == ("S", "lr", "batch", "tau")
+        # the lowest tau with raw-scale distances: forward pass and loss stay finite
+        X, y = torch.rand(12, 2) * 100, torch.arange(12) % 2
+        net = p25.P25Net(X, y, 2, gap.ARMS[arm][1], S=1, k=5, tau=min(gap.LOWTAU_TAU), seed=0)
+        sums = net(X[:4])
+        assert torch.isfinite(sums).all() and torch.isfinite(net.loss(sums, y[:4]))
+
+
+def test_lowtau_summary_section_on_synthetic_units(tmp_path, monkeypatch):
+    _runs(tmp_path, monkeypatch)
+    study = "p25lowtau"
+    units = [  # (arm, params, test accuracy on f0, f1), paper protocol, zebra, full variant only
+        ("ac_like", _cfg("ac_like", S=1, lr=1e-2, tau=0.25), 0.6, 0.7),
+        ("ac_raw", _cfg("ac_raw", S=1, lr=1e-2, tau=0.5), 0.8, 0.8),
+        ("ac_cesums", _cfg("ac_cesums", S=1, lr=1e-2, tau=0.25), 0.5, 0.5),
+        ("p25", _cfg("p25", S=4, k=5, lr=1e-2, batch=100), 1.0, 1.0),
+        ("ac_lowtau", _cfg("ac_lowtau", S=1, lr=1e-2, tau=0.01), 0.9, 1.0),
+        ("ac_lowtau", _cfg("ac_lowtau", S=1, lr=1e-2, tau=0.1), 0.7, 0.7),
+        ("ac_lowtau", _cfg("ac_lowtau", S=4, lr=1e-2, tau=0.1), 0.8, 0.7),
+        ("ac_lowtau_ce", _cfg("ac_lowtau_ce", S=1, lr=1e-3, tau=0.005), 1.0, 1.0),
+    ]
+    for arm, params, a0, a1 in units:
+        for split, acc in ((0, a0), (1, a1)):
+            variants = {"full": dict(rules={"test_acc": _rule(acc), "test_acc_p100": _rule(acc)}, epochs_run=9)}
+            _write_fake_unit(study, "paper", "zebra", arm, params, split, variants)
+    out, missing = gap.summarize(study, tmp_path / "out")
+    assert missing > 0
+    import csv
+    text = (out / "summary.md").read_text()
+    assert "## 8. Low temperature and the paper's loss from the ac end" in text and "8b. Tau profile" in text
+    rows = [r for r in csv.DictReader((out / "lowtau.csv").open()) if r["reading"] == "paper_i"]
+    got = {(r["arm"], r["reference"]): r for r in rows}
+    assert {a for a, _ in got} == {"ac_lowtau", "ac_lowtau_ce"}  # ac_raw_ce has no unit
+    r = got[("ac_lowtau", "ac_like")]
+    assert r["arm_tau"] == "0.01" and r["reference_tau"] == "0.25"
+    assert float(r["arm_mean"]) == pytest.approx(0.95) and float(r["diff_mean"]) == pytest.approx(0.95 - 0.65)
+    assert (int(r["diff_up"]), int(r["diff_tie"]), int(r["diff_down"])) == (2, 0, 0)
+    r = got[("ac_lowtau", "ac_raw")]
+    assert r["reference_tau"] == "0.5" and float(r["diff_mean"]) == pytest.approx(0.15)
+    r = got[("ac_lowtau", "p25")]
+    assert r["reference_tau"] == "-" and float(r["diff_mean"]) == pytest.approx(-0.05)
+    assert (int(r["diff_up"]), int(r["diff_tie"]), int(r["diff_down"])) == (0, 1, 1)
+    r = got[("ac_lowtau_ce", "ac_cesums")]
+    assert r["arm_tau"] == "0.005" and float(r["diff_mean"]) == pytest.approx(0.5)
+    prof = {(r["arm"], float(r["tau"])): r for r in csv.DictReader((out / "lowtau_tau_profile.csv").open())
+            if r["reading"] == "paper_i"}
+    # tau 0.1: S4 (0.75) beats S1 (0.70); tau 0.01: the only configuration
+    assert float(prof[("ac_lowtau", 0.1)]["mean"]) == pytest.approx(0.75)
+    assert prof[("ac_lowtau", 0.1)]["cid"] == gap.cid(_cfg("ac_lowtau", S=4, lr=1e-2, tau=0.1))
+    assert float(prof[("ac_lowtau", 0.01)]["mean"]) == pytest.approx(0.95)
+    assert float(prof[("ac_like", 0.25)]["mean"]) == pytest.approx(0.65)
+    comp = list(csv.DictReader((out / "completeness.csv").open()))
+    assert {r["batch"] for r in comp if r["arm"] in gap.LOWTAU_ARMS} == {"lowtau"}
+    assert {r["batch"] for r in comp if r["arm"] in gap.LADDER} == {"ladder"}
 
 
 def _runs(tmp_path, monkeypatch):

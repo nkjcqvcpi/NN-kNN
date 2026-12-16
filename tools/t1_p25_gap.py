@@ -9,10 +9,13 @@ existed). A diagnostic: every number it produces is descriptive. Model: ``model/
         train and record every (arm, task, configuration, fold/seed) unit under runs/t1/S/<protocol>/<task>/<arm>/
         <cid>/<f<fold>|s<seed>>; a complete unit is skipped (never retrained), a unit complete with another config
         fails (ConfigMismatchError).
-    python tools/t1_p25_gap.py jobs --study S [--batch first|second|all] [--device cpu]
+    python tools/t1_p25_gap.py jobs --study S [--batch first|lowtau|second|all] [--device cpu]
         print the runner command lines in order: per (task, protocol) the arms; the cheap tasks (zebra, zebra_special,
         iris, wine) are grouped into two lines per (task, protocol) (the arms on the P25 side, the arms on the ac
-        side), the others get one line per (arm, task, protocol); then the summary.
+        side), the others get one line per (arm, task, protocol); then the summary. ``lowtau`` (added 2026-12-15 after
+        the first batch): the three arms ac_lowtau, ac_lowtau_ce, ac_raw_ce on zebra and zebra_special, one line per
+        (task, protocol); ``second`` includes them (one more grouped line for iris and wine, one line per arm for the
+        others).
     python tools/t1_p25_gap.py timing [--tasks T..] [--epochs 20] [--assume-epochs 150]
         time a few epochs of one P25 and one ac configuration per task (paper protocol, fold 0, nothing recorded)
         and print the estimated CPU hours per task and batch.
@@ -92,6 +95,17 @@ for _sw, _name in FLIP_FROM_AC.items():
     ARMS[_name] = ("ac", {**p25.AC_END, _sw: p25.P25_END[_sw]})
 P25_SIDE = ("p25",) + tuple(FLIP_FROM_P25.values())
 AC_SIDE = ("ac_like",) + tuple(FLIP_FROM_AC.values())
+LADDER = tuple(ARMS)  # the 14 arms of the first batch; their entries, grids and unit keys never change
+
+# Added 2026-12-15 after the first batch (DECLARATION.md section 9), appended so that no ladder arm changes.
+# H-tau: ac's tau grid (lowest 0.25) is too soft on standardised inputs; H-loss: the class-mass NLL is the other cause.
+LOWTAU_TAU = (0.005, 0.01, 0.02, 0.05, 0.1)
+LOWTAU_ARMS = ("ac_lowtau", "ac_lowtau_ce", "ac_raw_ce")
+ARMS["ac_lowtau"] = ("ac", dict(p25.AC_END))
+ARMS["ac_lowtau_ce"] = ("ac", {**p25.AC_END, "loss": p25.P25_END["loss"]})
+ARMS["ac_raw_ce"] = ("ac", {**p25.AC_END, "scale": p25.P25_END["scale"], "loss": p25.P25_END["loss"]})
+ARM_TAU = {"ac_lowtau": LOWTAU_TAU, "ac_lowtau_ce": LOWTAU_TAU}  # every other softmax arm: AC_HP["tau"]
+LOWTAU_REFERENCE = ("ac_like", "ac_raw", "ac_cesums", "p25")
 
 # Paper Table 2 (IJCAI-25), NN-kNN accuracy mean (sd) by (task, w = S, k)
 PAPER_TABLE2 = {
@@ -154,7 +168,7 @@ def arm_grid(arm: str) -> list[dict]:
     hp = P25_HP if origin == "p25" else AC_HP
     active = active_hparams(arm)
     ks = P25_HP["k"] if "k" in active else (FIXED_K,)
-    taus = AC_HP["tau"] if "tau" in active else (FIXED_TAU,)
+    taus = ARM_TAU.get(arm, AC_HP["tau"]) if "tau" in active else (FIXED_TAU,)
     return [dict(S=S, k=k, tau=tau, lr=lr, batch=b)
             for S, k, tau, lr, b in itertools.product(hp["S"], ks, taus, hp["lr"], hp["batch"])]
 
@@ -176,7 +190,10 @@ def arms_document() -> dict:
                 rules={name: dict(stream=r[0], metric=r[1], mode=r[2], patience=p25.rule_patience(name, PATIENCE))
                        for name, r in p25.RULES.items()},
                 variant_rules={f"{p}/{v}": list(r) for (p, v), r in VARIANT_RULES.items()},
-                readings={k: list(v) for k, v in READINGS.items()})
+                readings={k: list(v) for k, v in READINGS.items()},
+                lowtau=dict(added="2026-12-15, after the first batch (DECLARATION.md section 9)",
+                            arms=list(LOWTAU_ARMS), tau=list(LOWTAU_TAU),
+                            tau_arms=sorted(ARM_TAU), tasks=list(FIRST_BATCH) + list(SECOND_BATCH)))
 
 
 # ----------------------------------------------------------------------------- data
@@ -392,14 +409,22 @@ def cmd_run(args) -> int:
 
 
 def job_lines(study: str, batch: str = "all", device: str = "cpu") -> list[str]:
-    tasks = {"first": FIRST_BATCH, "second": SECOND_BATCH, "all": TASKS}[batch]
+    """``first``: the ladder on the first-batch tasks (unchanged since it ran); ``lowtau``: the lowtau arms on the
+    first-batch tasks; ``second``: the ladder and the lowtau arms on the second-batch tasks; ``all``: the three."""
     base = f"python tools/t1_p25_gap.py run --study {study} --device {device}"
+    plan = {"first": [(FIRST_BATCH, LADDER)], "lowtau": [(FIRST_BATCH, LOWTAU_ARMS)],
+            "second": [(SECOND_BATCH, tuple(ARMS))]}
+    plan["all"] = plan["first"] + plan["lowtau"] + plan["second"]
     lines = []
-    for task in tasks:
-        for protocol in PROTOCOLS:
-            groups = [P25_SIDE, AC_SIDE] if task in CHEAP else [(a,) for a in ARMS]
-            for g in groups:
-                lines.append(f"{base} --protocol {protocol} --tasks {task} --arm {' '.join(g)}")
+    for tasks, arms in plan[batch]:
+        for task in tasks:
+            for protocol in PROTOCOLS:
+                if task in CHEAP:
+                    groups = [g for g in (P25_SIDE, AC_SIDE, LOWTAU_ARMS) if set(g) <= set(arms)]
+                else:
+                    groups = [(a,) for a in arms]
+                for g in groups:
+                    lines.append(f"{base} --protocol {protocol} --tasks {task} --arm {' '.join(g)}")
     lines.append(f"python tools/t1_p25_gap.py summarize --study {study}")
     return lines
 
@@ -497,7 +522,8 @@ def completeness(idx: dict) -> tuple[list[dict], int]:
             got = idx.get((protocol, task, arm), {})
             exp = len(arm_grid(arm)) * len(expected_splits(protocol))
             have = sum(1 for c in (cid(p) for p in arm_grid(arm)) for s in expected_splits(protocol) if s in got.get(c, {}))
-            rows.append(dict(protocol=protocol, task=task, arm=arm, expected=exp, complete=have, missing=exp - have))
+            rows.append(dict(protocol=protocol, task=task, arm=arm, batch="lowtau" if arm in LOWTAU_ARMS else "ladder",
+                             expected=exp, complete=have, missing=exp - have))
             missing_total += exp - have
     return rows, missing_total
 
@@ -528,15 +554,16 @@ def select_config(per_cid: dict, variant: str, rule: str, criterion: str, mode: 
     return best_c
 
 
-def reading_values(idx: dict, protocol: str, task: str, arm: str, reading: str) -> dict | None:
-    """Selected configuration and its per-split test accuracies under ``reading``."""
+def reading_values(idx: dict, protocol: str, task: str, arm: str, reading: str, only=None) -> dict | None:
+    """Selected configuration and its per-split test accuracies under ``reading`` (``only``: a predicate on the
+    configuration's parameters restricting the candidates)."""
     p, variant, rule, criterion, mode = READINGS[reading]
     if p != protocol or (protocol, task, arm) not in idx:
         return None
     per_cid = idx[(protocol, task, arm)]
     present = {s for u in per_cid.values() for s in u}
     use = [s for s in expected_splits(protocol) if s in present]  # a partial run (fewer folds/seeds) reads what exists
-    order = [cid(pp) for pp in arm_grid(arm)]
+    order = [cid(pp) for pp in arm_grid(arm) if only is None or only(pp)]
     c = select_config(per_cid, variant, rule, criterion, mode, order, use)
     if c is None:
         return None
@@ -844,6 +871,8 @@ def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int
                 md.append(f"| {s} | {', '.join(fmt(x, 2) for x in xs)} | {gl.get('dominant_pattern_counts')} | "
                           f"{gr.get('dominant_pattern_counts')} | {fmt(wl, 2)} | {fmt(wr, 2)} |")
             md.append("")
+    lt_rows, prof_rows, lt_md = lowtau_section(idx, tasks)
+    md += lt_md
     md += ["## 7. Completeness", "", f"{sum(r['complete'] for r in comp)} of {sum(r['expected'] for r in comp)} "
            f"expected units complete over the tasks that have any unit ({', '.join(tasks) or 'none'}).", ""]
     write_csv(out / "arms.csv", arm_rows)
@@ -855,8 +884,87 @@ def summarize(study: str, out: Path | None = None, root=None) -> tuple[Path, int
     write_csv(out / "mechanical_reading.csv", mech_rows)
     write_csv(out / "patterns.csv", pat_rows)
     write_csv(out / "completeness.csv", comp)
+    write_csv(out / "lowtau.csv", lt_rows)
+    write_csv(out / "lowtau_tau_profile.csv", prof_rows)
     (out / "summary.md").write_text("\n".join(md) + "\n")
     return out, missing
+
+
+def params_of(arm: str, c: str) -> dict:
+    return next(p for p in arm_grid(arm) if cid(p) == c)
+
+
+def tau_cell(arm: str, c: str) -> str:
+    return f"{params_of(arm, c)['tau']:g}" if "tau" in active_hparams(arm) else "-"
+
+
+DIFF_KEYS = ("mean", "sd", "min", "max", "n", "up", "tie", "down")  # the fields of paired()
+
+
+def lowtau_section(idx: dict, tasks: list[str]) -> tuple[list[dict], list[dict], list[str]]:
+    """Section 8 (DECLARATION.md section 9): the lowtau arms against ac_like, ac_raw, ac_cesums and p25, each arm at
+    its own selected configuration, paired by fold / seed, with the selected tau; and a tau profile (per tau value the
+    best configuration over S and lr by the reading's criterion)."""
+    rows, prof, md = [], [], []
+    have = [t for t in tasks if any((p, t, a) in idx for p in PROTOCOLS for a in LOWTAU_ARMS)]
+    if not have:
+        return rows, prof, md
+    md += ["## 8. Low temperature and the paper's loss from the ac end (lowtau batch; H-tau, H-loss)", "",
+           "`ac_lowtau` = ac_like with tau in {" + ", ".join(f"{t:g}" for t in LOWTAU_TAU) + "}; `ac_lowtau_ce` = the "
+           "same tau grid with the paper's cross-entropy on raw class sums; `ac_raw_ce` = ac end with raw inputs and the "
+           "paper's loss, ac's tau grid. Each arm at its own selected configuration (selected tau in brackets); diff = "
+           "lowtau arm minus reference, mean over the common folds / seeds, up/tie/down. Descriptive.", ""]
+    for reading in READINGS:
+        protocol = READINGS[reading][0]
+        block = []
+        for task in have:
+            refs = {a: reading_values(idx, protocol, task, a, reading) for a in LOWTAU_REFERENCE}
+            for arm in LOWTAU_ARMS:
+                b = reading_values(idx, protocol, task, arm, reading)
+                if b is None:
+                    continue
+                cells = []
+                for ref in LOWTAU_REFERENCE:
+                    a = refs[ref]
+                    d = paired(a, b) if a is not None else None
+                    rows.append(dict(reading=reading, task=task, arm=arm, arm_cid=b["cid"], arm_tau=tau_cell(arm, b["cid"]),
+                                     arm_mean=b["mean"], arm_sd=b["sd"], reference=ref,
+                                     reference_cid=None if a is None else a["cid"],
+                                     reference_tau=None if a is None else tau_cell(ref, a["cid"]),
+                                     reference_mean=None if a is None else a["mean"],
+                                     **{f"diff_{k}": None if d is None else d[k] for k in DIFF_KEYS}))
+                    cells.append("-" if d is None else f"{fmt(a['mean'])} [{tau_cell(ref, a['cid'])}]: {fmt(d['mean'])} "
+                                                       f"{d['up']}/{d['tie']}/{d['down']}")
+                block.append(f"| {task} | {arm} | {fmt(b['mean'])} ({fmt(b['sd'])}) [{tau_cell(arm, b['cid'])}] | "
+                             + " | ".join(cells) + " |")
+        if block:
+            md += [f"### {reading}", "", "| task | arm | acc (sd) [tau] | " + " | ".join(
+                f"vs {r}: acc [tau]: diff up/tie/down" for r in LOWTAU_REFERENCE) + " |",
+                   "|---|---|---|" + "---|" * len(LOWTAU_REFERENCE), *block, ""]
+    md += ["### 8b. Tau profile (main readings)", "",
+           "Per tau value: the configuration over S and lr chosen by the reading's criterion among that tau's "
+           "configurations, its mean test accuracy (sd). `ac_like` and `ac_raw` use ac's grid, the lowtau arms theirs.", ""]
+    prof_arms = ("ac_like", "ac_raw", "ac_cesums") + LOWTAU_ARMS
+    for reading in MAIN_READINGS:
+        protocol = READINGS[reading][0]
+        block = []
+        for task in have:
+            for arm in prof_arms:
+                if "tau" not in active_hparams(arm):
+                    continue
+                cells = []
+                for tau in sorted({p["tau"] for p in arm_grid(arm)}):
+                    r = reading_values(idx, protocol, task, arm, reading, only=lambda p, t=tau: p["tau"] == t)
+                    if r is None:
+                        continue
+                    prof.append(dict(reading=reading, task=task, arm=arm, tau=tau, cid=r["cid"], mean=r["mean"],
+                                     sd=r["sd"], n=r["n"]))
+                    cells.append(f"{tau:g}: {fmt(r['mean'])} ({fmt(r['sd'])})")
+                if cells:
+                    block.append(f"| {task} | {arm} | " + "; ".join(cells) + " |")
+        if block:
+            md += [f"#### {reading}", "", "| task | arm | tau: acc (sd) |", "|---|---|---|", *block, ""]
+    return rows, prof, md
 
 
 def write_csv(path: Path, rows: list[dict]) -> None:
@@ -895,7 +1003,7 @@ def main(argv=None) -> int:
     r.add_argument("--patience", type=int, default=PATIENCE)
     j = sub.add_parser("jobs")
     j.add_argument("--study", default=DEFAULT_STUDY)
-    j.add_argument("--batch", default="all", choices=("first", "second", "all"))
+    j.add_argument("--batch", default="all", choices=("first", "lowtau", "second", "all"))
     j.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
     t = sub.add_parser("timing")
     t.add_argument("--tasks", nargs="+", default=list(TASKS))
