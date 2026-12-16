@@ -2,6 +2,8 @@
 
 15 December 2026
 
+**AC-Audit** (`ac_audit`) is our name for the audited all-case NN-kNN with ID-only leave-one-out. It uses positive normalized feature weights, case-specific mixing, all-case softmax and a centered case-bias penalty. Classification uses log-space loss. Regression uses the audited locality penalty. The existing implementation and run records use `nnknn_aa_all_i`. The name refers to the model, independent of the tuning grid or prediction averaging.
+
 ## 1. Allow zero-distance neighbors from distinct cases
 
 **Decision.** During leave-one-out training, use the stable case ID to exclude the query itself. A different case remains eligible even at zero or near-zero learned distance. This supersedes the [December 3 audit's recommendation](nnknn_math_technical_audit_2026-12-03.md#leave-one-out-during-training) to also exclude every case with distance below `1e-8`. Other retrieval filters still apply.
@@ -84,6 +86,8 @@ The [original all-case grid][ac-grid] started at 0.25. The recorded `ac` configu
 
 For the temperature check, hold the leave-one-out rule fixed first. Then repeat with the distance cutoff on identical splits. Report per-seed errors and predicted class counts so a run that always predicts the same class is easy to spot.
 
+The [Zebra retest in Section 9](#9-zebra-retest-with-ac-audit) found that the learning rate mattered at low temperature. The matched cutoff check gave identical predictions.
+
 ## 5. How the retrieval model progressed from `ac` to `be`
 
 The [main sequence of experiments][model-line] followed four steps. The `acft` audit was a separate comparison.
@@ -133,6 +137,87 @@ Start with 8 and 16 patterns to match the member counts in `be`. Include a one-p
 
 Compare single configurations first, without top-five averaging. Report paired test errors, results with and without Zebra, and training and inference cost. These two experiments would test whether additional glocal patterns help and whether separate votes add further value. The existing `be` results leave both questions open.
 
+## 9. Zebra retest with AC-Audit
+
+**The best single model selected on validation data matched the recorded `be_eval_top5` accuracy on both Zebra tasks.** The same selection procedure repeated those scores on three additional seeds. The two models used different validation protocols, so this result only addresses Zebra. The matched 29-task comparison in Section 2 remains open.
+
+| Model or procedure | Zebra (a), seeds 50–52 | Zebra (b), seeds 50–52 | Zebra (a), seeds 53–55 | Zebra (b), seeds 53–55 |
+| --- | ---: | ---: | ---: | ---: |
+| Recorded `ac` | 66.67% | 61.36% | — | — |
+| Recorded `be_eval_top5` | 100.00% | 98.48% | — | — |
+| Audited ID-only model, original audit settings | 78.79% | 68.18% | 62.12% | 68.94% |
+| Audited ID-only model, validation winner | **100.00%** | **98.48%** | **100.00%** | **98.48%** |
+| Audited ID-only model, mean of top five | 100.00% | 96.97% | 100.00% | 99.24% |
+
+The single winners made **0 errors in 132 predictions** on (a) and **4 in 264** on (b). In seed order 50–55, the error counts on (b) were 0, 2, 0, 1, 1 and 0. The five-model average made five errors on (b) across the same six seeds.
+
+### What changed the outcome
+
+- **Learning rate at low temperature.** With four sets and temperature 0.05, increasing the case and glocal learning rates together from 0.01 to 0.05 raised accuracy from 68.18% to 89.39% on (a) and from 69.70% to 97.35% on (b) across six seeds. The bias penalty stayed fixed. At the lower rate, validation selected epoch 1 on five of the six (b) runs. At the higher rate, the selected epochs ranged from 71 to 278. Lowering temperature alone was unreliable.
+- **Feature weights.** All 12 validation winners used **four sets and temperature 0.05**. The selected learning rate was 0.05 or 0.1. Holding temperature and learning rate at 0.05 and the centered bias penalty at 100, Zebra (b) accuracy was 95.08% with 4 sets, 92.42% with 16 and 90.53% with 32. The mean share of feature weight on the coordinate defining the stripe fell from about 81% to 76% to 72%. This diagnostic used the generator's known axes only after training. These sets were mixed before retrieval. The independent votes in Section 8 remain untested.
+- **Zero-distance neighbors.** For each winner, a paired training run restored the old distance cutoff with all other settings fixed. It excluded zero additional training pairs in all 12 runs. All test probabilities were identical. The ID-only rule preserves valid matches, but it did not explain the Zebra recovery.
+
+### How to reproduce the check
+
+Study `zq15` used the existing `nnknn_aa_all_i` family on the `neural-cbr` branch. It uses the full classification audit settings with ID-only leave-one-out, positive normalized glocal weights, all-case softmax, log-space loss and a centered case-bias penalty. The original audit settings used four sets, temperature 0.25, learning rate 0.01 and penalty 1 for (a) or 10 for (b).
+
+The exploratory search used raw standardized inputs, 60/20/20 splits, 300 epochs maximum and patience 40. The grid grew during validation checks, including development seeds 20–21. For each task and seed, the final 32 candidates were ranked by validation errors, then validation log loss and declared order. Early stopping and ranking used the same validation rows. The test scores were read only after selection. Seeds 53–55 used the fixed procedure after the first comparison. Each seed changes both the generated examples and the split.
+
+The run used the local Windows CPU because r760 was unavailable. From the `neural-cbr` worktree, run the first command for each task (`zebra`, `zebra_special`) and each seed (50–55). The second reads the saved predictions for both tasks. Completed fits are reused.
+
+```sh
+uv run --project ../main --no-sync python tools/t1_zebra_quick.py --study zq15 --task zebra --seed 50 --evaluate
+uv run --project ../main --no-sync python tools/t1_zebra_quick.py --study zq15 --summary 50 51 52 53 54 55
+```
+
+## 10. AC-Audit on Wine and Yacht
+
+**AC-Audit improved Yacht regression after tuning. Wine gave mixed results.** We chose these two tasks because [recorded AC trailed BE on both][wy-reference]. We ran AC again with the same search as AC-Audit to measure how much of the improvement was also available to the original model.
+
+### Six-seed results
+
+Each cell shows test errors for Wine or mean standardized RMSE for Yacht. Lower is better. The reference rows use each model's earlier settings, rerun locally on all six seeds.
+
+| Search or selection rule | Wine, AC | Wine, AC-Audit | Yacht, AC | Yacht, AC-Audit |
+| --- | ---: | ---: | ---: | ---: |
+| Reference configuration | 7 / 216 | 6 / 216 | 0.14751 | 0.16792 |
+| Tune learning rate and set count only, temperature 0.5 | 6 / 216 | **5 / 216** | 0.10069 | 0.14105 |
+| Broader search restricted to one glocal set | 7 / 216 | 10 / 216 | 0.09425 | 0.08332 |
+| Broader search, single validation winner | 6 / 216 | 10 / 216 | 0.09566 | 0.08412 |
+| Broader search, average of five validation winners | **4 / 216** | 7 / 216 | **0.09226** | **0.07858** |
+
+**Yacht.** Averaging five AC-Audit models reduced RMSE by 46.7% relative to the AC reference and by 14.8% relative to equally tuned AC. The latter comparison favored AC-Audit on four of six seeds. Seed 54 contributed 58% of the total difference. Excluding it reduced the advantage to 9.5%.
+
+Every single AC-Audit winner used learning rate 0.1. Five of six used an MLP encoder and four glocal sets. Allowing more sets gave no clear gain over the one-set search. With raw inputs and temperature fixed at 0.5, searching just the learning rate and number of sets yielded 0.14105. The broader search allowed both the representation and temperature to change, so we cannot assign the improvement to either change alone.
+
+**Wine.** AC-Audit's best observed rule kept the MLP and temperature 0.5, then searched learning rate and set count. It made five mistakes, one more than AC's top-five average. The broader AC-Audit search found a model with perfect validation accuracy on five of six splits but made ten test errors overall. A 36-row validation set gives very little information for choosing among 37 settings. This makes the result sensitive to which examples land in validation.
+
+### Did the result repeat?
+
+| Test | Seeds 50–52 | Additional seeds 53–55 |
+| --- | ---: | ---: |
+| Wine, AC top five | 1 / 108 | 3 / 108 |
+| Wine, AC-Audit top five | 2 / 108 | 5 / 108 |
+| Yacht, AC top five | 0.08545 | 0.09907 |
+| Yacht, AC-Audit top five | 0.07444 | 0.08272 |
+
+For context, the recorded BE results on seeds 50–52 were zero errors on Wine and 0.0789 RMSE on Yacht. BE used a different validation protocol. Its results are a historical reference only. These exploratory tests cover two selected datasets and do not establish superiority across the benchmark.
+
+### What was held constant
+
+Study `wy15` used the original evaluation seeds 50–52, then repeated the search on seeds 53–55. Both models used the same 60/20/20 splits, train-only standardization, candidate settings, 300-epoch limit and patience of 40. For each task and seed we ranked candidates by validation error, breaking ties by validation loss. We used the same validation rows for early stopping and selection. Test scoring used saved models after selection. Wine scores count test mistakes. Yacht scores average the per-seed RMSE in units of the training target standard deviation. The same source rows can recur across seeds.
+
+The grid crossed learning rates 0.01, 0.05 and 0.1 with 1, 4 and 16 glocal sets, temperatures 0.05 and 0.5, and raw inputs or a learned MLP representation. Case and glocal learning rates moved together. The MLP rate was one tenth as large. This gave 36 settings per model on Yacht. Wine included one additional setting from the recorded AC run. AC-Audit retained the audit's centered bias penalty of 10 for Wine and 0.1 for Yacht, plus the audited locality penalty of 0.1 on Yacht. The five-model average used class probabilities for Wine and predicted values for Yacht.
+
+We ran on the local Windows CPU because r760 was unavailable. From the `neural-cbr` worktree, repeat the first two commands for each task (`wine`, `yacht`) and seed (50–55). The summary checks the reported errors against the stored predictions.
+
+```sh
+uv run --project ../main --no-sync python tools/t1_ac_search.py --study wy15 --task wine --seed 50 --fit both
+uv run --project ../main --no-sync python tools/t1_ac_search.py --study wy15 --task wine --seed 50 --score
+uv run --project ../main --no-sync python tools/t1_ac_search.py --study wy15 --summary 50 51 52 53 54 55
+```
+
+[wy-reference]: https://github.com/nkjcqvcpi/NN-kNN/blob/f35f82cf84d732afd767dbe85459844e150835e2/reports/2026-12-15-ac-to-be-model-line.md#L864-L894
 [audit-configs]: https://github.com/nkjcqvcpi/NN-kNN/tree/f35f82cf84d732afd767dbe85459844e150835e2/configs/t1/allcase_fix_20261206
 [be-configs]: https://github.com/nkjcqvcpi/NN-kNN/blob/f35f82cf84d732afd767dbe85459844e150835e2/configs/t1/sota_gap_20261213/stage2/be_eval.json
 [ac-weights]: https://github.com/nkjcqvcpi/NN-kNN/blob/f35f82cf84d732afd767dbe85459844e150835e2/reports/2026-12-15-ac-to-be-model-line.md#L158-L179
