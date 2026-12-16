@@ -526,6 +526,27 @@
     "S4-k5-t2-lr0.001-b64",
     "S4-k5-t2-lr0.01-b64"
    ]
+  },
+  "ac_lowtau_hlr": {
+   "origin": "ac",
+   "spec": {
+    "act": "softmax",
+    "case_weight": "off",
+    "loss": "mass_nll",
+    "loo": "on",
+    "scale": "standard",
+    "bias_init": "ac"
+   },
+   "configurations": [
+    "S1-k5-t0.05-lr0.05-b64",
+    "S1-k5-t0.05-lr0.1-b64",
+    "S1-k5-t0.1-lr0.05-b64",
+    "S1-k5-t0.1-lr0.1-b64",
+    "S4-k5-t0.05-lr0.05-b64",
+    "S4-k5-t0.05-lr0.1-b64",
+    "S4-k5-t0.1-lr0.05-b64",
+    "S4-k5-t0.1-lr0.1-b64"
+   ]
   }
  },
  "tasks": {
@@ -731,6 +752,24 @@
    "breast_cancer",
    "balance",
    "digits"
+  ]
+ },
+ "hlr": {
+  "added": "2026-12-16, after Heuzi's findings of 2026-12-15 (DECLARATION.md section 10)",
+  "arms": [
+   "ac_lowtau_hlr"
+  ],
+  "tau": [
+   0.05,
+   0.1
+  ],
+  "lr": [
+   0.05,
+   0.1
+  ],
+  "tasks": [
+   "zebra",
+   "zebra_special"
   ]
  }
 }

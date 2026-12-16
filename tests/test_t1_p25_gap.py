@@ -388,7 +388,7 @@ def test_training_trackers_equal_the_rules_applied_to_the_curve():
 
 def test_arm_ladder_and_grids():
     assert set(gap.LADDER) == {"p25", "ac_like", *gap.FLIP_FROM_P25.values(), *gap.FLIP_FROM_AC.values()}
-    assert set(gap.ARMS) == set(gap.LADDER) | set(gap.LOWTAU_ARMS)
+    assert set(gap.ARMS) == set(gap.LADDER) | set(gap.LOWTAU_ARMS) | set(gap.HLR_ARMS)
     for arm in gap.LADDER:
         origin, spec = gap.ARMS[arm]
         start = p25.P25_END if origin == "p25" else p25.AC_END
@@ -413,7 +413,8 @@ def test_job_lines():
     assert len(lines) == 2 * 2 * 2 + 1 and lines[-1].endswith("summarize --study p25_gap_20261215_r760")
     assert not any(a in line for line in lines for a in gap.LOWTAU_ARMS)  # the first batch as it ran
     second = gap.job_lines("p25_gap_20261215_r760", "second")
-    assert sum("--tasks digits" in line for line in second) == 2 * len(gap.ARMS)
+    assert sum("--tasks digits" in line for line in second) == 2 * (len(gap.LADDER) + len(gap.LOWTAU_ARMS))
+    assert not any(a in line for line in second for a in gap.HLR_ARMS)  # the second batch as it was queued
     lowtau_group = "--arm " + " ".join(gap.LOWTAU_ARMS)
     for task in ("iris", "wine"):  # cheap: one more grouped line per protocol
         assert sum(f"--tasks {task} " in line and line.endswith(lowtau_group) for line in second) == 2
@@ -423,8 +424,12 @@ def test_job_lines():
     lowtau = gap.job_lines("p25_gap_20261215_r760", "lowtau")
     assert len(lowtau) == 2 * 2 + 1 and all(line.endswith(lowtau_group) for line in lowtau[:-1])
     assert {line.split("--tasks ")[1].split()[0] for line in lowtau[:-1]} == {"zebra", "zebra_special"}
+    hlr = gap.job_lines("p25_gap_20261215_r760", "hlr")
+    assert len(hlr) == 2 * 2 + 1 and all(line.endswith("--arm ac_lowtau_hlr") for line in hlr[:-1])
+    assert {(line.split("--tasks ")[1].split()[0], line.split("--protocol ")[1].split()[0]) for line in hlr[:-1]} == {
+        (t, p) for t in ("zebra", "zebra_special") for p in ("paper", "t1")}
     everything = gap.job_lines("p25_gap_20261215_r760", "all")
-    assert everything == lines[:-1] + lowtau[:-1] + second
+    assert everything == lines[:-1] + lowtau[:-1] + second[:-1] + hlr
 
 
 # ----------------------------------------------------------------------------- lowtau arms (added 2026-12-15)
@@ -444,7 +449,7 @@ def test_ladder_arms_unchanged_against_the_committed_arms_json():
     entries = {a: doc["arms"][a] for a in LADDER_ORDER}
     assert hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest() == LADDER_ARMS_SHA
     # the ladder entries come first, in their original order; the lowtau arms are appended
-    assert list(doc["arms"]) == list(gap.LADDER) + list(gap.LOWTAU_ARMS)
+    assert list(doc["arms"]) == list(gap.LADDER) + list(gap.LOWTAU_ARMS) + list(gap.HLR_ARMS)
     h = hashlib.sha256()
     for arm in LADDER_ORDER:
         for params in gap.arm_grid(arm):
@@ -680,3 +685,68 @@ def test_configuration_matched_switch_table(tmp_path, monkeypatch):
     # the configuration-selected table mixes configurations: p25 picks k = 1, p25_loo picks k = 5
     sw = [r for r in csv.DictReader((out / "switches.csv").open()) if r["reading"] == "paper_i" and r["switch"] == "loo"]
     assert float(sw[0]["diff_mean"]) == pytest.approx(0.9 - 0.85)
+
+
+# ----------------------------------------------------------------------------- hlr arm (added 2026-12-16)
+
+
+def test_hlr_arm_and_grid():
+    assert gap.HLR_ARMS == ("ac_lowtau_hlr",) and list(gap.ARMS)[-1] == "ac_lowtau_hlr"
+    assert gap.ARMS["ac_lowtau_hlr"] == ("ac", p25.AC_END)   # every switch at the ac end: standardised inputs
+    assert p25.AC_END["scale"] != "raw"
+    g = gap.arm_grid("ac_lowtau_hlr")
+    assert len(g) == 8 and gap.active_hparams("ac_lowtau_hlr") == ("S", "lr", "batch", "tau")
+    assert {(p["S"], p["tau"], p["lr"], p["batch"], p["k"]) for p in g} == {
+        (S, t, lr, 64, gap.FIXED_K) for S in (1, 4) for t in (0.05, 0.1) for lr in (0.05, 0.1)}
+    others = {gap.cid(p) for a in ("ac_lowtau", "ac_like") for p in gap.arm_grid(a)}
+    assert not {gap.cid(p) for p in g} & others
+    doc = json.loads((gap.PACK / "arms.json").read_text())
+    assert doc["hlr"]["arms"] == ["ac_lowtau_hlr"] and doc["hlr"]["tasks"] == ["zebra", "zebra_special"]
+    assert doc["arms"]["ac_lowtau_hlr"]["configurations"] == [gap.cid(p) for p in g]
+    # the earlier lowtau entry is unchanged (ARM_TAU does not list the new arm)
+    assert doc["lowtau"]["tau_arms"] == ["ac_lowtau", "ac_lowtau_ce"]
+
+
+def test_hlr_summary_subsection_on_synthetic_units(tmp_path, monkeypatch):
+    import csv
+    _runs(tmp_path, monkeypatch)
+    study = "p25hlr"
+    units = [  # (arm, params, test accuracy on f0, f1), paper protocol, zebra, full variant only
+        ("ac_like", _cfg("ac_like", S=1, lr=1e-2, tau=0.25), 0.6, 0.7),
+        ("ac_lowtau", _cfg("ac_lowtau", S=1, lr=1e-2, tau=0.05), 0.7, 0.7),
+        ("ac_lowtau", _cfg("ac_lowtau", S=4, lr=1e-3, tau=0.1), 0.6, 0.6),
+        ("ac_lowtau_hlr", _cfg("ac_lowtau_hlr", S=1, lr=0.05, tau=0.05), 1.0, 0.9),
+        ("ac_lowtau_hlr", _cfg("ac_lowtau_hlr", S=4, lr=0.05, tau=0.05), 0.9, 0.9),
+        ("ac_lowtau_hlr", _cfg("ac_lowtau_hlr", S=1, lr=0.1, tau=0.1), 0.8, 0.8),
+    ]
+    for arm, params, a0, a1 in units:
+        for split, acc in ((0, a0), (1, a1)):
+            variants = {"full": dict(rules={"test_acc": _rule(acc), "test_acc_p100": _rule(acc)}, epochs_run=9)}
+            _write_fake_unit(study, "paper", "zebra", arm, params, split, variants)
+    out, missing = gap.summarize(study, tmp_path / "out")
+    assert missing > 0
+    text = (out / "summary.md").read_text()
+    assert "## 8. Low temperature" in text and "### 8c. High learning rate at low temperature" in text
+    rows = [r for r in csv.DictReader((out / "lowtau.csv").open()) if r["reading"] == "paper_i"]
+    got = {(r["arm"], r["reference"]): r for r in rows if r["arm"] == "ac_lowtau_hlr"}
+    assert {ref for _, ref in got} == set(gap.HLR_REFERENCE)
+    r = got[("ac_lowtau_hlr", "ac_lowtau")]
+    assert (r["arm_tau"], r["arm_lr"]) == ("0.05", "0.05") and (r["reference_tau"], r["reference_lr"]) == ("0.05", "0.01")
+    assert float(r["arm_mean"]) == pytest.approx(0.95) and float(r["diff_mean"]) == pytest.approx(0.25)
+    assert (int(r["diff_up"]), int(r["diff_tie"]), int(r["diff_down"])) == (2, 0, 0)
+    assert got[("ac_lowtau_hlr", "p25")]["reference_cid"] == ""   # no p25 unit: an empty cell
+    prof = {(r["arm"], float(r["tau"]), r.get("lr")): r for r in csv.DictReader((out / "lowtau_tau_profile.csv").open())
+            if r["reading"] == "paper_i"}
+    assert float(prof[("ac_lowtau_hlr", 0.05, "0.05")]["mean"]) == pytest.approx(0.95)   # S1 over S4
+    assert float(prof[("ac_lowtau_hlr", 0.1, "0.1")]["mean"]) == pytest.approx(0.8)
+    assert float(prof[("ac_lowtau", 0.05, "0.01")]["mean"]) == pytest.approx(0.7)
+    comp = list(csv.DictReader((out / "completeness.csv").open()))
+    assert {r["batch"] for r in comp if r["arm"] == "ac_lowtau_hlr"} == {"hlr"}
+    hl = [r for r in comp if r["arm"] == "ac_lowtau_hlr"]
+    assert len(hl) == 1 and int(hl[0]["expected"]) == 8 * 10 and int(hl[0]["complete"]) == 3 * 2
+    # without an hlr unit nothing of section 8c is written and the hlr arm is not counted on other tasks
+    _write_fake_unit(study, "paper", "iris", "ac_like", _cfg("ac_like", S=1, lr=1e-2, tau=0.25), 0,
+                     {"full": dict(rules={"test_acc": _rule(0.5), "test_acc_p100": _rule(0.5)}, epochs_run=9)})
+    out2, _ = gap.summarize(study, tmp_path / "out2")
+    comp2 = list(csv.DictReader((out2 / "completeness.csv").open()))
+    assert not [r for r in comp2 if r["task"] == "iris" and r["arm"] == "ac_lowtau_hlr"]

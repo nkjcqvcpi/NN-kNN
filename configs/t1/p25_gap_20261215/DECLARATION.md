@@ -226,3 +226,47 @@ lowtau units as missing until they are run.
 Known limits: the comparison with `ac_like` and `ac_raw` mixes the tau grid change with each arm's own configuration
 choice (the tau profile shows each tau separately); `ac_raw_ce` changes two switches at once, so its difference to
 `ac_like` is not a one-switch effect (against `ac_raw` it is the loss switch, against `ac_cesums` the scale switch).
+
+## 10. Added 2026-12-16 after Heuzi's findings of 2026-12-15: low temperature with a high learning rate (`hlr`)
+
+Status: **exploratory, our choice, not a PI decision.** Declared before any unit of this arm exists; no result of it is
+known. Purely additive: one new arm appended after the lowtau arms; no existing arm, grid, unit key, unit config,
+reading or command line of the `first`, `lowtau` or `second` batch changes (`arms.json` keeps every earlier entry byte
+for byte and gains an `hlr` entry at the end; the fingerprint tests of section 9 still pass, and the `second` batch is
+pinned to the ladder and the three lowtau arms).
+
+What motivates it: Heuzi's findings (`main/reports/nnknn_research_findings_2026-12-15.md`, F4 and F9; plan
+`reports/2026-12-16-replan-after-heuzi-findings.md`) report that a low temperature needs a learning rate of 0.05 or
+higher: the audited all-case model with temperature 0.05 reaches 100.00% / 98.48% on Zebra with learning rate 0.05 /
+0.1, while at learning rate 0.01 it stops at the first epochs. The lowtau arms of section 9 lowered the temperature but
+kept ac's learning rates {1e-3, 1e-2}, so they do not test this.
+
+Hypothesis (descriptive, no decision rule):
+- **H-lr.** At the ac end on standardised inputs, tau 0.05 or 0.1 combined with lr 0.05 or 0.1 recovers more of the gap
+  to `p25` than the same temperatures at ac's learning rates (`ac_lowtau`).
+
+Arm (ac origin, every switch at the ac end, standardised inputs; batch 64, k fixed at 5 as on the whole ac side):
+
+| arm | switches | tau | lr | S | configurations |
+|---|---|---|---|---|---|
+| `ac_lowtau_hlr` | none (= `ac_like`) | {0.05, 0.1} | {0.05, 0.1} | {1, 4} | 8 |
+
+Its configurations share tau with `ac_lowtau` (0.05, 0.1) but no learning rate, so no configuration equals one of
+`ac_lowtau` or `ac_like`. 8 configurations, 80 units per (task, protocol), 320 in all; same protocols, folds, seeds,
+epochs, patience, rules and readings as the ladder. Tasks: zebra and zebra_special only (`jobs --batch hlr`: one line
+per task and protocol, 4 lines and the summary; `--batch all` appends them after the second batch). On other tasks the
+arm is not declared, and `completeness.csv` does not count it there (batch label `hlr`).
+
+Summary: section 8 gains a subsection 8c, written only when an `ac_lowtau_hlr` unit exists: per reading and task, the
+arm at its own selected configuration [tau, lr] and its difference to `ac_lowtau`, `ac_like`, `ac_raw` and `p25` (each
+at its own selected configuration), paired by fold / seed (mean, up/tie/down), the rows appended to `lowtau.csv` with
+`arm_lr` / `reference_lr` columns; and a (tau, lr) profile for the main readings of `ac_lowtau` and `ac_lowtau_hlr` at
+tau 0.05 and 0.1 (per cell the best S by the reading's criterion), appended to `lowtau_tau_profile.csv` with an `lr`
+column.
+
+Cost (scaled, not measured): like `ac_lowtau` per configuration; higher learning rates may stop later (F9 reports best
+epochs 71-278 at lr 0.05), so up to the full budget (1000 epochs paper, 300 T1). About 2-4 CPU-h for the 320 units.
+
+Known limits: the comparison with `ac_lowtau` mixes the learning-rate change with each arm's configuration choice (the
+(tau, lr) profile shows each cell); Heuzi's numbers come from the audited model under another protocol, so this arm
+tests the direction of the finding on the plain ac end, not its size.
