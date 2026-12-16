@@ -40,6 +40,9 @@ weight mixing frozen; ``{model_state, info}``, reload with ``ablate_core.from_st
 ``allcase_fix_diagnostics`` with the arm's ``ablation`` spec and learned-parameter counts.
 Opt-in audit ablation families (configs/t1/audit_ablate_20261208/DECLARATION.md): ``nnknn_aa_*`` (model/t1/audit_ablate.py,
 ``{model_state, info}``, reload with ``audit_ablate.from_state``); their evaluation trial rows hold ``allcase_fix_diagnostics``.
+Opt-in per-set vote families (round 9, reports/2026-12-16-replan-after-heuzi-findings.md): ``nnknn_aa_vote`` and
+``nnknn_aa_umix`` (model/t1/audit_vote.py, ``{model_state, info}``, reload with ``audit_vote.from_state``); their
+evaluation trial rows hold ``allcase_fix_diagnostics``.
 Opt-in Stage 1 families of the SOTA-gap plan (configs/t1/sota_gap_20261213/DECLARATION.md): ``nnknn_wide``
 (model/t1/nnknn_wide.py: all-case retrieval behind a learned wide encoder; ``{model_state, info}``, reload with
 ``nnknn_wide.from_state``; with ``plr`` it takes the leading numeric column count as ModernNCA does) and ``nnknn_ac_hyg`` /
@@ -87,6 +90,7 @@ from model.common.core import CoreConfig, build_model, train_retrieval
 from model.common.tracking import open_run, resolve_unit, load_run
 from model.t1 import records
 from model.t1 import audit_ablate  # opt-in nnknn_aa_* families only (configs/t1/audit_ablate_20261208)
+from model.t1 import audit_vote  # opt-in nnknn_aa_vote / nnknn_aa_umix only (round 9 plan, 2026-12-16)
 from model.t1.data import make_splits
 
 
@@ -177,6 +181,8 @@ def prediction(model, family, X, task, num_classes=None):
     if family in AUDIT_ABLATE:  # opt-in audit ablation of the all-case core (configs/t1/audit_ablate_20261208)
         from model.t1.audit_ablate import predict
         return predict(model, X)
+    if family in AUDIT_VOTE:  # opt-in per-set votes / uniform mixture over the audited core (round 9, 2026-12-16)
+        return audit_vote.predict(model, X)
     if family in NNKNN_WIDE:  # opt-in Stage 1 S1-1 of the SOTA-gap plan (configs/t1/sota_gap_20261213)
         from model.t1.nnknn_wide import predict
         return predict(model, X)
@@ -202,6 +208,7 @@ ALLCASE_FIX = frozenset({"nnknn_ac", "nnknn_acg", "nnknn_acl", "nnknn_acr", "nnk
 PREP_VARIANTS = frozenset({"nnknn_q", "nnknn_ple", "nnknn_plet", "nnknn_cb", "nnknn_cbq", "nnknn_q_tau", "nnknn_ple_tau"})
 ABLATE_CORE = frozenset({"nnknn_abl_nob", "nnknn_abl_shw", "nnknn_abl_wknn", "nnknn_abl_knn"})
 AUDIT_ABLATE = frozenset(audit_ablate.FAMILIES)
+AUDIT_VOTE = frozenset(audit_vote.FAMILIES)  # opt-in, model/t1/audit_vote.py
 NNKNN_WIDE = frozenset({"nnknn_wide"})  # opt-in, model/t1/nnknn_wide.py
 ALLCASE_HYG = frozenset({"nnknn_ac_hyg", "nnknn_acd"})  # opt-in, model/t1/allcase_hyg.py
 RF_PARAMETERS = frozenset({"n_estimators", "max_features", "min_samples_leaf", "min_samples_split"})
@@ -284,6 +291,8 @@ def fit_candidate(family, params, data, seed, epochs, patience, *, run=None):
         return fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family in AUDIT_ABLATE:  # opt-in: the nnknn_ac candidate with the audit's switches (one change per family)
         return audit_ablate.fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
+    if family in AUDIT_VOTE:  # opt-in: nnknn_aa_all_i with one vote per weight set, or the uniform mixture
+        return audit_vote.fit(family, params, data, seed, epochs, patience, nnknn_core_settings)
     if family in NNKNN_WIDE:  # opt-in: all-case retrieval behind a learned wide encoder (device: $NNKNN_DEVICE)
         from model.t1.nnknn_wide import fit
         return fit(params, data, seed, epochs, patience)
@@ -634,6 +643,9 @@ def fit_trial(out, family, cid, params, stage, data, seed, epochs, patience, tes
             if family in AUDIT_ABLATE:  # opt-in: case count and the audit diagnostics (configs/t1/audit_ablate_20261208)
                 row["active_case_count"] = model.case_count()
                 row["allcase_fix_diagnostics"] = audit_ablate.diagnostics(model, full.X_test, full.y_test)
+            if family in AUDIT_VOTE:  # opt-in: case count and the audit diagnostics with the per-set errors
+                row["active_case_count"] = model.case_count()
+                row["allcase_fix_diagnostics"] = audit_vote.diagnostics(model, full.X_test, full.y_test)
             out.predictions("test", pred, full.y_test)
             out.data(tensorize(dataclasses.asdict(full)))
             out.model(model, family, info)

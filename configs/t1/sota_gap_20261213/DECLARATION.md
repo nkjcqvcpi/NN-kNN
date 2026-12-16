@@ -1054,3 +1054,179 @@ classification, regression (a metric defined for one task type only gets that sc
   |d| <= 1e-9) and the mean over tasks of the difference A - B of the seed means.
 A cell enters a comparison only with all 3 seeds on both sides. Missing inputs (no unit, an incomplete arm, a
 not-applicable method) are listed in `metrics_missing.csv`, never dropped silently.
+
+## 19. Round 9: the matched all-case retest (declared 2026-12-16, before any round-9 unit was run or any round-9 number was computed)
+
+Status: exploratory, our choice, not a PI decision. Plan: `reports/2026-12-16-replan-after-heuzi-findings.md`, which
+follows Heuzi's findings of 2026-12-15 (`main/reports/nnknn_research_findings_2026-12-15.md`, sections F1 to F10).
+Already read when this was declared: the round-4 rows (`be_eval_top5` vs the recorded `ac`, all 29 tasks: 26/0/3, GMR
+0.7008; `be_eval_pick1` vs `ac`: 22/0/7, GMR 0.7206; Zebra mean test errors `ac` 0.3333 / 0.3864, `be_eval_top5` 0.0
+/ 0.0152), and Heuzi's Zebra and Wine / Yacht results (F9, F10), which used another validation protocol and other
+seeds. Nothing of rounds 4 to 8 changes: no earlier file, unit key, unit config or summary number. Tool:
+`tools/t1_sota_stage2.py` (through `tools/t1_sota_gap.py`); tests `tests/test_t1_sota_stage2_r9_20261216.py`.
+
+### 19.1 Hypotheses (descriptive; no claim of a win)
+
+- H-F2: part of the 0.7008 ratio of `be_eval_top5` over the recorded `ac` comes from the protocol (one configuration
+  per task chosen on the development seeds with all validation rows for early stopping, against 32 configurations
+  ranked per evaluation seed and five of them averaged), not from the architecture. Under the same protocol the ratio
+  `be_eval_top5 / ac_eval_top5` (and `be_eval_pick1 / ac_eval_pick1`) is the part that remains.
+- H-AUD: AC-Audit (`nnknn_aa_all_i`: positive normalised glocal weights, log-space classification loss, centred
+  case-bias penalty, audited locality on regression, ID-only leave-one-out) on the same 32 grid points changes that
+  ratio further (`aca_eval` vs `ac_eval`).
+- H-LT (F2.3, F9, F10): a low temperature needs a higher learning rate; on the small tasks, the grid with temperature
+  0.05 and learning rates 0.05 / 0.1 (and 16 weight sets) lowers the error of both models, most visibly on Zebra.
+- H-CUT (F4, F9): on Zebra the ID-or-distance cutoff changes nothing on identical splits (same predictions).
+- H-SETS (F7): more glocal weight sets than 4 lower the error of a single selected configuration.
+
+### 19.2 Arms (CPU, one torch thread, `run --arm <arm>`)
+
+| Priority | Arm | Family | Grid (declared order = tie order) | Tasks | Units |
+|---|---|---|---|---|---:|
+| 1 | `ac_eval` | `nnknn_ac` | the 32 points of `stage1/ac.json` (same ids, same order): representation {raw, mlp} x lr_case {0.001, 0.01} x sets {1, 4} x tau {0.25, 0.5, 1, 2}, top_k 10 | all 29 | 2,784 |
+| 1 | `aca_eval` | `nnknn_aa_all_i` | the same 32 points plus the task's penalties (below) | all 29 | 2,784 |
+| 2 | `ac_lt` | `nnknn_ac` | representation {raw, mlp} x lr_case {0.01, 0.05, 0.1} x sets {1, 4, 16} x tau {0.05, 0.5} = 36 | 18 small | 1,944 |
+| 2 | `aca_lt` | `nnknn_aa_all_i` | the `ac_lt` grid plus the task's penalties | 18 small | 1,944 |
+| 2 | `aca_cut` | `nnknn_aa_all` (ID or distance below 1e-8) | the `aca_lt` grid and penalties | zebra, zebra_special | 216 |
+| 3 | `aca_s1`, `aca_s4`, `aca_s8`, `aca_s16`, `aca_s32` | `nnknn_aa_all_i` | sets fixed at 1, 4, 8, 16, 32; tau {0.05, 0.25, 1} x lr_case {0.01, 0.05}, raw = 6 each | 18 small | 324 each |
+
+Files: `stage2/<arm>.json` (grid, task list, per-task penalties, comparison rows, unit path); no earlier file
+changes. Units: `runs/t1/<study>/<task>/<family>/s9_<arm>/<cid>/s<seed>`, each arm under its own stage, so two arms
+never share a unit even where their grids overlap (`aca_s1`, `aca_s4` and `aca_s16` each share 2 grid points with
+`aca_lt`: 324 units, about 11 CPU-h, are trained twice). cid = `config_id` of the unit's full parameters (with the penalties for the audited arms; for
+`ac_eval` exactly the ids of `stage1/ac.json`).
+
+Per-task penalties (the audited arms): `lambda_case_bias` on every task and `lambda_expdist` on regression tasks, as
+selected by the audit (`configs/t1/audit_ablate_20261208/<task>__p2.yaml`, `grids.nnknn_aa_all_i`, single values;
+`aca_cut` takes the same values, which on both Zebra tasks equal that file's `nnknn_aa_all` entry). Every parameter
+list passes `model/t1/audit_ablate.check_parameters` (tested on every task).
+
+Small tasks: the tasks with at most 1,100 training rows in the size table of `tools/t1_audit_ablate.SIZES` (derived in
+code, `t1_sota_stage2.small_tasks`). The table gives **18** tasks, not the 17 the plan states: classification balance,
+breast_cancer, digits (1,077 rows), iris, tabarena_363614, tabarena_363626, tabarena_363711, wine, zebra,
+zebra_special; regression airfoil, body_fat, diabets, energy_efficiency, student_performance, tabarena_363625,
+tabarena_363675, yacht. A threshold of 1,000 would give the 17 without digits; the rule as written (1,100) is used.
+11 of the 18 were not used in development (balance, breast_cancer, iris, wine, zebra, zebra_special, body_fat,
+diabets, energy_efficiency, student_performance, tabarena_363675).
+
+Later arms (priority 4, F8): one vote per weight set (`acv_s1`, `acv_s8`, `acv_s16`) and a uniform mixture (`acu_s8`,
+`acu_s16`), each one `add_r9` entry (the same 6 configurations per count, the 18 small tasks, comparison rows against
+`aca_sK`), declared in section 19.7 before any of their units ran. Adding an arm changes no `stage2/<arm>.json` file
+of the arms above.
+
+### 19.3 Protocol (fixed now; exactly the recorded `be_eval` protocol of section 14)
+
+Evaluation seeds 50, 51, 52 only (`run` refuses others). Each unit: 300 epochs, patience 40, early stopping and the
+best-state restore on validation half A of its own seed (`t1_sota_stage1.fit_family` -> `t1_grid_search.fit_candidate`
+with `nnknn_core_settings`: batch 64, lr_glocal = lr_case, lr_feature = lr_case / 10); the validation prediction is
+scored on all / A / B, the test prediction and target are recorded. Selection per task and seed: be_eval's code
+(`eval_ranking`, `select_cells`): mean of the rank on half A and the rank on half B (error, loss, declared order),
+ties by the half-B error, then declared order; `<arm>_top5` = mean test prediction of the best 5, `<arm>_pick1` = the
+best single configuration. No test row and no other seed is read to rank. A fit stopped by non-finite values, without
+a finite validation criterion, or with a non-finite validation prediction is recorded with inf scores (left out of
+the ranking; a kept member without a finite test prediction makes the cell inf, as in sections 11 and 12). Any other
+exception is a failed unit (recorded by the tracking module, listed by `run`, missing in the summary).
+
+### 19.4 Comparisons and readings (`summarize --stage 2`; round-9 files `r9_*.csv` and a section of `summary.md`, written only when a round-9 unit exists)
+
+Rows (A / B, W/T/L and GMR of `tools/t1_pair_gate.compare`, as section 14): every round-9 line against
+`be_eval_top5` / `be_eval_pick1` with the same k, against the recorded `ac` (and `ac_rf` for the 29-task arms);
+`aca_eval` vs `ac_eval`; `ac_lt` vs `ac_eval`; `aca_lt` vs `aca_eval` and vs `ac_lt`; `aca_cut` vs `aca_lt`; each
+`aca_sK` vs `aca_s4`; and `be_eval_top5` / `be_eval_pick1` over `ac_eval` and `aca_eval` (F2). A comparison uses the
+tasks both lines cover. Scopes: all, classification, regression, tasks not used in development, without zebra (the
+tasks minus zebra and zebra_special: 27 for the 29-task arms, 16 for the small arms), and each seed alone. The earlier
+tables and their pinned scopes are unchanged. Further tables: per-seed errors and predicted class counts on the two
+Zebra tasks for every round-9 line, be_eval's lines and the recorded `ac` (error only), with the test label counts;
+`aca_cut` vs `aca_lt` per grid point and seed (share of equal predicted classes, largest absolute prediction
+difference, error difference); the selected configurations (tau, lr_case, sets, representation of every pick-1 and
+top-5 member, with tallies); measured fit seconds, best epoch, epochs run and divergence per unit and arm. An arm
+without units gives absent rows; an arm with missing units is reported incomplete and the summary exits with code 2.
+
+Pre-stated readings (descriptive only, our thresholds):
+- F2: the remaining share is `be_eval_top5 / ac_eval_top5` and `be_eval_pick1 / ac_eval_pick1` (all 29 and without
+  zebra), set beside the recorded 0.7008 and 0.7206.
+- F7: a set count is better than 4 when its `pick1` GMR against `aca_s4_pick1` is below 0.98 on the 18 small tasks.
+  Priority 3 (and 4) is read on `pick1` first; their `top5` rows are references.
+- F8 (when its arms exist): votes help when `acv_sK_pick1 / aca_sK_pick1` is below 0.98 for K = 8 or 16; `acv_s1` must
+  equal `aca_s1` up to numerical noise.
+No other threshold; nothing here is a claim of a win.
+
+### 19.5 Open choices for the PI (working choices used here)
+
+1. Protocol of the matched retest: be_eval's (stop on half A, rank on both halves; used here, so `be` is not
+   retrained) or the one of F9 (stop and rank on all validation rows; needs `be` retrained).
+2. Which 32 candidates AC-Audit gets in the matched comparison: the original grid (used here, `aca_eval`) or one with
+   temperature 0.05 and learning rates 0.05 / 0.1 (covered only on the small tasks by `aca_lt`).
+3. Whether seeds 53 to 55 are added to the evaluation seeds (not here: `run` accepts 50-52 only).
+
+### 19.6 Jobs and cost (estimates, not measured)
+
+`jobs --arm <arm> --out FILE.jsonl`: supervisor-queue CPU lines, one per task, seed and chunk of configurations
+(`--configs lo:hi --device cpu --threads 1`), each at most about 3 estimated hours. Per unit: the task's recorded
+r760 `nnknn_ac` fit seconds (`t1_audit_ablate.SIZES`, the recorded winner at 300 / 40, one thread) x 1.3 (the Stage 1
+margin) x 1.6 for the audited families (`SLOW_ALL`). No fit was ever recorded with lr_case 0.05 / 0.1, 16 or 32 sets,
+or tau 0.05: those estimates are unmeasured, and higher learning rates select later epochs (F9: best epochs 71-278 at
+lr 0.05 against 1 at lr 0.01 on Zebra (b)), so the low-temperature arms may cost more. `jobs --arm <arm> --timing`
+gives one short line first: `timing --arm <arm>` runs the first, middle and last grid points on one task (the arm's
+task with the largest estimate at or below 150 s; seed 50) as ordinary units of the arm (reused by the run lines)
+and prints measured against estimated seconds and the scaled arm total.
+
+| Arm | Tasks | Configurations | Units | Job lines | Estimated CPU-h | Timing task |
+|---|---:|---:|---:|---:|---:|---|
+| `ac_eval` | 29 | 32 | 2,784 | 138 | 212.8 | regression__airfoil |
+| `aca_eval` | 29 | 32 | 2,784 | 171 | 340.5 | classification__tabarena_363626 |
+| `ac_lt` | 18 | 36 | 1,944 | 57 | 41.2 | regression__airfoil |
+| `aca_lt` | 18 | 36 | 1,944 | 63 | 66.0 | classification__tabarena_363626 |
+| `aca_cut` | 2 | 36 | 216 | 6 | 1.1 | classification__zebra_special |
+| `aca_s1` ... `aca_s32` | 18 | 6 each | 324 each | 54 each | 11.0 each (55.0) | classification__tabarena_363626 |
+| total | | | 11,292 | 705 | 716.4 | |
+
+Everything runs on the r760 CPU; no GPU. Peak memory per line at most 6 GB (1.5 x the recorded process RSS).
+
+### 19.7 Priority 4 (F8): one vote per weight set, and the uniform mixture (declared 2026-12-16, before any of their units was run)
+
+Status: exploratory, our choice, not a PI decision. Family module `model/t1/audit_vote.py`, dispatched by
+`tools/t1_grid_search.py` (`fit_candidate`, `prediction`) and reloaded by `audit_vote.from_state` (also in
+`t1_sota_stage1.screen_model`). Both families take exactly the parameters, switches and checks of `nnknn_aa_all_i`
+(ID-only leave-one-out, positive normalised glocal weights, log-space classification loss, centred case-bias penalty,
+audited locality on regression), and the mixing coefficients G are frozen at their uniform start:
+- `nnknn_aa_vote`: each weight set s retrieves alone (distance with its own pattern P_s, attention softmax over the
+  eligible cases of (b_n - d_s) / tau); the S attentions are averaged, so the prediction is the mean of the S per-set
+  predictions; the classification loss is -log of the averaged true-class probability, the regression loss the MSE of
+  the averaged prediction; the audited locality is computed per set and averaged.
+- `nnknn_aa_umix`: one retrieval with the uniform mixture W_n = (1/S) sum_s P_s for every case (the control that keeps
+  mixing before retrieval but removes the case-specific mixing).
+At one set both equal `nnknn_aa_all_i` up to float rounding (tested on training curves, predictions and gradients;
+not bit for bit: the vote computes distances as one matrix product, and gradient entries of the squared distances
+below 1e-30 are dropped in the backward pass for speed).
+
+| Priority | Arm | Family | Grid | Tasks | Units |
+|---|---|---|---|---|---:|
+| 4 | `acv_s1`, `acv_s8`, `acv_s16` | `nnknn_aa_vote` | the `aca_sK` grid at K = 1, 8, 16 (tau {0.05, 0.25, 1} x lr_case {0.01, 0.05}, raw) plus the task's penalties | 18 small | 324 each |
+| 4 | `acu_s8`, `acu_s16` | `nnknn_aa_umix` | the `aca_sK` grid at K = 8, 16 plus the task's penalties | 18 small | 324 each |
+
+Each arm has the same parameter lists (and therefore the same cids) as its `aca_sK`, under its own stage
+`s9_<arm>`; protocol, selection, divergence rule and records are those of section 19.3.
+
+Comparison rows (pick-1 first; added to the rows of section 19.4): `acv_sK` vs `aca_sK` (K = 1, 8, 16), `acv_sK` vs
+`acu_sK` and `acu_sK` vs `aca_sK` (K = 8, 16), plus every line against `be_eval` with the same k and the recorded `ac`,
+in the scopes of section 19.4. Further table `r9_agree.csv`: `acv_s1` against `aca_s1` per task, seed and grid point
+(share of equal predicted classes, largest absolute test-prediction difference, both test errors and their difference,
+both fit seconds and best epochs), summarised in one line of the round-9 section. Fit seconds per arm are in the
+round-9 cost table and `r9_fit.csv`.
+
+Pre-stated readings (descriptive, our thresholds): votes help when `acv_sK_pick1 / aca_sK_pick1` is below 0.98 for K =
+8 or 16 on the 18 small tasks; `acu_sK` separates averaging after retrieval (`acv_sK` vs `acu_sK`) from the loss of
+case-specific mixing (`acu_sK` vs `aca_sK`); `acv_s1` must equal `aca_s1` up to numerical noise (a different selection
+there is noise in the training run, not an effect). Read on `pick1` first; the `top5` rows are references.
+
+Cost (estimates, not measured; same formula as section 19.6, slow factor 1.6, which a one-batch single-thread check at
+N = 1,100, D = 345, S = 16, tau 0.05 supports: about 0.59 s per batch for the vote against 0.56-0.60 s for
+`nnknn_aa_all_i`):
+
+| Arm | Tasks | Configurations | Units | Job lines | Estimated CPU-h | Timing task |
+|---|---:|---:|---:|---:|---:|---|
+| `acv_s1`, `acv_s8`, `acv_s16`, `acu_s8`, `acu_s16` | 18 | 6 each | 324 each | 54 each | 11.0 each (55.0) | classification__tabarena_363626 |
+
+With section 19.6: 12,912 units, 975 job lines, about 771 CPU-h in all round-9 arms. Run `jobs --arm <arm> --timing`
+first, as for the other round-9 arms.

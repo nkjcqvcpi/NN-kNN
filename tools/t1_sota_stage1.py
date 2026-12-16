@@ -671,6 +671,10 @@ def screen_model(arm, unit):
     if family in ("nnknn_ac_hyg", "nnknn_acd"):
         from model.t1 import allcase_hyg as hyg
         return hyg.from_state(state)
+    from tools import t1_grid_search as gs
+    if family in gs.AUDIT_VOTE:   # the vote / uniform mixture: acf.from_state would rebuild a plain mixed model
+        from model.t1 import audit_vote
+        return audit_vote.from_state(state)
     from model.t1 import allcase_fix as acf
     return acf.from_state(state)
 

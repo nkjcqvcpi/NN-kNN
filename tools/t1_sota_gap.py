@@ -133,7 +133,20 @@ Stage 2 (tools/t1_sota_stage2.py; DECLARATION section 14; evaluation seeds 50-52
     timing --arm <arm>_full --study S [--device cuda]
                                           timing units on the largest uncapped task (seed 20), peak memory recorded
     jobs --arm <arm>_full [--timing] --out FILE.jsonl
-    summarize --stage 2                   adds the round-7 rows (references only) when a round-7 unit exists"""
+    summarize --stage 2                   adds the round-7 rows (references only) when a round-7 unit exists
+    round 9 (DECLARATION section 19; the matched all-case retest; CPU arms, one thread):
+    run --arm ac_eval|aca_eval|ac_lt|aca_lt|aca_cut|aca_s1|aca_s4|aca_s8|aca_s16|aca_s32 --study S [--tasks ..]
+        [--seeds 50 51 52] [--configs lo:hi]
+                                          the arm's grid (aca_*: plus the task's audit penalties) under be_eval's
+                                          protocol; tasks: all 29 (ac_eval, aca_eval), the 18 with at most 1,100
+                                          training rows (ac_lt, aca_lt, aca_s*) or the two Zebra tasks (aca_cut)
+    run --arm acv_s1|acv_s8|acv_s16|acu_s8|acu_s16 ...
+                                          section 19.7 (F8): one vote per weight set (nnknn_aa_vote) or the uniform
+                                          mixture (nnknn_aa_umix), the aca_sK grid and penalties, the 18 small tasks
+    timing --arm <round-9 arm> --study S  3 ordinary units of the arm on one task (seed 50) and the scaled estimate
+    jobs --arm <round-9 arm> [--timing] --out FILE.jsonl
+                                          supervisor-queue CPU lines (task x seed x chunk of at most about 3 h)
+    summarize --stage 2                   adds r9_*.csv and a round-9 section when a round-9 unit exists"""
 
 
 def ll_options():

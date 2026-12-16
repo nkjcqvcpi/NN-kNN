@@ -1,0 +1,670 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "arm": "aca_lt",
+ "round": 9,
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#19",
+ "family": "nnknn_aa_all_i",
+ "stage": "s9_aca_lt",
+ "device": "cpu",
+ "priority": 2,
+ "plan_item": "round 9: the matched all-case retest after Heuzi's findings (DECLARATION section 19)",
+ "role": "AC-Audit on the low-temperature / high-learning-rate grid (36)",
+ "grid_rule": "lt",
+ "grid": {
+  "pre_topk_mask": [
+   false
+  ],
+  "representation": [
+   "raw",
+   "mlp"
+  ],
+  "top_k": [
+   10
+  ],
+  "lr_case": [
+   0.01,
+   0.05,
+   0.1
+  ],
+  "glocal_fw_set_num": [
+   1,
+   4,
+   16
+  ],
+  "tau": [
+   0.05,
+   0.5
+  ]
+ },
+ "grid_source": "declared in DECLARATION section 19",
+ "lambdas": {
+  "source": "configs/t1/audit_ablate_20261208/<task>__p2.yaml grids.nnknn_aa_all_i (the audit's phase-2 selections)",
+  "keys": "lambda_case_bias on every task, lambda_expdist on regression tasks",
+  "per_task": {
+   "classification__balance": {
+    "lambda_case_bias": 10.0
+   },
+   "classification__breast_cancer": {
+    "lambda_case_bias": 1.0
+   },
+   "classification__digits": {
+    "lambda_case_bias": 1.0
+   },
+   "classification__iris": {
+    "lambda_case_bias": 0.1
+   },
+   "classification__tabarena_363614": {
+    "lambda_case_bias": 0.1
+   },
+   "classification__tabarena_363626": {
+    "lambda_case_bias": 0.1
+   },
+   "classification__tabarena_363711": {
+    "lambda_case_bias": 10.0
+   },
+   "classification__wine": {
+    "lambda_case_bias": 10.0
+   },
+   "classification__zebra": {
+    "lambda_case_bias": 1.0
+   },
+   "classification__zebra_special": {
+    "lambda_case_bias": 10.0
+   },
+   "regression__airfoil": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.1
+   },
+   "regression__body_fat": {
+    "lambda_case_bias": 10.0,
+    "lambda_expdist": 0.01
+   },
+   "regression__diabets": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.01
+   },
+   "regression__energy_efficiency": {
+    "lambda_case_bias": 10.0,
+    "lambda_expdist": 1.0
+   },
+   "regression__student_performance": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.1
+   },
+   "regression__tabarena_363625": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.01
+   },
+   "regression__tabarena_363675": {
+    "lambda_case_bias": 1.0,
+    "lambda_expdist": 0.1
+   },
+   "regression__yacht": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.1
+   }
+  }
+ },
+ "training": {
+  "fit": "t1_sota_stage1.fit_family -> t1_grid_search.fit_candidate (nnknn_core_settings: batch 64, lr_glocal = lr_case, lr_feature = lr_case / 10)",
+  "epochs": 300,
+  "patience": 40,
+  "torch_threads": 1,
+  "device": "cpu",
+  "early_stop_rows": "validation half A of the unit's own seed",
+  "diverged": "a fit with a non-finite validation prediction or no finite validation criterion (or stopped by non-finite values) is recorded with inf scores"
+ },
+ "eval_seeds": [
+  50,
+  51,
+  52
+ ],
+ "task_rule": "the tasks with at most 1100 training rows (t1_audit_ablate.SIZES)",
+ "tasks": [
+  "classification__balance",
+  "classification__breast_cancer",
+  "classification__digits",
+  "classification__iris",
+  "classification__tabarena_363614",
+  "classification__tabarena_363626",
+  "classification__tabarena_363711",
+  "classification__wine",
+  "classification__zebra",
+  "classification__zebra_special",
+  "regression__airfoil",
+  "regression__body_fat",
+  "regression__diabets",
+  "regression__energy_efficiency",
+  "regression__student_performance",
+  "regression__tabarena_363625",
+  "regression__tabarena_363675",
+  "regression__yacht"
+ ],
+ "development_tasks": [
+  "regression__airfoil",
+  "regression__yacht",
+  "regression__tabarena_363625",
+  "regression__car",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "classification__tabarena_363711",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363681",
+  "classification__tabarena_363623",
+  "classification__tabarena_363626",
+  "classification__digits",
+  "classification__tabarena_363614",
+  "regression__wine",
+  "regression__abalone"
+ ],
+ "tasks_not_used_in_development": [
+  "classification__balance",
+  "classification__breast_cancer",
+  "classification__iris",
+  "classification__wine",
+  "classification__zebra",
+  "classification__zebra_special",
+  "regression__body_fat",
+  "regression__diabets",
+  "regression__energy_efficiency",
+  "regression__student_performance",
+  "regression__tabarena_363675"
+ ],
+ "records": "as a be_eval unit (validation prediction and target, scores on all / A / B, test prediction, test target and test score, the fitted model)",
+ "selection": {
+  "rule": "be_eval's (section 14), the same code",
+  "lines": {
+   "aca_lt_top5": "mean test prediction of the best 5",
+   "aca_lt_pick1": "the best single configuration"
+  },
+  "top": 5
+ },
+ "comparisons": [
+  {
+   "A": "aca_lt_top5",
+   "B": "be_eval_top5",
+   "rule": null,
+   "label": "vs be_eval, same k"
+  },
+  {
+   "A": "aca_lt_pick1",
+   "B": "be_eval_pick1",
+   "rule": null,
+   "label": "vs be_eval, same k"
+  },
+  {
+   "A": "aca_lt_top5",
+   "B": "ac",
+   "rule": null,
+   "label": "vs the recorded ac (one configuration chosen on the development seeds)"
+  },
+  {
+   "A": "aca_lt_pick1",
+   "B": "ac",
+   "rule": null,
+   "label": "vs the recorded ac (one configuration chosen on the development seeds)"
+  },
+  {
+   "A": "aca_lt_top5",
+   "B": "aca_eval_top5",
+   "rule": null,
+   "label": "low-temperature grid vs the original grid (AC-Audit)"
+  },
+  {
+   "A": "aca_lt_pick1",
+   "B": "aca_eval_pick1",
+   "rule": null,
+   "label": "low-temperature grid vs the original grid (AC-Audit)"
+  },
+  {
+   "A": "aca_lt_top5",
+   "B": "ac_lt_top5",
+   "rule": null,
+   "label": "AC-Audit vs ac on the low-temperature grid"
+  },
+  {
+   "A": "aca_lt_pick1",
+   "B": "ac_lt_pick1",
+   "rule": null,
+   "label": "AC-Audit vs ac on the low-temperature grid"
+  }
+ ],
+ "unit_path": "runs/t1/<study>/<task>/nnknn_aa_all_i/s9_aca_lt/<cid>/s<seed>",
+ "n_units": 1944,
+ "configs": [
+  {
+   "index": 0,
+   "grid_cid": "075a15b4999da330",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 1,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 1,
+   "grid_cid": "0dafe332cc384a92",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 1,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 2,
+   "grid_cid": "4b4c57320affdc9f",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 4,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 3,
+   "grid_cid": "e198ddb9621fa522",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 4,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 4,
+   "grid_cid": "aa15d90c9ef2e519",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 16,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 5,
+   "grid_cid": "18de8d842e2d437d",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 16,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 6,
+   "grid_cid": "5e0f8949164116bc",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 1,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 7,
+   "grid_cid": "5ff4a0349af395dd",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 1,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 8,
+   "grid_cid": "558086a4635fd623",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 4,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 9,
+   "grid_cid": "25392b399e95c919",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 4,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 10,
+   "grid_cid": "1259b0e15bc348ea",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 16,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 11,
+   "grid_cid": "b3f711fb6baf62fb",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 16,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 12,
+   "grid_cid": "d7663f857ac3eb91",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 1,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 13,
+   "grid_cid": "93fd675a94018a3e",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 1,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 14,
+   "grid_cid": "770d001cc677ba96",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 4,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 15,
+   "grid_cid": "4ee27073c5c6b575",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 4,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 16,
+   "grid_cid": "87e0a15e8750d422",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 16,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 17,
+   "grid_cid": "67dc837a7758b6e1",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 16,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 18,
+   "grid_cid": "f8e8ebc598c165f3",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 1,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 19,
+   "grid_cid": "66041d0fd730901b",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 1,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 20,
+   "grid_cid": "6c932c9f8fbbc304",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 4,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 21,
+   "grid_cid": "6fe09c36d263e39d",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 4,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 22,
+   "grid_cid": "5088570807d13b3a",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 16,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 23,
+   "grid_cid": "61311fbb710861e4",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 16,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 24,
+   "grid_cid": "837f9bdc11b8603c",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 1,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 25,
+   "grid_cid": "7ca37102e0689081",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 1,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 26,
+   "grid_cid": "9a5fb402e96f497b",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 4,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 27,
+   "grid_cid": "b2240fb8de6ce9cc",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 4,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 28,
+   "grid_cid": "acb30d86e915842d",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 16,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 29,
+   "grid_cid": "ee1d7a3a09c9ce91",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 16,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 30,
+   "grid_cid": "aca849fb21da3573",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 1,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 31,
+   "grid_cid": "6d0ea7bd459aa951",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 1,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 32,
+   "grid_cid": "e1a612a3cb06debb",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 4,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 33,
+   "grid_cid": "239f6bcb853a25f9",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 4,
+    "tau": 0.5
+   }
+  },
+  {
+   "index": 34,
+   "grid_cid": "f19c84448a3b2f41",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 16,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 35,
+   "grid_cid": "dbf8131df24c0a01",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "mlp",
+    "top_k": 10,
+    "lr_case": 0.1,
+    "glocal_fw_set_num": 16,
+    "tau": 0.5
+   }
+  }
+ ]
+}

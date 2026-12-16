@@ -1,0 +1,283 @@
+{
+ "study": "sota_gap_20261213_r760",
+ "status": "exploratory, our choice, not a PI decision",
+ "arm": "aca_s4",
+ "round": 9,
+ "declaration": "configs/t1/sota_gap_20261213/DECLARATION.md#19",
+ "family": "nnknn_aa_all_i",
+ "stage": "s9_aca_s4",
+ "device": "cpu",
+ "priority": 3,
+ "plan_item": "round 9: the matched all-case retest after Heuzi's findings (DECLARATION section 19)",
+ "role": "AC-Audit with 4 glocal weight sets, 6 configurations (tau x lr_case, raw)",
+ "grid_rule": "sets (4 sets)",
+ "grid": {
+  "pre_topk_mask": [
+   false
+  ],
+  "representation": [
+   "raw"
+  ],
+  "top_k": [
+   10
+  ],
+  "lr_case": [
+   0.01,
+   0.05
+  ],
+  "glocal_fw_set_num": [
+   4
+  ],
+  "tau": [
+   0.05,
+   0.25,
+   1.0
+  ]
+ },
+ "grid_source": "declared in DECLARATION section 19",
+ "lambdas": {
+  "source": "configs/t1/audit_ablate_20261208/<task>__p2.yaml grids.nnknn_aa_all_i (the audit's phase-2 selections)",
+  "keys": "lambda_case_bias on every task, lambda_expdist on regression tasks",
+  "per_task": {
+   "classification__balance": {
+    "lambda_case_bias": 10.0
+   },
+   "classification__breast_cancer": {
+    "lambda_case_bias": 1.0
+   },
+   "classification__digits": {
+    "lambda_case_bias": 1.0
+   },
+   "classification__iris": {
+    "lambda_case_bias": 0.1
+   },
+   "classification__tabarena_363614": {
+    "lambda_case_bias": 0.1
+   },
+   "classification__tabarena_363626": {
+    "lambda_case_bias": 0.1
+   },
+   "classification__tabarena_363711": {
+    "lambda_case_bias": 10.0
+   },
+   "classification__wine": {
+    "lambda_case_bias": 10.0
+   },
+   "classification__zebra": {
+    "lambda_case_bias": 1.0
+   },
+   "classification__zebra_special": {
+    "lambda_case_bias": 10.0
+   },
+   "regression__airfoil": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.1
+   },
+   "regression__body_fat": {
+    "lambda_case_bias": 10.0,
+    "lambda_expdist": 0.01
+   },
+   "regression__diabets": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.01
+   },
+   "regression__energy_efficiency": {
+    "lambda_case_bias": 10.0,
+    "lambda_expdist": 1.0
+   },
+   "regression__student_performance": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.1
+   },
+   "regression__tabarena_363625": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.01
+   },
+   "regression__tabarena_363675": {
+    "lambda_case_bias": 1.0,
+    "lambda_expdist": 0.1
+   },
+   "regression__yacht": {
+    "lambda_case_bias": 0.1,
+    "lambda_expdist": 0.1
+   }
+  }
+ },
+ "training": {
+  "fit": "t1_sota_stage1.fit_family -> t1_grid_search.fit_candidate (nnknn_core_settings: batch 64, lr_glocal = lr_case, lr_feature = lr_case / 10)",
+  "epochs": 300,
+  "patience": 40,
+  "torch_threads": 1,
+  "device": "cpu",
+  "early_stop_rows": "validation half A of the unit's own seed",
+  "diverged": "a fit with a non-finite validation prediction or no finite validation criterion (or stopped by non-finite values) is recorded with inf scores"
+ },
+ "eval_seeds": [
+  50,
+  51,
+  52
+ ],
+ "task_rule": "the tasks with at most 1100 training rows (t1_audit_ablate.SIZES)",
+ "tasks": [
+  "classification__balance",
+  "classification__breast_cancer",
+  "classification__digits",
+  "classification__iris",
+  "classification__tabarena_363614",
+  "classification__tabarena_363626",
+  "classification__tabarena_363711",
+  "classification__wine",
+  "classification__zebra",
+  "classification__zebra_special",
+  "regression__airfoil",
+  "regression__body_fat",
+  "regression__diabets",
+  "regression__energy_efficiency",
+  "regression__student_performance",
+  "regression__tabarena_363625",
+  "regression__tabarena_363675",
+  "regression__yacht"
+ ],
+ "development_tasks": [
+  "regression__airfoil",
+  "regression__yacht",
+  "regression__tabarena_363625",
+  "regression__car",
+  "regression__tabarena_363686",
+  "regression__tabarena_363693",
+  "classification__tabarena_363711",
+  "classification__tabarena_363702",
+  "classification__tabarena_363704",
+  "classification__tabarena_363681",
+  "classification__tabarena_363623",
+  "classification__tabarena_363626",
+  "classification__digits",
+  "classification__tabarena_363614",
+  "regression__wine",
+  "regression__abalone"
+ ],
+ "tasks_not_used_in_development": [
+  "classification__balance",
+  "classification__breast_cancer",
+  "classification__iris",
+  "classification__wine",
+  "classification__zebra",
+  "classification__zebra_special",
+  "regression__body_fat",
+  "regression__diabets",
+  "regression__energy_efficiency",
+  "regression__student_performance",
+  "regression__tabarena_363675"
+ ],
+ "records": "as a be_eval unit (validation prediction and target, scores on all / A / B, test prediction, test target and test score, the fitted model)",
+ "selection": {
+  "rule": "be_eval's (section 14), the same code",
+  "lines": {
+   "aca_s4_top5": "mean test prediction of the best 5",
+   "aca_s4_pick1": "the best single configuration"
+  },
+  "top": 5
+ },
+ "comparisons": [
+  {
+   "A": "aca_s4_top5",
+   "B": "be_eval_top5",
+   "rule": null,
+   "label": "vs be_eval, same k"
+  },
+  {
+   "A": "aca_s4_pick1",
+   "B": "be_eval_pick1",
+   "rule": null,
+   "label": "vs be_eval, same k"
+  },
+  {
+   "A": "aca_s4_top5",
+   "B": "ac",
+   "rule": null,
+   "label": "vs the recorded ac (one configuration chosen on the development seeds)"
+  },
+  {
+   "A": "aca_s4_pick1",
+   "B": "ac",
+   "rule": null,
+   "label": "vs the recorded ac (one configuration chosen on the development seeds)"
+  }
+ ],
+ "unit_path": "runs/t1/<study>/<task>/nnknn_aa_all_i/s9_aca_s4/<cid>/s<seed>",
+ "n_units": 324,
+ "configs": [
+  {
+   "index": 0,
+   "grid_cid": "4b4c57320affdc9f",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 4,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 1,
+   "grid_cid": "e5d5a755c5565fe3",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 4,
+    "tau": 0.25
+   }
+  },
+  {
+   "index": 2,
+   "grid_cid": "74c0f7a9f94d4a3d",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.01,
+    "glocal_fw_set_num": 4,
+    "tau": 1.0
+   }
+  },
+  {
+   "index": 3,
+   "grid_cid": "558086a4635fd623",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 4,
+    "tau": 0.05
+   }
+  },
+  {
+   "index": 4,
+   "grid_cid": "2dd40447c9df3766",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 4,
+    "tau": 0.25
+   }
+  },
+  {
+   "index": 5,
+   "grid_cid": "b3557421ef2362ec",
+   "params": {
+    "pre_topk_mask": false,
+    "representation": "raw",
+    "top_k": 10,
+    "lr_case": 0.05,
+    "glocal_fw_set_num": 4,
+    "tau": 1.0
+   }
+  }
+ ]
+}

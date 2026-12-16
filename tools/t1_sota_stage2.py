@@ -39,12 +39,20 @@ Round 7 (DECLARATION section 17): the 3000-row training cap off. Arms ``be_eval_
 ``tabm_eval_full``, ``catboost_eval_full`` (the parent with make_splits' max_train removed, nothing else changed;
 units under stage ``s2f``) and ``tabpfn8_full`` (TabPFN v2, 8 estimators, at most 10,000 training rows), on the 5 tasks
 where the cap binds; the summary adds reference rows (no decision rule).
+
+Round 9 (DECLARATION section 19): the matched all-case retest. CPU arms ``ac_eval`` (nnknn_ac, the 32 points of
+stage1/ac.json, 29 tasks), ``aca_eval`` (nnknn_aa_all_i, the same points plus the task's audit penalties), ``ac_lt`` /
+``aca_lt`` (the 36-point low-temperature grid, the 18 tasks with at most 1,100 training rows), ``aca_cut``
+(nnknn_aa_all, the aca_lt grid, the two Zebra tasks) and ``aca_s1`` ... ``aca_s32`` (6 configurations per weight-set
+count, the small tasks), all under be_eval's protocol and code; units under stage ``s9_<arm>``; the summary writes its
+own ``r9_*.csv`` files and section only when a round-9 unit exists.
 """
 from __future__ import annotations
 
 import dataclasses
 import functools
 import hashlib
+import itertools
 import json
 import math
 from pathlib import Path
@@ -159,6 +167,8 @@ def arm_tasks(arm: str) -> tuple:
     if is_full(arm):
         skip = NOT_APPLICABLE.get(ARMS[arm]["parent"], ())
         return tuple(t for t in binding_tasks() if t not in skip)
+    if is_r9(arm):   # round 9: the arm's declared task rule
+        return r9_tasks(arm)
     skip = NOT_APPLICABLE.get(arm, ())
     return tuple(t for t in tsg().stems() if t not in skip)
 
@@ -177,10 +187,13 @@ def held_out_tasks(tasks) -> list:
     return [t for t in tasks if t not in sg.FOCUS_GUARD]
 
 
-def declared(arm: str) -> tuple:
+def declared(arm: str, stem: str | None = None) -> tuple:
     """((cid, params), ...): be_eval the source arm's declared list (stage1/be.json), the same configuration ids; a
     round-5 arm its native grid as written in stage2/<arm>.json (``native_entries`` when the file is absent); a
-    round-7 arm its parent's list (tabpfn8_full: none)."""
+    round-7 arm its parent's list (tabpfn8_full: none). ``stem`` is read by round-9 arms only (their per-task
+    penalties); every earlier arm ignores it."""
+    if is_r9(arm):
+        return r9_declared(arm, stem)
     if is_full(arm):
         return () if ARMS[arm]["kind"] == "pfn_full" else declared(ARMS[arm]["parent"])
     if is_native(arm):
@@ -279,13 +292,15 @@ def config_files(rounds=(4,)) -> dict:
     tests; ``write_or_check`` covers every round)."""
     d = tsg().PACK / STAGE2_DIR
     def doc(arm):
+        if is_r9(arm):
+            return r9_document(arm)
         return full_document(arm) if is_full(arm) else native_document(arm) if is_native(arm) else arm_document(arm)
     return {d / f"{arm}.json": json.dumps(doc(arm), indent=1, default=float) + "\n"
             for arm, a in ARMS.items() if a["round"] in rounds}
 
 
 def write_or_check(check: bool, arms=None) -> int:
-    files = config_files(rounds=(4, 5, 7))
+    files = config_files(rounds=(4, 5, 7, 9))
     if arms:
         files = {p: t for p, t in files.items() if p.stem in arms}
     bad = []
@@ -552,6 +567,8 @@ def cmd_run(a) -> int:
         raise SystemExit("--finalist belongs to the Stage 1 rf arms")
     s1.check_tasks(tasks)
     records.check_study(a.study, a.root)
+    if is_r9(arm):
+        return cmd_run_r9(a, tasks, seeds)
     if is_full(arm):
         check_full_tasks(arm, tasks)
         if ARMS[arm]["kind"] == "pfn_full":
@@ -593,6 +610,8 @@ def cmd_timing(a) -> int:
     """The be timing path: ``t1_sota_stage1.run_timing`` of the source arm (a recorded be timing unit with the same
     config is read back, nothing is retrained); the per-epoch cost of a be_eval unit is that of a be unit."""
     records.check_study(a.study, a.root)
+    if is_r9(a.arm):
+        return cmd_timing_r9(a)
     if is_full(a.arm):
         return cmd_timing_full(a)
     if is_native(a.arm):
@@ -769,6 +788,8 @@ def cmd_timing_native(a) -> int:
 
 
 def job_lines(arm, study=sg.STUDY, tasks=None, timing=False) -> list[dict]:
+    if is_r9(arm):
+        return r9_job_lines(arm, study, tasks, timing)
     if is_full(arm) and tasks:
         check_full_tasks(arm, tasks)
     if is_full(arm) and ARMS[arm]["kind"] == "pfn_full":
@@ -810,6 +831,8 @@ def cmd_jobs(a) -> int:
         print(f"{len(lines)} jobs, {hours:.1f} CPU-h estimated (not measured; one thread each, longest line "
               f"{max((j['est_seconds'] for j in lines), default=0) / 3600:.1f} h), peak "
               f"{max((j['mem_gb'] for j in lines), default=0)} GB per job -> {a.out}", file=sys.stderr)
+        if is_r9(a.arm):
+            print(r9_cost_note(a.arm), file=sys.stderr)
         return 0
     kind = ("GPU-h" if a.timing or ARMS[a.arm]["kind"] == "pfn_full"
             else "GPU-h, one sequential job (scaled to the measured be screen)")
@@ -854,8 +877,9 @@ def load_eval_seed(study, arm, stem, seed, root=None) -> tuple[dict | None, dict
     """(view, missing) of one task and evaluation seed: the 32 units' half-A / half-B scores, test predictions
     (None when absent or not finite), test target and split digests. view None when a unit is missing."""
     from model.common import tracking
-    opts = [c for c, _ in declared(arm)]
+    opts = [c for c, _ in declared(arm, stem)]
     sc, preds, y, split, missing, full, reason = {}, {}, None, set(), [], set(), None
+    fit = {}
     for cid in opts:
         try:
             u = tracking.load_unit(unit_key(study, arm, stem, cid, seed), config=None, root=root, arrays=True)
@@ -868,6 +892,8 @@ def load_eval_seed(study, arm, stem, seed, root=None) -> tuple[dict | None, dict
         scores = records.unordered(u.record("scores"))
         row = records.unordered(u.record("row"))
         sc[cid] = {r: scores[r] for r in RANK_ROWS}
+        fit[cid] = dict(fit_seconds=row.get("fit_seconds"), best_epoch=row.get("best_epoch"),
+                        epochs_run=row.get("epochs_run"), params=u.config.get("parameters"))
         y = u.array("test_target") if y is None else y
         try:
             p = np.asarray(u.array("test_prediction"), dtype=np.float64)
@@ -886,7 +912,7 @@ def load_eval_seed(study, arm, stem, seed, root=None) -> tuple[dict | None, dict
     if len(split) != 1 or len(full) > 1:
         raise ValueError(f"{arm} {stem} s{seed}: the units disagree on the split ({sorted(split)}, {sorted(full)})")
     grid, trvt, n = split.pop()
-    view = dict(options=opts, sc=sc, preds=preds, y=y, split=dict(grid=grid, trvt=trvt, n=n))
+    view = dict(options=opts, sc=sc, preds=preds, y=y, split=dict(grid=grid, trvt=trvt, n=n), fit=fit)
     if full:
         test, capped, ratio, n_train = full.pop()
         view["full"] = dict(test=test, capped=capped, y_sd_ratio=ratio, n_train=n_train)
@@ -1143,6 +1169,7 @@ def summarize(study, out_dir=None, root=None, tasks=None, baselines=None, arm="b
     n_r5 = len(comps)
     r7 = round7(study, tasks, cells, parent_split, choice_rows, missing, split_rows, root)
     comps += r7["comps"]
+    r9 = round9(study, tasks, cells, parent_split, root)   # its own files; nothing above changes
 
     per_task, cell_rows = [], []
     for (name, stem), by_seed in sorted(cells.items()):
@@ -1196,9 +1223,12 @@ def summarize(study, out_dir=None, root=None, tasks=None, baselines=None, arm="b
            "(task, seed) cells, which are absent rows."]
     md += round5_md(r5, missing, comps[n_r4:n_r5], fmt)
     md += round7_md(r7, missing, fmt)
+    if r9["present"]:   # round 9 (section 19): its files and section only when a round-9 unit exists
+        write_round9(r9, out_dir)
+        md += round9_md(r9, fmt)
     (out_dir / "summary.md").write_text("\n".join(md) + "\n")
     print(f"wrote {out_dir}", file=sys.stderr)
-    return 2 if any(x["kind"] != "baseline" for x in missing) else 0
+    return 2 if any(x["kind"] != "baseline" for x in missing) or r9["missing"] else 0
 
 
 def round5_md(present, missing, comps, fmt) -> list[str]:
@@ -1786,3 +1816,789 @@ def round7_md(r7, missing, fmt) -> list[str]:
     md += [f"| {c['A']} | {c['B']} | {c['scope']} | {c['tasks']} | {c['wtl']} | {fmt(c['gmr'])} | {c['finite_tasks']} |"
            for c in r7["comps"]]
     return md
+
+
+# ============================================================================ round 9: matched all-case retest
+# DECLARATION section 19 (2026-12-16, after Heuzi's findings of 2026-12-15): the all-case model (nnknn_ac) and AC-Audit
+# (nnknn_aa_all_i, nnknn_aa_all) under exactly be_eval's protocol (evaluation seeds 50-52, 300 / 40, early stopping
+# on validation half A, ranking by the mean of the half-A and half-B ranks, top-5 and pick-1, test rows read after
+# the selection). CPU arms, one thread. Units under stage "s9_<arm>", so no recorded unit is touched; rounds 4, 5 and 7
+# are unchanged. Arms of later families (one vote per weight set, uniform mixture) are added by one ``add_r9`` call
+# each, once their family is dispatched by tools/t1_grid_search.py.
+
+DECLARATION_R9 = "configs/t1/sota_gap_20261213/DECLARATION.md#19"
+PROTOCOL_STAGE2_R9 = dict(version=1, declaration=DECLARATION_R9, status="exploratory_our_choice_not_a_PI_decision")
+R9_EPOCHS, R9_PATIENCE = s1.EPOCHS, s1.PATIENCE   # be_eval's budget, 300 / 40
+R9_THREADS = 1
+CHUNK_SECONDS_R9 = 3 * 3600         # CPU job lines of round 9 hold at most about 3 estimated hours
+SMALL_MAX_TRAIN = 1100              # the "small" task set: at most this many training rows (t1_audit_ablate.SIZES)
+ZEBRA_TASKS = ("classification__zebra", "classification__zebra_special")
+AUDIT_PACK = "configs/t1/audit_ablate_20261208"
+LAMBDA_FAMILY = "nnknn_aa_all_i"    # per-task penalties: grids.nnknn_aa_all_i of <task>__p2.yaml
+LAMBDA_KEYS = ("lambda_case_bias", "lambda_expdist")
+AUDIT_SLOW = 1.6                    # t1_audit_ablate.SLOW_ALL: training time of the audited families vs one nnknn_ac fit
+AC_MARGIN = 1.3                     # t1_sota_stage1.config_seconds' margin on the recorded nnknn_ac fit seconds
+R9_TIMING_MAX = 150.0               # timing task: the arm's task with the largest unit estimate at or below this
+R9_RULE = 0.98                      # pre-stated readings (F7, F8): a pick-1 GMR below 0.98 against the reference
+LT_GRID = dict(pre_topk_mask=[False], representation=["raw", "mlp"], top_k=[10], lr_case=[0.01, 0.05, 0.1],
+               glocal_fw_set_num=[1, 4, 16], tau=[0.05, 0.5])
+SET_COUNTS = (1, 4, 8, 16, 32)
+R9_TASK_RULES = {"all": "all 29 T1 tasks",
+                 "small": f"the tasks with at most {SMALL_MAX_TRAIN} training rows (t1_audit_ablate.SIZES)",
+                 "zebra": "zebra and zebra_special"}
+_R9_PLAN = "round 9: the matched all-case retest after Heuzi's findings (DECLARATION section 19)"
+
+
+def sets_grid(k: int) -> dict:
+    """The weight-set count arms' 6 configurations at ``k`` sets (raw inputs)."""
+    return dict(pre_topk_mask=[False], representation=["raw"], top_k=[10], lr_case=[0.01, 0.05], glocal_fw_set_num=[k],
+                tau=[0.05, 0.25, 1.0])
+
+
+def add_r9(arm, family, grid, tasks, *, sets=None, lambdas=False, pairs=(), slow=None, priority, role):
+    """Register one round-9 arm (one call per arm). ``grid``: "ac" (the 32 points of stage1/ac.json, same order),
+    "lt" (``LT_GRID``, 36) or "sets" (``sets_grid(sets)``, 6); ``tasks``: a key of ``R9_TASK_RULES``; ``lambdas``: add
+    the task's penalties from ``AUDIT_PACK`` (grids.``LAMBDA_FAMILY``); ``pairs``: extra comparison rows
+    [dict(vs=<arm>, lines=("top5", "pick1"), rule=<pick-1 threshold or None>, label=...)]; ``slow``: cost factor
+    against one nnknn_ac fit (default 1.0 for nnknn_ac, ``AUDIT_SLOW`` otherwise)."""
+    if grid not in ("ac", "lt", "sets") or tasks not in R9_TASK_RULES or (grid == "sets") != (sets is not None):
+        raise ValueError(f"{arm}: bad round-9 arm ({grid}, {tasks}, sets {sets})")
+    ARMS[arm] = dict(family=family, stage=f"s9_{arm}", kind="r9_eval", device="cpu", round=9, priority=priority,
+                     grid=grid, sets=sets, tasks=tasks, lambdas=bool(lambdas), pairs=[dict(p) for p in pairs],
+                     slow=float(slow if slow is not None else (1.0 if family == "nnknn_ac" else AUDIT_SLOW)),
+                     plan=_R9_PLAN, role=role)
+
+
+_BOTH = ("top5", "pick1")
+add_r9("ac_eval", "nnknn_ac", "ac", "all", priority=1,
+       role="the original all-case model on its own 32-point grid (stage1/ac.json, same ids), under be_eval's protocol")
+add_r9("aca_eval", LAMBDA_FAMILY, "ac", "all", lambdas=True, priority=1,
+       pairs=[dict(vs="ac_eval", lines=_BOTH, label="AC-Audit vs matched ac (same grid points)")],
+       role="AC-Audit (ID-only leave-one-out) on the same 32 grid points, plus the task's audit penalties")
+add_r9("ac_lt", "nnknn_ac", "lt", "small", priority=2,
+       pairs=[dict(vs="ac_eval", lines=_BOTH, label="low-temperature grid vs the original grid (ac)")],
+       role="ac on the low-temperature / high-learning-rate grid (36)")
+add_r9("aca_lt", LAMBDA_FAMILY, "lt", "small", lambdas=True, priority=2,
+       pairs=[dict(vs="aca_eval", lines=_BOTH, label="low-temperature grid vs the original grid (AC-Audit)"),
+              dict(vs="ac_lt", lines=_BOTH, label="AC-Audit vs ac on the low-temperature grid")],
+       role="AC-Audit on the low-temperature / high-learning-rate grid (36)")
+add_r9("aca_cut", "nnknn_aa_all", "lt", "zebra", lambdas=True, priority=2,
+       pairs=[dict(vs="aca_lt", lines=_BOTH, label="distance cutoff on vs off, identical splits")],
+       role="AC-Audit with the ID-or-distance cutoff (nnknn_aa_all), the aca_lt grid, on the two Zebra tasks")
+for _k in SET_COUNTS:
+    add_r9(f"aca_s{_k}", LAMBDA_FAMILY, "sets", "small", sets=_k, lambdas=True, priority=3,
+           pairs=[] if _k == 4 else [dict(vs="aca_s4", lines=_BOTH, rule=R9_RULE,
+                                         label=f"F7: {_k} weight sets vs 4 (pick-1 below {R9_RULE})")],
+           role=f"AC-Audit with {_k} glocal weight sets, 6 configurations (tau x lr_case, raw)")
+R9_CORE = ("ac_eval", "aca_eval", "ac_lt", "aca_lt", "aca_cut") + tuple(f"aca_s{k}" for k in SET_COUNTS)
+
+# Priority 4 (DECLARATION section 19.7, F8): one vote per weight set (nnknn_aa_vote: each set retrieves and predicts
+# alone, the predictions are averaged) and the uniform mixture (nnknn_aa_umix: the mixing coefficients frozen at their
+# uniform start, one retrieval), both model/t1/audit_vote.py, on the aca_sK grid and penalties. Pick-1 rows first.
+_PICK_FIRST = ("pick1", "top5")
+VOTE_COUNTS, UMIX_COUNTS = (1, 8, 16), (8, 16)
+R9_AGREE = (("acv_s1", "aca_s1"),)   # pairs whose predictions are compared per grid point and seed (r9_agree.csv)
+for _k in VOTE_COUNTS:
+    add_r9(f"acv_s{_k}", "nnknn_aa_vote", "sets", "small", sets=_k, lambdas=True, priority=4,
+           pairs=[dict(vs=f"aca_s{_k}", lines=_PICK_FIRST, rule=None if _k == 1 else R9_RULE,
+                       label=(f"F8: one vote per set vs the mixed retrieval at 1 set (must agree up to numerical "
+                              f"noise)" if _k == 1 else f"F8: one vote per set vs the mixed retrieval at {_k} sets "
+                                                        f"(pick-1 below {R9_RULE})"))]
+           + ([dict(vs=f"acu_s{_k}", lines=_PICK_FIRST,
+                    label=f"F8: one vote per set vs the uniform mixture at {_k} sets")] if _k in UMIX_COUNTS else []),
+           role=f"AC-Audit with {_k} glocal weight sets, one retrieval and prediction per set, predictions averaged "
+                f"(nnknn_aa_vote), 6 configurations (tau x lr_case, raw)")
+for _k in UMIX_COUNTS:
+    add_r9(f"acu_s{_k}", "nnknn_aa_umix", "sets", "small", sets=_k, lambdas=True, priority=4,
+           pairs=[dict(vs=f"aca_s{_k}", lines=_PICK_FIRST,
+                       label=f"F8 control: the uniform mixture vs the case-specific mixture at {_k} sets")],
+           role=f"AC-Audit with {_k} glocal weight sets mixed uniformly for every case (nnknn_aa_umix), "
+                f"6 configurations (tau x lr_case, raw)")
+R9_F8 = tuple(f"acv_s{k}" for k in VOTE_COUNTS) + tuple(f"acu_s{k}" for k in UMIX_COUNTS)
+
+
+def round9_arms() -> tuple:
+    """Every registered round-9 arm (the priority 1-3 arms of ``R9_CORE`` and any added later), in order."""
+    return tuple(a for a, v in ARMS.items() if v.get("round") == 9)
+
+
+def is_r9(arm: str) -> bool:
+    return ARMS[arm].get("round") == 9
+
+
+def small_tasks() -> tuple:
+    return tuple(t for t in tsg().stems() if tsg()._sizes(t)[0] <= SMALL_MAX_TRAIN)
+
+
+def r9_tasks(arm: str) -> tuple:
+    rule = ARMS[arm]["tasks"]
+    if rule == "small":
+        return small_tasks()
+    if rule == "zebra":
+        return tuple(t for t in tsg().stems() if t in ZEBRA_TASKS)
+    return tuple(tsg().stems())
+
+
+def _product(grid: dict) -> list[dict]:
+    keys = list(grid)
+    return [dict(zip(keys, v)) for v in itertools.product(*(grid[k] for k in keys))]
+
+
+def r9_grid_spec(arm: str) -> dict:
+    g = ARMS[arm]["grid"]
+    return s1.AC_GRID if g == "ac" else LT_GRID if g == "lt" else sets_grid(ARMS[arm]["sets"])
+
+
+def r9_grid(arm: str) -> list[dict]:
+    """The arm's grid points in declared (tie) order; "ac": exactly stage1/ac.json's points and order."""
+    if ARMS[arm]["grid"] == "ac":
+        return [dict(p) for _, p in s1.declared("ac")]
+    return _product(r9_grid_spec(arm))
+
+
+@functools.cache
+def task_lambdas(stem: str) -> dict:
+    """The task's AC-Audit penalties: ``lambda_case_bias`` (and ``lambda_expdist`` on regression) of grids.
+    ``LAMBDA_FAMILY`` in ``AUDIT_PACK``/<task>__p2.yaml (single values; ValueError otherwise)."""
+    import yaml
+    path = tsg().REPO / AUDIT_PACK / f"{stem}__p2.yaml"
+    grid = yaml.safe_load(path.read_text())["grids"][LAMBDA_FAMILY]
+    out = {}
+    for k in LAMBDA_KEYS:
+        if k in grid:
+            if len(grid[k]) != 1:
+                raise ValueError(f"{path.name}: {k} is not a single value")
+            out[k] = float(grid[k][0])
+    want = {"lambda_case_bias"} | ({"lambda_expdist"} if sg.task_type_of(stem) == "regression" else set())
+    if set(out) != want:
+        raise ValueError(f"{path.name}: penalties {sorted(out)}, expected {sorted(want)}")
+    return out
+
+
+def r9_entries(arm: str) -> list[dict]:
+    """The generated grid list of stage2/<arm>.json: [{index, grid_cid, params}] (grid parameters, no penalties)."""
+    from model.common.artifacts import config_id
+    out = [dict(index=i, grid_cid=config_id(p), params=p) for i, p in enumerate(r9_grid(arm))]
+    if len({e["grid_cid"] for e in out}) != len(out):
+        raise AssertionError(f"{arm}: duplicate grid points")
+    return out
+
+
+@functools.cache
+def r9_file(arm: str) -> tuple:
+    """(grid entries, per-task penalties) as written in stage2/<arm>.json, generated when the file is absent."""
+    path = tsg().PACK / STAGE2_DIR / f"{arm}.json"
+    if path.is_file():
+        doc = json.loads(path.read_text())
+        return tuple((e["grid_cid"], e["params"]) for e in doc["configs"]), (doc["lambdas"] or {}).get("per_task")
+    grid = tuple((e["grid_cid"], e["params"]) for e in records.jsonable(r9_entries(arm)))
+    return grid, ({t: task_lambdas(t) for t in r9_tasks(arm)} if ARMS[arm]["lambdas"] else None)
+
+
+def r9_declared(arm: str, stem: str | None) -> tuple:
+    """((cid, params), ...) of the arm on ``stem``: the grid points plus, for an arm with penalties, the task's
+    penalties; cid = config_id(params) (ac_eval: stage1/ac.json's ids)."""
+    from model.common.artifacts import config_id
+    grid, per_task = r9_file(arm)
+    if per_task is None:
+        return tuple((cid, dict(p)) for cid, p in grid)
+    if stem is None or stem not in per_task:
+        raise ValueError(f"{arm}: per-task parameters need a task of the arm (got {stem!r})")
+    out = []
+    for _, p in grid:
+        q = dict(p, **per_task[stem])
+        out.append((config_id(q), q))
+    return tuple(out)
+
+
+def grid_cid_of(params: dict) -> str:
+    from model.common.artifacts import config_id
+    return config_id({k: v for k, v in params.items() if k not in LAMBDA_KEYS})
+
+
+def r9_lines() -> dict:
+    """{line: arm} of every round-9 line."""
+    return {line: x for x in round9_arms() for line in lines_of(x)}
+
+
+def r9_pairs() -> list[tuple]:
+    """(A, B, rule, label) of the round-9 comparison rows: every line against be_eval's line with the same k and the
+    recorded ac (ac_rf too for the 29-task arms); the arm's own pairs; and the F2 rows be_eval vs ac_eval / aca_eval."""
+    out = []
+    for x in round9_arms():
+        top, pick = lines_of(x)
+        out += [(top, "be_eval_top5", None, "vs be_eval, same k"), (pick, "be_eval_pick1", None, "vs be_eval, same k")]
+        out += [(top, "ac", None, "vs the recorded ac (one configuration chosen on the development seeds)"),
+                (pick, "ac", None, "vs the recorded ac (one configuration chosen on the development seeds)")]
+        if ARMS[x]["tasks"] == "all":
+            out += [(top, "ac_rf", None, "vs the recorded ac + pair RF"), (pick, "ac_rf", None, "vs the recorded "
+                                                                                             "ac + pair RF")]
+        for p in ARMS[x]["pairs"]:
+            if p["vs"] not in ARMS:
+                continue
+            for k in p["lines"]:
+                out.append((f"{x}_{k}", f"{p['vs']}_{k}", p.get("rule") if k == "pick1" else None, p["label"]))
+    for x in ("ac_eval", "aca_eval"):
+        if x in ARMS:
+            out += [("be_eval_top5", f"{x}_top5", None, f"F2: be over {x} (recorded be_eval_top5 vs ac: 0.7008)"),
+                    ("be_eval_pick1", f"{x}_pick1", None, f"F2: be over {x} (recorded be_eval_pick1 vs ac: 0.7206)")]
+    return out
+
+
+def r9_unit_seconds(arm, stem) -> float:
+    """Estimated r760 seconds of one round-9 unit (one thread; an estimate, not measured): the task's recorded
+    nnknn_ac fit seconds (t1_audit_ablate.SIZES, the recorded winner at 300 / 40) x ``AC_MARGIN`` x the arm's
+    ``slow`` (``AUDIT_SLOW`` = 1.6 for the audited families). No record exists for lr_case 0.05 / 0.1, 16 or 32
+    weight sets, or tau 0.05: those estimates are unmeasured guesses (higher rates stop later)."""
+    return tsg()._sizes(stem)[2] * AC_MARGIN * ARMS[arm]["slow"]
+
+
+def r9_document(arm: str) -> dict:
+    """stage2/<arm>.json of a round-9 arm (DECLARATION section 19)."""
+    a = ARMS[arm]
+    tasks = list(r9_tasks(arm))
+    top, pick = lines_of(arm)
+    grid = r9_entries(arm)
+    lam = None
+    if a["lambdas"]:
+        lam = dict(source=f"{AUDIT_PACK}/<task>__p2.yaml grids.{LAMBDA_FAMILY} (the audit's phase-2 selections)",
+                   keys="lambda_case_bias on every task, lambda_expdist on regression tasks",
+                   per_task={t: task_lambdas(t) for t in tasks})
+    # the arm's own rows (A = one of its lines) and the F2 rows (be_eval over it); rows of later arms against this one
+    # are declared in their own files, so adding an arm never changes this file
+    own = r9_lines()
+    pairs = [dict(A=a_, B=b_, rule=r, label=lab) for a_, b_, r, lab in r9_pairs()
+             if own.get(a_) == arm or (a_ in LINES and own.get(b_) == arm)]
+    return dict(study=sg.STUDY, status=sg.STATUS, arm=arm, round=9, declaration=DECLARATION_R9, family=a["family"],
+                stage=a["stage"], device=a["device"], priority=a["priority"], plan_item=a["plan"], role=a["role"],
+                grid_rule=a["grid"] + (f" ({a['sets']} sets)" if a["sets"] else ""), grid=r9_grid_spec(arm),
+                grid_source=("configs/t1/sota_gap_20261213/stage1/ac.json (the 32 points, same order)"
+                             if a["grid"] == "ac" else "declared in DECLARATION section 19"),
+                lambdas=lam,
+                training=dict(fit="t1_sota_stage1.fit_family -> t1_grid_search.fit_candidate (nnknn_core_settings: "
+                                  "batch 64, lr_glocal = lr_case, lr_feature = lr_case / 10)",
+                              epochs=R9_EPOCHS, patience=R9_PATIENCE, torch_threads=R9_THREADS, device="cpu",
+                              early_stop_rows=f"validation half {s1.EARLY_STOP_ROWS} of the unit's own seed",
+                              diverged="a fit with a non-finite validation prediction or no finite validation "
+                                       "criterion (or stopped by non-finite values) is recorded with inf scores"),
+                eval_seeds=list(sg.EVAL_SEEDS), task_rule=R9_TASK_RULES[a["tasks"]], tasks=tasks,
+                development_tasks=list(sg.FOCUS_GUARD), tasks_not_used_in_development=held_out_tasks(tasks),
+                records="as a be_eval unit (validation prediction and target, scores on all / A / B, test prediction, "
+                        "test target and test score, the fitted model)",
+                selection=dict(rule="be_eval's (section 14), the same code",
+                               lines={top: "mean test prediction of the best 5", pick: "the best single configuration"},
+                               top=TOP),
+                comparisons=pairs, unit_path=f"runs/t1/<study>/<task>/{a['family']}/{a['stage']}/<cid>/s<seed>",
+                n_units=len(tasks) * len(sg.EVAL_SEEDS) * len(grid), configs=records.jsonable(grid))
+
+
+# ---- units
+
+
+def r9_fit_data(data, seed) -> dict:
+    """The fit's train / validation dict: validation = half ``s1.EARLY_STOP_ROWS`` of the seed's validation rows
+    (``t1_sota_stage1.grid_data`` for the all-case families, without a Stage 1 source arm)."""
+    d = tsg().grid_dict(data)
+    rows = torch.as_tensor(tsg().row_sets(data, seed)[s1.EARLY_STOP_ROWS])
+    d["X_val"], d["y_val"] = data.X_val[rows], data.y_val[rows]
+    return d
+
+
+def r9_unit_config(arm, stem, cid, params, seed, data) -> dict:
+    a = ARMS[arm]
+    return dict(kind="t1_sota_stage2_eval", protocol=PROTOCOL_STAGE2_R9, arm=arm, family=a["family"], stage=a["stage"],
+                task=stem, candidate_id=cid, grid_candidate_id=grid_cid_of(params),
+                parameters=records.jsonable(params),
+                penalties_source=(f"{AUDIT_PACK}/{stem}__p2.yaml grids.{LAMBDA_FAMILY}" if a["lambdas"] else None),
+                seed=int(seed), epochs=R9_EPOCHS, patience=R9_PATIENCE, torch_threads=R9_THREADS,
+                early_stop_rows=s1.EARLY_STOP_ROWS, data=tsg().task_info(stem)["data"],
+                split_sha256=tsg().split_sha(data), test_prediction=True)
+
+
+def non_finite_text(text: str) -> bool:
+    t = text.lower()
+    return any(w in t for w in ("nan", "non-finite", "nonfinite", "not finite", "inf"))
+
+
+def run_r9_unit(study, arm, stem, cid, params, seed, root=None, data=None):
+    """One (configuration, evaluation seed) of a round-9 arm, on the CPU: trained as a be_eval unit (validation half A
+    for early stopping and the best-state restore), the validation prediction scored on all / A / B, the test
+    prediction recorded and scored. A fit stopped by non-finite values, without a finite validation criterion or
+    with a non-finite validation prediction is recorded with inf scores. A complete unit is read back."""
+    a = ARMS[arm]
+    family = a["family"]
+    data = data if data is not None else arm_data(arm, stem, seed)
+    config = r9_unit_config(arm, stem, cid, params, seed, data)
+
+    def compute(run):
+        from model.t1.nnknn_wide import NonFiniteLoss
+        d = r9_fit_data(data, seed)
+        rows = tsg().row_sets(data, seed)
+        started = time.perf_counter()
+        diverged, model, info = None, None, {}
+        try:
+            model, info = s1.fit_family(family, params, d, int(seed), R9_EPOCHS, R9_PATIENCE, "cpu",
+                                        log_step=lambda ep, v: run.log_step(ep, s1.numeric_values(v)))
+        except NonFiniteLoss as exc:
+            diverged = str(exc)
+        except (ValueError, RuntimeError, FloatingPointError) as exc:
+            if not non_finite_text(str(exc)):
+                raise
+            diverged = f"{type(exc).__name__}: {exc}"[:500]
+        fit_s = time.perf_counter() - started
+        pt = None
+        if model is not None:
+            bv = info.get("best_val")
+            if bv is not None and not math.isfinite(float(bv)):
+                diverged = "no finite validation criterion"
+            pred = np.asarray(s1.screen_prediction(model, family, data.X_val, data.task_type), dtype=np.float64)
+            pt = np.asarray(s1.screen_prediction(model, family, data.X_test, data.task_type), dtype=np.float64)
+            if not np.isfinite(pred).all():
+                diverged = "non-finite validation prediction"
+            run.log_array("validation_prediction", pred)
+            run.log_array("test_prediction", pt)
+            if hasattr(model, "cpu"):
+                model = model.cpu()
+            run.save_state("model", records.storable(dict(model_state=model.state_dict(), info=info)))
+        if diverged:
+            rows = {k: (np.arange(len(data.y_val)) if v is None else v) for k, v in rows.items()}
+            scores = s1.diverged_scores(rows)
+        else:
+            scores = s1.finite_scores(tsg().scores_of(pred, data.y_val, data.task_type, rows))
+        if diverged or pt is None or not np.isfinite(pt).all():
+            scores["test"] = inf_score(len(data.y_test))
+        else:
+            scores["test"] = sg.score_rows(pt, data.y_test, data.task_type)
+        run.log_array("validation_target", data.y_val.numpy())
+        run.log_array("test_target", data.y_test.numpy())
+        row = dict(arm=arm, family=family, task=stem, seed=int(seed), candidate_id=cid,
+                   grid_candidate_id=config["grid_candidate_id"], n_train=int(len(data.y_train)),
+                   n_val=int(len(data.y_val)), n_test=int(len(data.y_test)), best_epoch=info.get("best_epoch"),
+                   epochs_run=info.get("epochs_run"), fit_seconds=fit_s, est_seconds=r9_unit_seconds(arm, stem),
+                   device="cpu", threads=torch.get_num_threads(), val_error=scores["all"]["err"],
+                   val_loss=scores["all"]["loss"], test_error=scores["test"]["err"],
+                   early_stop_rows=s1.EARLY_STOP_ROWS, diverged=diverged, split_sha256=config["split_sha256"],
+                   split_sha256_trvt=split_sha_trvt(data.meta["split_indices"]))
+        run.log_record("row", records.jsonable(row))
+        run.log_record("scores", records.jsonable(scores))
+        run.log_final(records.numeric(dict(val_error=row["val_error"], val_loss=row["val_loss"],
+                                           test_error=row["test_error"], fit_seconds=fit_s,
+                                           best_epoch=row["best_epoch"], epochs_run=row["epochs_run"])))
+    return tsg().ensure(unit_key(study, arm, stem, cid, seed), config, compute, root)
+
+
+def check_r9_tasks(arm, tasks) -> None:
+    bad = [t for t in tasks if t not in r9_tasks(arm)]
+    if bad:
+        raise SystemExit(f"{arm} runs on {R9_TASK_RULES[ARMS[arm]['tasks']]} ({len(r9_tasks(arm))} tasks) only; "
+                         f"not on {bad}")
+
+
+def cmd_run_r9(a, tasks, seeds) -> int:
+    arm = a.arm
+    check_r9_tasks(arm, tasks)
+    if getattr(a, "device", "auto") == "cuda":
+        raise SystemExit(f"{arm} is a CPU arm (one thread); no --device cuda")
+    torch.set_num_threads(R9_THREADS)   # one thread, whatever --threads says
+    family, stage = ARMS[arm]["family"], ARMS[arm]["stage"]
+    entries = {t: r9_declared(arm, t) for t in tasks}
+    picks = {t: list(s1.parse_range(a.configs, len(entries[t]))) for t in tasks}
+    records.check_unit_paths(a.study, [(t, family, stage, entries[t][i][0], f"s{s}") for t in tasks for i in picks[t]
+                                       for s in seeds], a.root)
+    failed = []
+    for stem in tasks:
+        for s in seeds:
+            data = arm_data(arm, stem, s)
+            for i in picks[stem]:
+                cid, params = entries[stem][i]
+                try:
+                    run_r9_unit(a.study, arm, stem, cid, params, s, a.root, data)
+                except Exception as exc:  # noqa: BLE001 - recorded as a failed unit (tracking) and listed here
+                    import traceback
+                    traceback.print_exc()
+                    failed.append(f"{stem} s{s} {cid}: {type(exc).__name__}: {exc}")
+    for f in failed:
+        print(f"[failed] {f}", file=sys.stderr, flush=True)
+    return 1 if failed else 0
+
+
+# ---- cost, jobs, timing
+
+
+def r9_timing_task(arm) -> str:
+    """The arm's task with the largest unit estimate at or below ``R9_TIMING_MAX`` seconds (else its cheapest): a
+    first measurement within minutes."""
+    tasks = r9_tasks(arm)
+    est = {t: r9_unit_seconds(arm, t) for t in tasks}
+    ok = [t for t in tasks if est[t] <= R9_TIMING_MAX]
+    return max(ok, key=lambda t: (est[t], t)) if ok else min(tasks, key=lambda t: (est[t], t))
+
+
+def r9_timing_picks(arm, n=None) -> list[int]:
+    """Grid indices timed: the first, the middle and the last of ``n`` (default the arm's grid size; on the "lt" grid
+    the last is mlp, lr 0.1, 16 sets)."""
+    n = len(r9_grid(arm)) if n is None else int(n)
+    return sorted({0, n // 2, n - 1})
+
+
+def r9_mem_gb(stem) -> int:
+    return int(math.ceil(max(2.0, 1.5 * tsg()._sizes(stem)[4])))
+
+
+def r9_job_lines(arm, study=sg.STUDY, tasks=None, timing=False) -> list[dict]:
+    """Supervisor-queue CPU lines of a round-9 arm: one line per task, seed and chunk of configurations
+    (``--configs lo:hi``), each at most about ``CHUNK_SECONDS_R9`` estimated; ``timing``: one short line that runs the
+    arm's timing units (real units of the arm on seed 50, reused by the run lines) and prints the measured cost."""
+    m = tsg()
+    py, cwd, logs = m.R760["python"], m.R760["cwd"], m.R760["logs"]
+    if timing:
+        t = r9_timing_task(arm)
+        return [dict(name=f"s2_timing_{arm}_cpu", cwd=cwd,
+                     argv=[py, "tools/t1_sota_gap.py", "timing", "--arm", arm, "--study", study, "--device", "cpu"],
+                     log=f"{logs}/{study}/s2_timing_{arm}_cpu.log",
+                     est_seconds=int(len(r9_timing_picks(arm)) * r9_unit_seconds(arm, t) + 30), mem_gb=r9_mem_gb(t))]
+    tasks = list(tasks) if tasks else list(r9_tasks(arm))
+    check_r9_tasks(arm, tasks)
+    n_cfg = len(r9_grid(arm))
+    out = []
+    for stem in tasks:
+        per = r9_unit_seconds(arm, stem)
+        size = max(1, min(n_cfg, int(CHUNK_SECONDS_R9 // max(per, 1.0))))
+        for s in sg.EVAL_SEEDS:
+            for lo in range(0, n_cfg, size):
+                hi = min(n_cfg, lo + size)
+                out.append(dict(name=f"s2_{arm}_{stem}_s{s}_c{lo}", cwd=cwd,
+                                argv=[py, "tools/t1_sota_gap.py", "run", "--arm", arm, "--study", study, "--tasks",
+                                      stem, "--seeds", str(s), "--configs", f"{lo}:{hi}", "--device", "cpu",
+                                      "--threads", "1"],
+                                log=f"{logs}/{study}/s2_{arm}__{stem}__s{s}__c{lo}.log",
+                                est_seconds=int(per * (hi - lo)), mem_gb=r9_mem_gb(stem)))
+    out.sort(key=lambda j: (-j["est_seconds"], j["name"]))
+    return out
+
+
+def r9_cost(arm) -> dict:
+    """Units and estimated CPU-hours of the whole arm (estimates, not measured)."""
+    tasks = r9_tasks(arm)
+    n_cfg = len(r9_grid(arm))
+    sec = sum(r9_unit_seconds(arm, t) for t in tasks) * len(sg.EVAL_SEEDS) * n_cfg
+    return dict(arm=arm, tasks=len(tasks), configs=n_cfg, units=len(tasks) * len(sg.EVAL_SEEDS) * n_cfg,
+                cpu_hours=sec / 3600, lines=len(r9_job_lines(arm)))
+
+
+def r9_cost_note(arm) -> str:
+    a = ARMS[arm]
+    grid = r9_grid_spec(arm)
+    unmeasured = [f"lr_case {v}" for v in grid["lr_case"] if v > 0.01] + [
+        f"{v} sets" for v in grid["glocal_fw_set_num"] if v > 4] + [f"tau {v}" for v in grid["tau"] if v < 0.25]
+    return (f"{arm}: per unit = recorded nnknn_ac fit seconds x {AC_MARGIN} x {a['slow']} ({a['family']}); "
+            + (f"unmeasured for {', '.join(unmeasured)} (no recorded fit; higher learning rates stop later); "
+               if unmeasured else "") + f"run 'timing --arm {arm}' first (task {r9_timing_task(arm)}, seed 50)")
+
+
+def cmd_timing_r9(a) -> int:
+    """timing --arm of a round-9 arm: the timing units (the first, middle and last grid points on the timing task,
+    seed 50) are run as ordinary units of the arm (read back when recorded); the measured fit seconds per unit
+    against the estimate, and the arm's estimate scaled by that ratio."""
+    arm = a.arm
+    torch.set_num_threads(R9_THREADS)
+    stem, seed = r9_timing_task(arm), sg.EVAL_SEEDS[0]
+    entries = r9_declared(arm, stem)
+    data = arm_data(arm, stem, seed)
+    measured = []
+    for i in r9_timing_picks(arm, len(entries)):
+        cid, params = entries[i]
+        u = run_r9_unit(a.study, arm, stem, cid, params, seed, a.root, data)
+        r = records.unordered(u.record("row"))
+        measured.append(float(r["fit_seconds"]))
+        print(f"{arm} {stem} s{seed} {cid} (grid {i}): {r['fit_seconds']:.1f} s, best epoch {r['best_epoch']}, "
+              f"{r['epochs_run']} epochs run, diverged {r['diverged']}", flush=True)
+    est = r9_unit_seconds(arm, stem)
+    ratio = float(np.mean(measured)) / est
+    c = r9_cost(arm)
+    print(f"{arm}: measured {np.mean(measured):.1f} s per unit on {stem} vs the estimate's {est:.1f} s (ratio "
+          f"{ratio:.2f}); the arm's estimate {c['cpu_hours']:.1f} CPU-h, scaled {c['cpu_hours'] * ratio:.1f} CPU-h "
+          f"({c['units']} units)", flush=True)
+    return 0
+
+
+# ---- summary
+
+
+def r9_comparison(cells, a, b, tasks, scope, seeds, rule=None, label="") -> dict:
+    have = [t for t in tasks if (a, t) in cells and (b, t) in cells
+            and all(s in cells[(a, t)] and s in cells[(b, t)] for s in seeds)]
+    c = tsg().gmr_wtl(cells, a, b, have, seeds=tuple(seeds)) if have else None
+    gmr = c["gmr"] if c else None
+    if rule is None:
+        verdict = "-"
+    elif gmr is None or not math.isfinite(gmr):
+        verdict = "incomplete"
+    else:
+        verdict = f"below {rule}" if gmr < rule else f"not below {rule}"
+    return dict(A=a, B=b, scope=scope, seeds="+".join(map(str, seeds)), tasks=len(have),
+                wtl=f"{c['wins']}/{c['ties']}/{c['losses']}" if c else "-", gmr=gmr,
+                finite_tasks=sum(math.isfinite(t["log_ratio"]) for t in c["per_task"]) if c else 0,
+                rule=f"pick-1 GMR below {rule}" if rule is not None else "reference", verdict=verdict, label=label)
+
+
+def r9_scopes(tl) -> dict:
+    return {"all": list(tl), "classification": [t for t in tl if sg.task_type_of(t) == "classification"],
+            "regression": [t for t in tl if sg.task_type_of(t) == "regression"],
+            "tasks not used in development": held_out_tasks(tl),
+            "without zebra": [t for t in tl if t not in ZEBRA_TASKS]}
+
+
+def ensemble_prediction(preds: dict, members) -> np.ndarray | None:
+    if not members or any(preds.get(c) is None for c in members):
+        return None
+    return np.mean([preds[c] for c in members], axis=0)
+
+
+def class_counts(pred) -> str:
+    """Predicted class counts of a probability matrix [n, C] (argmax), every class listed."""
+    p = np.asarray(pred).reshape(len(pred), -1)
+    cnt = np.bincount(p.argmax(1), minlength=p.shape[1])
+    return " ".join(f"c{i}:{int(v)}" for i, v in enumerate(cnt))
+
+
+def _param_view(params: dict) -> dict:
+    return {k: params.get(k) for k in ("tau", "lr_case", "glocal_fw_set_num", "representation")}
+
+
+def round9(study, tasks, cells, parent_split, root=None) -> dict:
+    """Round-9 cells, comparison rows and tables (reads runs/ only). Rows are produced only when a round-9 unit
+    exists; an arm without any unit gives absent rows (0 tasks); missing units of a present arm are listed and make
+    the summary exit with code 2."""
+    present = [x for x in round9_arms() if arm_present(study, x, tasks, root)]
+    out = dict(present=present, comps=[], per_task=[], cells=[], choices=[], selected=[], fit=[], zebra=[], cut=[],
+               agree=[], missing=[], tallies=[], complete={})
+    if not present:
+        return out
+    own, views, ref = {}, {}, {}
+    for x in present:
+        for stem in [t for t in tasks if t in arm_tasks(x)]:
+            task = sg.task_type_of(stem)
+            for s in sg.EVAL_SEEDS:
+                view, miss = load_eval_seed(study, x, stem, s, root)
+                if view is None:
+                    out["missing"].append(dict(miss, kind=x))
+                    continue
+                want = parent_split.get((stem, s)) or ref.setdefault((stem, s), view["split"])
+                if view["split"] != want:
+                    raise ValueError(f"{x} {stem} s{s}: split {view['split']} differs from {want}")
+                views[(x, stem, s)] = view
+                for line, v in select_cells(view, task, x).items():
+                    own.setdefault((line, stem), {})[s] = test_cell(v, task)
+                    out["choices"].append(dict(arm=line, task=stem, seed=s, members="+".join(v["members"]),
+                                               n_members=len(v["members"]), test_error=v["err"], n=v["n"],
+                                               ranked_on=f"{s}:A+{s}:B", early_stop_rows=s1.EARLY_STOP_ROWS))
+                    for rank, cid in enumerate(v["members"]):
+                        out["selected"].append(dict(line=line, task=stem, seed=s, rank=rank, cid=cid,
+                                                    **_param_view(view["fit"][cid]["params"])))
+                for i, cid in enumerate(view["options"]):
+                    f = view["fit"][cid]
+                    out["fit"].append(dict(arm=x, task=stem, seed=s, index=i, cid=cid, fit_seconds=f["fit_seconds"],
+                                           est_seconds=r9_unit_seconds(x, stem), best_epoch=f["best_epoch"],
+                                           epochs_run=f["epochs_run"],
+                                           diverged=not math.isfinite(view["sc"][cid]["A"]["err"])))
+    own = {k: v for k, v in own.items() if all(s in v for s in sg.EVAL_SEEDS)}
+    comb = {**cells, **own}
+    line_arm9 = r9_lines()
+    for x in round9_arms():
+        need = [t for t in tasks if t in arm_tasks(x)]
+        out["complete"][x] = bool(need) and all((ln, t) in own for ln in lines_of(x) for t in need)
+
+    def task_list(line):
+        x = line_arm9.get(line)
+        return [t for t in tasks if x is None or t in arm_tasks(x)]
+    for a_, b_, rule, label in r9_pairs():
+        tl = [t for t in task_list(a_) if t in task_list(b_)]
+        for scope, st in r9_scopes(tl).items():
+            out["comps"].append(r9_comparison(comb, a_, b_, st, scope, sg.EVAL_SEEDS, rule, label))
+        for s in sg.EVAL_SEEDS:
+            out["comps"].append(r9_comparison(comb, a_, b_, tl, f"seed {s}", (s,), rule, label))
+    for (line, stem), by in sorted(own.items()):
+        errs = [by[s]["test_error"] for s in sg.EVAL_SEEDS]
+        out["per_task"].append(dict(arm=line, task=stem, task_type=sg.task_type_of(stem),
+                                    used_in_development=stem in sg.FOCUS_GUARD, test_error_mean=float(np.mean(errs)),
+                                    **{f"test_error_s{s}": by[s]["test_error"] for s in sg.EVAL_SEEDS}))
+        out["cells"] += [dict(arm=line, task=stem, seed=s, **by[s]) for s in sg.EVAL_SEEDS]
+    # selection tallies (pick-1: one count per task and seed; top-5: one per member)
+    for line in sorted({r["line"] for r in out["selected"]}):
+        rows = [r for r in out["selected"] if r["line"] == line]
+        for key in ("tau", "lr_case", "glocal_fw_set_num", "representation"):
+            for val in sorted({str(r[key]) for r in rows}):
+                out["tallies"].append(dict(line=line, key=key, value=val,
+                                           count=sum(1 for r in rows if str(r[key]) == val)))
+    out["zebra"] = r9_zebra(study, [t for t in tasks if t in ZEBRA_TASKS], views, comb, root)
+    out["cut"] = r9_cut(views)
+    out["agree"] = r9_agree(views)
+    return out
+
+
+def r9_zebra(study, ztasks, views, comb, root=None) -> list[dict]:
+    """Per Zebra task and seed: test error, wrong count and predicted class counts of every round-9 line, be_eval's
+    lines and the recorded ac (error only), plus the test labels' counts."""
+    rows = []
+    for stem in ztasks:
+        for s in sg.EVAL_SEEDS:
+            y = None
+            sources = [(x, views.get((x, stem, s))) for x in round9_arms()]
+            try:
+                be, _ = load_eval_seed(study, "be_eval", stem, s, root)
+            except ValueError:
+                be = None
+            sources.append(("be_eval", be))
+            for x, view in sources:
+                if view is None:
+                    continue
+                y = view["y"] if y is None else y
+                for line, v in select_cells(view, "classification", x).items():
+                    p = ensemble_prediction(view["preds"], v["members"])
+                    rows.append(dict(task=stem, seed=s, line=line, test_error=v["err"], wrong=v.get("wrong"),
+                                     n=v["n"], predicted=class_counts(p) if p is not None else "-",
+                                     members="+".join(v["members"])))
+            ac = comb.get(("ac", stem), {}).get(s)
+            if ac is not None:
+                rows.append(dict(task=stem, seed=s, line="ac (recorded)", test_error=ac["test_error"],
+                                 wrong=ac["wrong"], n=ac["n"], predicted="not recorded here", members="-"))
+            if y is not None:
+                yy = np.asarray(y).reshape(-1).astype(np.int64)
+                rows.append(dict(task=stem, seed=s, line="test labels", test_error=None, wrong=None, n=len(yy),
+                                 predicted=" ".join(f"c{i}:{int(v)}" for i, v in enumerate(np.bincount(yy))),
+                                 members="-"))
+    return rows
+
+
+def r9_cut(views) -> list[dict]:
+    """aca_cut against aca_lt per task, seed and grid index (same grid point, identical split): prediction agreement
+    (classification: share of test rows with the same predicted class; both: largest absolute difference of the test
+    predictions) and the test-error difference cut - lt."""
+    rows = []
+    for (x, stem, s), cut in sorted(views.items()):
+        if x != "aca_cut" or ("aca_lt", stem, s) not in views:
+            continue
+        lt = views[("aca_lt", stem, s)]
+        task = sg.task_type_of(stem)
+        for i, (cc, cl) in enumerate(zip(cut["options"], lt["options"])):
+            pc, pl = cut["preds"].get(cc), lt["preds"].get(cl)
+            if grid_cid_of(cut["fit"][cc]["params"]) != grid_cid_of(lt["fit"][cl]["params"]):
+                raise ValueError(f"aca_cut / aca_lt {stem} s{s}: grid point {i} differs")
+            row = dict(task=stem, seed=s, index=i, cid_cut=cc, cid_lt=cl, **_param_view(cut["fit"][cc]["params"]))
+            if pc is None or pl is None:
+                rows.append(dict(row, agreement=None, max_abs_diff=None, err_cut=None, err_lt=None, err_diff=None))
+                continue
+            ec, el = sg.score_rows(pc, cut["y"], task)["err"], sg.score_rows(pl, lt["y"], task)["err"]
+            agree = (float(np.mean(pc.reshape(len(pc), -1).argmax(1) == pl.reshape(len(pl), -1).argmax(1)))
+                     if task == "classification" else None)
+            rows.append(dict(row, agreement=agree, max_abs_diff=float(np.max(np.abs(pc - pl))), err_cut=ec, err_lt=el,
+                             err_diff=ec - el))
+    return rows
+
+
+def r9_agree(views, pairs=R9_AGREE) -> list[dict]:
+    """Per pair (A, B) of ``R9_AGREE`` (acv_s1 vs aca_s1: one weight set, where the vote and the mixed retrieval are
+    the same model up to float rounding), task, seed and grid index: the share of test rows with the same predicted
+    class (classification), the largest absolute difference of the test predictions, both test errors and the
+    difference A - B, and both units' fit seconds and best epochs."""
+    rows = []
+    for a_, b_ in pairs:
+        for (x, stem, s), va in sorted(views.items()):
+            if x != a_ or (b_, stem, s) not in views:
+                continue
+            vb = views[(b_, stem, s)]
+            task = sg.task_type_of(stem)
+            for i, (ca, cb) in enumerate(zip(va["options"], vb["options"])):
+                if grid_cid_of(va["fit"][ca]["params"]) != grid_cid_of(vb["fit"][cb]["params"]):
+                    raise ValueError(f"{a_} / {b_} {stem} s{s}: grid point {i} differs")
+                fa, fb = va["fit"][ca], vb["fit"][cb]
+                row = dict(A=a_, B=b_, task=stem, seed=s, index=i, cid_A=ca, cid_B=cb, **_param_view(fa["params"]),
+                           fit_seconds_A=fa["fit_seconds"], fit_seconds_B=fb["fit_seconds"],
+                           best_epoch_A=fa["best_epoch"], best_epoch_B=fb["best_epoch"])
+                pa, pb = va["preds"].get(ca), vb["preds"].get(cb)
+                if pa is None or pb is None:
+                    rows.append(dict(row, agreement=None, max_abs_diff=None, err_A=None, err_B=None, err_diff=None))
+                    continue
+                ea, eb = sg.score_rows(pa, va["y"], task)["err"], sg.score_rows(pb, vb["y"], task)["err"]
+                agree = (float(np.mean(pa.reshape(len(pa), -1).argmax(1) == pb.reshape(len(pb), -1).argmax(1)))
+                         if task == "classification" else None)
+                rows.append(dict(row, agreement=agree, max_abs_diff=float(np.max(np.abs(pa - pb))), err_A=ea,
+                                 err_B=eb, err_diff=ea - eb))
+    return rows
+
+
+def round9_md(r9, fmt) -> list[str]:
+    md = ["", "## Round 9 (DECLARATION section 19): the matched all-case retest", "",
+          "ac and AC-Audit under exactly be_eval's protocol: evaluation seeds 50-52, 300 / 40, early stopping on "
+          "validation half A of the seed, ranking by the mean of the half-A and half-B ranks (be_eval's code), "
+          "<arm>_top5 = mean test prediction of the best 5, <arm>_pick1 = the best single configuration; test rows "
+          "read only after the selection. CPU, one thread. Exploratory, 3 seeds, every row descriptive; the only "
+          f"pre-stated readings are F2 (be_eval over ac_eval / aca_eval, descriptive), F7 (a weight-set count's pick-1 "
+          f"GMR against 4 sets below {R9_RULE}) and F8 (acv_sK's pick-1 GMR against aca_sK below {R9_RULE} for K = 8 "
+          "or 16; acv_s1 equal to aca_s1 up to numerical noise; acu_sK the control). Scope 'without zebra' "
+          "drops zebra and zebra_special; 'seed N' uses that seed only. Files: r9_comparisons.csv, r9_per_task.csv, "
+          "r9_cells.csv, r9_choices.csv, r9_selected.csv, r9_tallies.csv, r9_fit.csv, r9_zebra.csv, r9_cut.csv, "
+          "r9_agree.csv, r9_missing.csv."]
+    for x in round9_arms():
+        n_miss = sum(1 for r in r9["missing"] if r["kind"] == x)
+        state = ("no unit yet: absent rows" if x not in r9["present"] else
+                 f"read, {n_miss} (task, seed) cells missing, {'complete' if r9['complete'].get(x) else 'incomplete'}")
+        md.append(f"- {x} (priority {ARMS[x]['priority']}, {ARMS[x]['family']}, {len(arm_tasks(x))} tasks): {state}")
+    md += ["", "| A | vs B | scope | tasks | W/T/L | GMR (A/B) | finite | rule | verdict |",
+           "|---|---|---|---:|---|---:|---:|---|---|"]
+    md += [f"| {c['A']} | {c['B']} | {c['scope']} | {c['tasks']} | {c['wtl']} | {fmt(c['gmr'])} | {c['finite_tasks']} "
+           f"| {c['rule']} | {c['verdict']} |" for c in r9["comps"]
+           if c["scope"] in ("all", "without zebra") and c["tasks"]]
+    md += ["", "Per-seed and per-type rows: r9_comparisons.csv.", "", "### Zebra (per seed)", "",
+           "| task | seed | line | error | wrong / n | predicted class counts |", "|---|---:|---|---:|---|---|"]
+    md += [f"| {z['task']} | {z['seed']} | {z['line']} | {fmt(z['test_error'])} | {z['wrong']} / {z['n']} | "
+           f"{z['predicted']} |" for z in r9["zebra"]]
+    if r9["cut"]:
+        ok = [c for c in r9["cut"] if c["err_diff"] is not None]
+        same = sum(1 for c in ok if c["agreement"] == 1.0)
+        md += ["", f"aca_cut vs aca_lt (same grid point and seed): {len(ok)} pairs with finite predictions, "
+                   f"{same} with identical predicted classes, mean error difference (cut - lt) "
+                   f"{fmt(float(np.mean([c['err_diff'] for c in ok])) if ok else None)} (r9_cut.csv)."]
+    for a_, b_ in R9_AGREE:
+        rows = [c for c in r9["agree"] if c["A"] == a_ and c["B"] == b_]
+        if not rows:
+            continue
+        ok = [c for c in rows if c["err_diff"] is not None]
+        cls = [c for c in ok if c["agreement"] is not None]
+        md += ["", f"{a_} vs {b_} (same grid point and seed; F8 expects agreement up to numerical noise): {len(ok)} of "
+                   f"{len(rows)} pairs with finite predictions, {sum(1 for c in cls if c['agreement'] == 1.0)} of "
+                   f"{len(cls)} classification pairs with identical predicted classes, largest absolute prediction "
+                   f"difference {fmt(max((c['max_abs_diff'] for c in ok), default=None))}, mean error difference "
+                   f"({a_} - {b_}) {fmt(float(np.mean([c['err_diff'] for c in ok])) if ok else None)}, "
+                   f"{sum(1 for c in ok if c['err_diff'] != 0)} pairs with different errors (r9_agree.csv)."]
+    md += ["", "### Selected configurations (pick-1: one count per task and seed)", ""]
+    for line in sorted({t["line"] for t in r9["tallies"] if t["line"].endswith("_pick1")}):
+        parts = []
+        for key in ("tau", "lr_case", "glocal_fw_set_num", "representation"):
+            vals = [t for t in r9["tallies"] if t["line"] == line and t["key"] == key]
+            parts.append(f"{key} " + ", ".join(f"{t['value']}: {t['count']}" for t in vals))
+        md.append(f"- {line}: " + "; ".join(parts))
+    md += ["", "### Fit cost and best epochs (measured, one thread)", "",
+           "| arm | units | CPU-h | s per unit | measured / estimate | median best epoch | stopped before 300 | "
+           "diverged |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for x in r9["present"]:
+        rows = [r for r in r9["fit"] if r["arm"] == x]
+        if not rows:
+            continue
+        fs = [float(r["fit_seconds"]) for r in rows if r["fit_seconds"] is not None]
+        es = [float(r["est_seconds"]) for r in rows]
+        be = [r["best_epoch"] for r in rows if r["best_epoch"] is not None]
+        early = sum(1 for r in rows if r["epochs_run"] is not None and int(r["epochs_run"]) < R9_EPOCHS)
+        md.append(f"| {x} | {len(rows)} | {sum(fs) / 3600:.2f} | {np.mean(fs):.1f} | {sum(fs) / sum(es):.2f} | "
+                  f"{float(np.median(be)) if be else '-'} | {early} | {sum(r['diverged'] for r in rows)} |")
+    return md
+
+
+def write_round9(r9, out_dir) -> None:
+    m = tsg()
+    for name, key in (("r9_comparisons", "comps"), ("r9_per_task", "per_task"), ("r9_cells", "cells"),
+                      ("r9_choices", "choices"), ("r9_selected", "selected"), ("r9_tallies", "tallies"),
+                      ("r9_fit", "fit"), ("r9_zebra", "zebra"), ("r9_cut", "cut"), ("r9_agree", "agree"),
+                      ("r9_missing", "missing")):
+        m.write_csv(out_dir / f"{name}.csv", r9[key])
