@@ -39,3 +39,27 @@ def test_round9_low_tau_training(stem, monkeypatch):
         assert loss.item() == pytest.approx(expected.item(), rel=1e-5, abs=1e-6)
     else:
         assert info["history"][-1]["val_locality"] is not None
+
+
+@pytest.mark.parametrize("arm,extra", [("aca_lt", 0), ("aca_cut", 2)])
+def test_cutoff_only_during_training(arm, extra, monkeypatch):
+    """A duplicate pair contributes exactly two ordered non-self exclusions with cutoff."""
+    monkeypatch.setenv("NNKNN_DEVICE", "cpu")
+    _, params = next((cid, p) for cid, p in stage2.r9_declared(arm, "classification__zebra")
+                     if p["representation"] == "raw" and p["tau"] == .05
+                     and p["lr_case"] == .05 and p["glocal_fw_set_num"] == 4)
+    x = torch.randn(80, 3, generator=torch.Generator().manual_seed(50))
+    x[65] = x[0]
+    y = torch.arange(80) % 2
+    data = dict(task="classification", classes=2, X_train=x[:72], y_train=y[:72],
+                X_val=x[:8], y_val=y[:8])
+    model, info = stage1.fit_family(stage2.ARMS[arm]["family"], params, data, 50, 3, 40)
+    for h in info["history"]:
+        assert h["train_self_retained_pairs"] == 0
+        assert h["train_distance_excluded_pairs"] == extra
+        assert h["batches"] == 2
+    # An external query with matching features has no training ID.
+    assert model.retrieve(x[:1])["support"].all()
+    assert info["core"]["batch_size"] == 64
+    assert info["core"]["weight_decay"] == pytest.approx(1e-5)
+    assert info["best_val"] == pytest.approx(min(h["val_criterion"] for h in info["history"]))
