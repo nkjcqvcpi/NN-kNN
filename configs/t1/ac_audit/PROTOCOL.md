@@ -68,6 +68,15 @@ uv run --project ../main --no-sync python -m tools.t1_ac_metrics --study ac_metr
 
 The summary joins verified ranking units to existing test predictions, checks the selected checkpoint and split, and writes `seeds.csv`, `tasks.csv` and `summary.csv` under `results/t1/ac_metrics_20261217/`. No model is refitted. The [benchmark tables](../../../reports/2026-12-17-ac-audit-handoff.md#case-retrieval-quality) separate the ranking scores from the final predictions.
 
+### Top-ten fidelity
+
+On the server holding the `ac_pair_20261217` contexts and the release states, replay the saved top ten cases with their renormalized weights. Both terms of each case difference use the same restricted case base. All fitted models remain frozen. Classification EM@10 compares the truncated class with the full predicted class. The regression analogue is the mean absolute difference between the two predictions in reference units.
+
+```bash
+uv run --project ../main --no-sync python -m tools.t1_ac_fidelity --study ac_fidelity_20261217 --workers 4
+uv run --project ../main --no-sync python -m tools.t1_ac_fidelity --study ac_fidelity_20261217 --summarize --workers 4
+```
+
 ## Rebuild and verify
 
 Run from the `neural-cbr` worktree on a UA or ECU server with the shared datasets and run root. Historical starting records come from `sota_gap_20261213_r760` and `ac_radius_20261217`. The runner reuses completed units. For distributed runs use `--tasks`, `--seeds` and `--arms` to split work and collect all units before summarizing. CUDA hosts can use `--device cuda`.

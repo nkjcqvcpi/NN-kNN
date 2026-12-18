@@ -50,6 +50,17 @@ MRR uses the full list. Hits@10 measures whether any of the first ten cases matc
 
 **An example from Zebra Special.** Hits@10 was 1.0000, while Precision@10 was 0.4523. Every query had at least one matching case in the first ten, though fewer than half those cases matched on average. Retrieval alone reached 98.485% Accuracy. Reuse raised that to 99.242% with the same ranking.
 
+### Can the first ten cases reproduce the full prediction?
+
+We [replayed the ten recorded cases](../tools/t1_ac_fidelity.py) from the Pair-RF context on the same 87 splits. We renormalized their weights and recomputed both the vote and the weighted predictions of each auxiliary function. We held the functions, query estimates and mixture coefficients fixed. This replay uses the ten case IDs saved by the original top-k operation. The ranking table above uses a stable training-index tie break.
+
+| Predictor | Classification EM@10 ↑ | Accuracy, all → ten | Mean absolute prediction change ↓ | RMSE, all → ten |
+|---|---:|---:|---:|---:|
+| Retrieval | 96.783% | 92.007% → 91.402% | 0.16478 | 0.38380 → 0.45007 |
+| Released Reuse | 97.585% | 92.879% → 92.126% | 0.07526 | 0.36504 → 0.38364 |
+
+EM@10 measures agreement with the full predicted class, including cases where both predictions are wrong. Accuracy uses the true class. Regression change measures the absolute difference between the two predictions in reference training standard deviations. The averages conceal important variation. On 363704, ten cases reproduced only 87.816% of the released decisions. On abalone, truncation increased RMSE from 0.64645 to 0.76139. The auxiliary functions were still fitted on all training rows. These results quantify fidelity to the original output. They leave human interpretability and memory savings open.
+
 ## What changed in retrieval
 
 ### The common NN-kNN mechanism
@@ -246,6 +257,7 @@ The generated tables live under `neural-cbr/results/t1/` and stay outside Git. U
 | Did changing the representation help? | `ac_ost_20261217/controls/pair_core_comparison.csv` and `pair_feature_by_seed.csv`. `current_raw4` measures the RF feature change. |
 | Where did the out-of-fold comparison come from? | `ac_oo_20261217`, `ac_oraw_20261217`, `ac_oad_20261217` and `ac_ost_20261217` |
 | Which case rankings were scored? | `ac_metrics_20261217/` contains `seeds.csv`, `tasks.csv` and `summary.csv` for both prediction and retrieval. See the [replay commands](../configs/t1/ac_audit/PROTOCOL.md#evaluation-metrics). |
+| Can ten cases reproduce the prediction? | `ac_fidelity_20261217/` contains the paired full and truncated results for each task and seed. |
 | Which rows support the main claim? | `ac_controls_20261217/` contains `tasks.csv`, `seeds.csv`, `summary.csv` and `intervals.csv`. Here `raw` is the direct function ensemble and `fixed` is the release. |
 | What happened with the independently trained neural adapter? | `ac_rd_20261217` |
 
