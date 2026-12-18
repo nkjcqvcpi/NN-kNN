@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.t1_run import Runner, load_config, retention_cfg_for, sync_maintenance_for
+from tools.t1_run import Runner, load_config, load_config_raw, retention_cfg_for, sync_maintenance_for
 
 from t1_units import study_runner, units
 
@@ -89,8 +89,12 @@ def test_existing_sync_conditions_resolve_as_before():
     retention block, capacity_match.K else sync.K else 1.0, and sync.maintenance_epochs."""
     checked = rrr = 0
     for path in sorted(Path("configs/t1").rglob("*.yaml")):
+        # Resolve inherited types first. Other runners allow values such as
+        # class_weight=None that are invalid in the sync runner's schema.
+        if load_config_raw(path).get("type") not in {"sync", "encoder_ablation"}:
+            continue
         cfg = load_config(path)
-        if cfg.get("type") not in {"sync", "encoder_ablation"} or not cfg.get("conditions"):
+        if not cfg.get("conditions"):
             continue
         capacity_match = cfg.get("capacity_match")
         legacy_K = capacity_match["K"] if capacity_match else cfg["sync"].get("K", 1.0)
