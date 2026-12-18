@@ -232,10 +232,12 @@ class PairForestAdapter(nn.Module):
     def pair_values(self, a, b, *, hard=False):
         ab, ba = torch.cat((a, b, a-b), -1), torch.cat((b, a, b-a), -1)
         fn = self.forest.imported_hard if hard else self.forest
+        if self.task_type == "regression":
+            # Match row positions in the two reductions. A concatenated pass
+            # can round identical inputs differently in different SIMD lanes.
+            return .5 * (fn(ab)[:, 0] - fn(ba)[:, 0])
         both = fn(torch.cat((ab, ba), 0))
         ab, ba = both[:len(a)], both[len(a):]
-        if self.task_type == "regression":
-            return .5 * (ab[:, 0] - ba[:, 0])
         position = torch.nonzero(self.forest.classes == 1).reshape(-1)
         if not len(position):
             return ab[:, 0] * 0
