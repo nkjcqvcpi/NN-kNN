@@ -143,8 +143,13 @@ def fit(ctx, fold, val, seed):
     check_training(ctx, fold)
     cls = ctx["task_type"] == "classification"
     tr, va = features(ctx, ctx["train"]), features(ctx, val)
-    y, yv = [torch.as_tensor(p["target"].reshape(-1), dtype=torch.long if cls else torch.float32)
-             for p in (ctx["train"], val)]
+    return fit_features(cls, tr, va, ctx["train"]["target"], val["target"], seed)
+
+
+def fit_features(cls, tr, va, train_target, val_target, seed):
+    """Run the same schedule on real neighborhoods and query-only controls."""
+    y, yv = [torch.as_tensor(y.reshape(-1), dtype=torch.long if cls else torch.float32)
+             for y in (train_target, val_target)]
     fitted = {}
     for name, (x, p) in tr.items():
         extra = name == "interaction"
