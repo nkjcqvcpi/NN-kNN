@@ -4,8 +4,14 @@ Branch `neural-cbr` (`neural-cbr/`): shared NN-kNN core + T1. Current scope: `to
 
 ## Where things are
 
+**Start with [From acft to AC-Audit](reports/2026-12-17-ac-audit-handoff.md).** The handoff covers retrieval changes, the Pair-RF investigation, the default case-difference rule, and the 29-task comparison against TabPFN v2, TabM, and CatBoost.
+
+Use the [evaluation protocol](configs/t1/ac_audit/PROTOCOL.md#evaluation-metrics) for new experiments. Read [case retrieval quality](reports/2026-12-17-ac-audit-handoff.md#case-retrieval-quality) separately from final predictive performance.
+
+For a new query, call `model.t1.ac_audit.load_reuse(task, seed).predict(X)` with preprocessed CPU inputs. The [release protocol](configs/t1/ac_audit/PROTOCOL.md) documents the required artifacts and earlier methods. Use `load_with_data` for the retrieval-only checkpoint and split. The [manifest](configs/t1/ac_audit/selection.json) identifies each selected retriever. Feedback simulations run separately.
+
 - Specification: Xiaomeng Ye's T1 handoff in `career-2027/03-research-architecture/implementation-handoff/` (copies, roadmap, shared contract and supporting notes in `docs/t1_spec/`).
-- Results and logs: not in git. Historical results stay on the experiment host, filed by T1 handoff phase under `results/t1/<phase>/` and `logs/t1/<phase>/`; `results/README.md` maps each phase to its pilot runs, pipeline batches and documents. Every run is recorded (`--study S` is required) as a TensorBoard run unit under the shared `NN-KNN/runs/t1/S/` (curves, final metrics, predictions, records and every run's weights); summaries read only run units and write under `results/`; reports written by people or agents go to `reports/`. What each tool records, the never-retrain rules and the summaries' default outputs: `docs/T1_RUN_RECORDS.md`.
+- Results and logs: not in git. Historical results stay on the experiment host, filed by T1 handoff phase under `results/t1/<phase>/` and `logs/t1/<phase>/`; `results/README.md` maps each phase to its pilot runs, pipeline batches and documents. Every run is recorded (`--study S` is required) as a TensorBoard run unit under the shared `NN-KNN/runs/t1/S/` (curves, final metrics, predictions, records and every run's weights); summaries read only run units and write under `results/`; English reports go to `reports/`. Chinese reports stay outside Git in `NN-KNN/reports/zh/`. What each tool records, the never-retrain rules and the summaries' default outputs: `docs/T1_RUN_RECORDS.md`.
 - Current status and pending gates: `docs/T1_FULL_STUDY_20261009.md`, `docs/T1_PLAN_AUDIT_20261009.md`, `docs/T1_ALIGNMENT_STATUS.md`; cross-stage progress report: `reports/NEURAL_CBR_PROGRESS_10-06.md` (later progress reports are in `reports/` too).
 - Discussion notes: `docs/T1_DISCUSSION_NOTES_20261030.md` (2026-10-30 discussion; points 1-3 recorded, 4 onward deferred).
 - Shared core: synced from `main`; see `docs/NNKNN_CORE.md`.

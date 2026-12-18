@@ -329,7 +329,13 @@ class AuditFix(acf.AllCaseFix):
         idx = torch.arange(n, device=X.device)
         q = acf.query_features(base, X)
         c = base._extract_features(idx)
-        d = acf.weighted_distance(q, c, self.effective(n))
+        if self.spec.get("fast_distance", False):
+            d = acf.fast_distance(q, c, self.effective(n))
+        elif self.spec.get("matrix_distance", False):
+            from model.t1.audit_radius import matrix_distance
+            d = matrix_distance(q, c, self.effective(n))
+        else:
+            d = acf.weighted_distance(q, c, self.effective(n))
         excluded = (d < LOO_DISTANCE) if distance_exclusion else None
         if query_case_ids is not None:
             qids = torch.as_tensor(query_case_ids, device=d.device).view(-1)
@@ -353,7 +359,7 @@ class AuditFix(acf.AllCaseFix):
             w = w.masked_fill(excluded, 0.0)
             denom = w.sum(dim=1, keepdim=True)
             all_zero = denom <= 0
-            if all_zero.any():
+            if self.spec.get("fast_distance") or all_zero.any():
                 allowed = (~excluded).float()
                 w = torch.where(all_zero, allowed / allowed.sum(dim=1, keepdim=True).clamp_min(1.0), w)
                 denom = w.sum(dim=1, keepdim=True)
@@ -429,7 +435,7 @@ def build(X_train: torch.Tensor, y_train: torch.Tensor, cc: CoreConfig, classes,
             raise ValueError("pattern_init='identical' needs S > 1 patterns (with S = 1 it is the same model)")
         with torch.no_grad():
             fw[1:] = fw[0]
-            init_bias = acf.knn_mean_bias(base, init_weighting, cc.bias_init_k)
+            init_bias = acf.knn_mean_bias(base, init_weighting, cc.bias_init_k, fast=spec.get("fast_distance", False))
             base.biases.fill_(init_bias)
         base._invalidate_case_cache()
         base.case_default_bias = init_bias
@@ -481,6 +487,26 @@ def true_mass_counts(model: AuditFix, r: dict, y: torch.Tensor) -> tuple[int, in
 def validation(model: AuditFix, X: torch.Tensor, y: torch.Tensor) -> dict:
     """The early-stopping criterion: ``allcase_fix.validation_loss`` (the family's own task loss, no exclusion, eval
     mode) plus lambda times the locality term when locality is active; ``val_mse_plain`` for regression."""
+    if model.spec.get("fast_distance") and model.spec.get("locality_active"):
+        base = model.base
+        was = base.training
+        base.eval()
+        step = acf.eval_rows(base.case_count(), base.feature_dim, fast_distance=True)
+        predictions, terms = [], []
+        try:
+            for s in range(0, len(X), step):
+                xb = X[s:s + step]
+                r = model.retrieve(xb)
+                predictions.append(model.aggregate(r["weights"], matmul=True, normalise=False))
+                _, term = model.locality(r, y[s:s + step])
+                terms.append(term.double() * len(xb))
+                del r
+        finally:
+            base.train(was)
+        mse = float((torch.cat(predictions).view(-1) - y.float().view(-1)).square().mean())
+        locality = float(torch.stack(terms).sum() / len(X))
+        return dict(val_task=mse, val_queries_left_out=0, val_mse_plain=mse, val_locality=locality,
+                    val_criterion=mse + float(model.spec["lambda_expdist"]) * locality)
     base_val, skipped = acf.validation_loss(model, X, y)
     out = dict(val_task=base_val, val_queries_left_out=skipped, val_locality=None, val_criterion=base_val)
     if model.base.task_type != "classification":
@@ -502,24 +528,42 @@ def validation(model: AuditFix, X: torch.Tensor, y: torch.Tensor) -> dict:
 
 
 def train(model: AuditFix, X: torch.Tensor, y: torch.Tensor, X_val: torch.Tensor, y_val: torch.Tensor,
-          cc: CoreConfig):
+          cc: CoreConfig, *, optimizer_state=None, order_seed=None, keep_initial=False, on_validation=None,
+          even_batches=False):
     """``allcase_fix.train`` (same optimizer groups, Adam weight decay, batch order, clipping, early stopping and
-    best-state restore) with the audit switches and the per-epoch history of the design."""
+    best-state restore) with the audit switches and the per-epoch history of the design.
+
+    For a continuation, restore Adam's moments, keep the rates specified by cc and optionally make the
+    input weights eligible at epoch zero. The observer receives only validation values, never test labels.
+    """
     base = model.base
     opt = make_optimizer(base, cc)
     extras = model.extra_parameters()
     if extras:
         opt.add_param_group({"params": extras, "lr": cc.lr_case, "name": "case_scale"})
+    if optimizer_state is not None:
+        rates = [(g["name"], g["lr"]) for g in opt.param_groups]
+        if [k for k, _ in rates] != [g["name"] for g in optimizer_state["param_groups"]]:
+            raise ValueError("Optimizer groups differ from the checkpoint")
+        opt.load_state_dict(copy.deepcopy(optimizer_state))
+        for group, (_, lr) in zip(opt.param_groups, rates):
+            group["lr"] = lr
     clip_params = list(base.parameters()) + extras
     groups = parameter_groups(model, opt)
     params_all = groups["all"]
-    g = torch.Generator().manual_seed(cc.seed)
+    g = torch.Generator().manual_seed(cc.seed if order_seed is None else order_seed)
     loo = model.spec["loo"]
     use_ids, use_distance = loo in ("id", "id_or_distance"), loo in ("id_or_distance", "distance")
     lam_b = float(model.spec.get("lambda_case_bias", 0.0)) if model.spec.get("bias_penalty_active") else 0.0
     lam_l = model.spec.get("locality_active", False)
     classification = base.task_type == "classification"
     best, best_opt, bad, history, ep = (math.inf, None, -1), None, 0, [], 0
+    if keep_initial:
+        initial = validation(model, X_val, y_val)
+        if on_validation is not None:
+            on_validation(0, initial, model, opt)
+        best = (initial["val_criterion"], copy.deepcopy(model.state_dict()), 0)
+        best_opt = copy.deepcopy(opt.state_dict())
     n = X.size(0)
     for ep in range(1, cc.epochs + 1):
         base.train()
@@ -529,13 +573,14 @@ def train(model: AuditFix, X: torch.Tensor, y: torch.Tensor, X_val: torch.Tensor
         pre_sum: dict = {}
         pre_max: dict = {}
         task_norms = reg_norms = None
-        for s in range(0, n, cc.batch_size):
-            b = perm[s:s + cc.batch_size]
+        batches = (perm.tensor_split(math.ceil(n / cc.batch_size)) if even_batches
+                   else perm.split(cc.batch_size))
+        for b in batches:
             r = model.retrieve(X[b], query_case_ids=b if use_ids else None, distance_exclusion=use_distance)
             task, sk = model.task_loss(r, y[b])
             skipped += sk
             with torch.no_grad():
-                self_mask = b[:, None] == base.case_ids[: base.case_count()][None, :]
+                self_mask = b.to(base.case_ids.device)[:, None] == base.case_ids[: base.case_count()][None, :]
                 if use_distance:
                     dist_excluded += int(((r["distances"] < LOO_DISTANCE) & ~self_mask).sum().item())
                 kept = self_mask if r["excluded"] is None else (self_mask & ~r["excluded"])
@@ -571,6 +616,8 @@ def train(model: AuditFix, X: torch.Tensor, y: torch.Tensor, X_val: torch.Tensor
             tot_task += float(task.item())
             nb += 1
         val = validation(model, X_val, y_val)
+        if on_validation is not None:
+            on_validation(ep, val, model, opt)
         criterion = val["val_criterion"]
         rec = {"epoch": ep, "train_loss": tot / max(nb, 1), "train_task_loss": tot_task / max(nb, 1),
                "val_loss": criterion, **val, "n_cases": base.case_count(),

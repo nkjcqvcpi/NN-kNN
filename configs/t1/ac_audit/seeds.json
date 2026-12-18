@@ -1,0 +1,1236 @@
+{
+  "classification__balance": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__balance/nnknn_aa_all_i/s9_aca_eval/89ecce4bd61c2fc4/s50",
+      "reference_rows": 375,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 10
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__balance/nnknn_aa_all_i/s9_aca_eval/fc02db66cd25d2ef/s51",
+      "reference_rows": 375,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 10
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__balance/nnknn_aa_all_i/s9_aca_eval/e758834da518fc42/s52",
+      "reference_rows": 375,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 10
+      }
+    }
+  },
+  "classification__breast_cancer": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__breast_cancer/nnknn_aa_all_i/s9_aca_eval/273263f6ba6da26c/s50",
+      "reference_rows": 341,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__breast_cancer/nnknn_aa_all_i/s9_aca_eval/273263f6ba6da26c/s51",
+      "reference_rows": 341,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__breast_cancer/nnknn_aa_all_i/s9_aca_eval/273263f6ba6da26c/s52",
+      "reference_rows": 341,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1
+      }
+    }
+  },
+  "classification__digits": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__digits/nnknn_aa_all_i/s9_aca_eval/7c6114d8b621fbad/s50",
+      "reference_rows": 1077,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__digits/nnknn_aa_all_i/s9_aca_eval/7c6114d8b621fbad/s51",
+      "reference_rows": 1077,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__digits/nnknn_aa_all_i/s9_aca_eval/b3ff08c70bf684a0/s52",
+      "reference_rows": 1077,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 1
+      }
+    }
+  },
+  "classification__iris": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__iris/nnknn_aa_all_i/s9_aca_eval/62fcdfbe792cfea3/s50",
+      "reference_rows": 90,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/ac_radius_20261217/classification__iris/nnknn_aa_all_i/radius/67f5c358c2aef239/s51",
+      "reference_rows": 90,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__iris/nnknn_aa_all_i/s9_aca_eval/e46676d6f9282835/s52",
+      "reference_rows": 90,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1
+      }
+    }
+  },
+  "classification__tabarena_363614": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363614/nnknn_aa_all_i/s9_aca_eval/e2fed2f554b0fb1b/s50",
+      "reference_rows": 449,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363614/nnknn_aa_all_i/s9_aca_eval/534de0cf2313e78a/s51",
+      "reference_rows": 448,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363614/nnknn_aa_all_i/s9_aca_eval/0a371a7194e13e46/s52",
+      "reference_rows": 449,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1
+      }
+    }
+  },
+  "classification__tabarena_363623": {
+    "50": {
+      "source": "t1/ac_radius_20261217/classification__tabarena_363623/nnknn_aa_all_i/radius/3f85b00eafcc86ab/s50",
+      "reference_rows": 2500,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363623/nnknn_aa_all_i/s9_aca_eval/8d31ef55026d1820/s51",
+      "reference_rows": 2499,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363623/nnknn_aa_all_i/s9_aca_eval/8d31ef55026d1820/s52",
+      "reference_rows": 2499,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1
+      }
+    }
+  },
+  "classification__tabarena_363626": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363626/nnknn_aa_all_i/s9_aca_eval/046b814fdcd67c92/s50",
+      "reference_rows": 500,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363626/nnknn_aa_all_i/s9_aca_eval/1ab0e289c5d062fd/s51",
+      "reference_rows": 499,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 2,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363626/nnknn_aa_all_i/s9_aca_eval/d067ddbb550e7373/s52",
+      "reference_rows": 500,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1
+      }
+    }
+  },
+  "classification__tabarena_363681": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363681/nnknn_aa_all_i/s9_aca_eval/bfda5c0c34815090/s50",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363681/nnknn_aa_all_i/s9_aca_eval/42c174db34e560ea/s51",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363681/nnknn_aa_all_i/s9_aca_eval/cc6cc42b208e23d9/s52",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 2,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 0.1
+      }
+    }
+  },
+  "classification__tabarena_363702": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363702/nnknn_aa_all_i/s9_aca_eval/72470d53e0aca753/s50",
+      "reference_rows": 1595,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363702/nnknn_aa_all_i/s9_aca_eval/72470d53e0aca753/s51",
+      "reference_rows": 1594,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363702/nnknn_aa_all_i/s9_aca_eval/72470d53e0aca753/s52",
+      "reference_rows": 1595,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    }
+  },
+  "classification__tabarena_363704": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363704/nnknn_aa_all_i/s9_aca_eval/7a894faa080a5b31/s50",
+      "reference_rows": 2212,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363704/nnknn_aa_all_i/s9_aca_eval/64e8efd68406409e/s51",
+      "reference_rows": 2211,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363704/nnknn_aa_all_i/s9_aca_eval/c741b8185f0ca33d/s52",
+      "reference_rows": 2211,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 1
+      }
+    }
+  },
+  "classification__tabarena_363711": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363711/nnknn_aa_all_i/s9_aca_eval/048467b770f64772/s50",
+      "reference_rows": 849,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    },
+    "51": {
+      "source": "t1/ac_radius_20261217/classification__tabarena_363711/nnknn_aa_all_i/radius/fbdb8d94f4eeb028/s51",
+      "reference_rows": 849,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/classification__tabarena_363711/nnknn_aa_all_i/s9_aca_eval/064e4bfa71cfdff8/s52",
+      "reference_rows": 849,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    }
+  },
+  "classification__wine": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__wine/nnknn_aa_all_i/s9_aca_eval/89ecce4bd61c2fc4/s50",
+      "reference_rows": 106,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 10
+      }
+    },
+    "51": {
+      "source": "t1/ac_radius_20261217/classification__wine/nnknn_aa_all_i/radius/fbdb8d94f4eeb028/s51",
+      "reference_rows": 106,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    },
+    "52": {
+      "source": "t1/ac_radius_20261217/classification__wine/nnknn_aa_all_i/radius/ada35d6351f115fa/s52",
+      "reference_rows": 106,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "radius_divisor": 8,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 10
+      }
+    }
+  },
+  "classification__zebra": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/classification__zebra/nnknn_aa_all_i/s9_aca_eval/7a894faa080a5b31/s50",
+      "reference_rows": 66,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/classification__zebra/nnknn_aa_all_i/s9_aca_eval/7a894faa080a5b31/s51",
+      "reference_rows": 66,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1
+      }
+    },
+    "52": {
+      "source": "t1/ac_radius_20261217/classification__zebra/nnknn_aa_all_i/radius/77d4c10c6700665f/s52",
+      "reference_rows": 66,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 1
+      }
+    }
+  },
+  "classification__zebra_special": {
+    "50": {
+      "source": "t1/ac_radius_20261217/classification__zebra_special/nnknn_aa_all_i/radius/fbdb8d94f4eeb028/s50",
+      "reference_rows": 132,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    },
+    "51": {
+      "source": "t1/ac_radius_20261217/classification__zebra_special/nnknn_aa_all_i/radius/fbdb8d94f4eeb028/s51",
+      "reference_rows": 132,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    },
+    "52": {
+      "source": "t1/ac_radius_20261217/classification__zebra_special/nnknn_aa_all_i/radius/fbdb8d94f4eeb028/s52",
+      "reference_rows": 132,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 10
+      }
+    }
+  },
+  "regression__abalone": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__abalone/nnknn_aa_all_i/s9_aca_eval/743230fe98dd5ac2/s50",
+      "reference_rows": 2505,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__abalone/nnknn_aa_all_i/s9_aca_eval/6ab59210342ee4e3/s51",
+      "reference_rows": 2505,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__abalone/nnknn_aa_all_i/s9_aca_eval/6ab59210342ee4e3/s52",
+      "reference_rows": 2505,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.01
+      }
+    }
+  },
+  "regression__airfoil": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__airfoil/nnknn_aa_all_i/s9_aca_eval/cfde95c32fcb9400/s50",
+      "reference_rows": 901,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__airfoil/nnknn_aa_all_i/s9_aca_eval/38bb576dca48adb0/s51",
+      "reference_rows": 901,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__airfoil/nnknn_aa_all_i/s9_aca_eval/cfde95c32fcb9400/s52",
+      "reference_rows": 901,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    }
+  },
+  "regression__body_fat": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__body_fat/nnknn_aa_all_i/s9_aca_eval/834d77f3e91ff794/s50",
+      "reference_rows": 150,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 10,
+        "lambda_expdist": 0.01
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__body_fat/nnknn_aa_all_i/s9_aca_eval/4e73554d0a5ce82b/s51",
+      "reference_rows": 150,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 10,
+        "lambda_expdist": 0.01
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__body_fat/nnknn_aa_all_i/s9_aca_eval/c6b3d659751a9db7/s52",
+      "reference_rows": 150,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 10,
+        "lambda_expdist": 0.01
+      }
+    }
+  },
+  "regression__car": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__car/nnknn_aa_all_i/s9_aca_eval/199ce5a30024f431/s50",
+      "reference_rows": 3977,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__car/nnknn_aa_all_i/s9_aca_eval/dc59357646dade64/s51",
+      "reference_rows": 3977,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__car/nnknn_aa_all_i/s9_aca_eval/7a09b7106118f2fa/s52",
+      "reference_rows": 3977,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.01
+      }
+    }
+  },
+  "regression__diabets": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__diabets/nnknn_aa_all_i/s9_aca_eval/38ddb197ba0d584f/s50",
+      "reference_rows": 264,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__diabets/nnknn_aa_all_i/s9_aca_eval/6d4ba0e44fcdf6b7/s51",
+      "reference_rows": 264,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__diabets/nnknn_aa_all_i/s9_aca_eval/280b42630674cf94/s52",
+      "reference_rows": 264,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.01
+      }
+    }
+  },
+  "regression__energy_efficiency": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__energy_efficiency/nnknn_aa_all_i/s9_aca_eval/1701b850eb249c38/s50",
+      "reference_rows": 460,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 10,
+        "lambda_expdist": 1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__energy_efficiency/nnknn_aa_all_i/s9_aca_eval/1701b850eb249c38/s51",
+      "reference_rows": 460,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 10,
+        "lambda_expdist": 1
+      }
+    },
+    "52": {
+      "source": "t1/ac_radius_20261217/regression__energy_efficiency/nnknn_aa_all_i/radius/7577c2f201c44ff2/s52",
+      "reference_rows": 460,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 10,
+        "lambda_expdist": 1
+      }
+    }
+  },
+  "regression__student_performance": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__student_performance/nnknn_aa_all_i/s9_aca_eval/2a342dcb1480d114/s50",
+      "reference_rows": 389,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__student_performance/nnknn_aa_all_i/s9_aca_eval/38bb576dca48adb0/s51",
+      "reference_rows": 389,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__student_performance/nnknn_aa_all_i/s9_aca_eval/a43c9272f3940c47/s52",
+      "reference_rows": 389,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    }
+  },
+  "regression__tabarena_363625": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363625/nnknn_aa_all_i/s9_aca_eval/83b898e348c9cda3/s50",
+      "reference_rows": 515,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363625/nnknn_aa_all_i/s9_aca_eval/6ab59210342ee4e3/s51",
+      "reference_rows": 514,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363625/nnknn_aa_all_i/s9_aca_eval/c7866dc3f4efa61f/s52",
+      "reference_rows": 515,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.01
+      }
+    }
+  },
+  "regression__tabarena_363631": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363631/nnknn_aa_all_i/s9_aca_eval/7a09b7106118f2fa/s50",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363631/nnknn_aa_all_i/s9_aca_eval/7a09b7106118f2fa/s51",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 2,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363631/nnknn_aa_all_i/s9_aca_eval/235ad16d2106f3c8/s52",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 1,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.01
+      }
+    }
+  },
+  "regression__tabarena_363675": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363675/nnknn_aa_all_i/s9_aca_eval/f240bf62761d0072/s50",
+      "reference_rows": 669,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363675/nnknn_aa_all_i/s9_aca_eval/12baadc7690cbb1b/s51",
+      "reference_rows": 669,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363675/nnknn_aa_all_i/s9_aca_eval/12baadc7690cbb1b/s52",
+      "reference_rows": 669,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": null,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.1
+      }
+    }
+  },
+  "regression__tabarena_363686": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363686/nnknn_aa_all_i/s9_aca_eval/dc59357646dade64/s50",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363686/nnknn_aa_all_i/s9_aca_eval/04affdc44b1b9035/s51",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.01
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363686/nnknn_aa_all_i/s9_aca_eval/199ce5a30024f431/s52",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.01
+      }
+    }
+  },
+  "regression__tabarena_363693": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363693/nnknn_aa_all_i/s9_aca_eval/1405d91a11b7f7af/s50",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": 0.0001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363693/nnknn_aa_all_i/s9_aca_eval/296a041348dd8eb3/s51",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363693/nnknn_aa_all_i/s9_aca_eval/296a041348dd8eb3/s52",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 1,
+        "lambda_expdist": 0.1
+      }
+    }
+  },
+  "regression__tabarena_363705": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363705/nnknn_aa_all_i/s9_aca_eval/c5cf474d415f20b5/s50",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363705/nnknn_aa_all_i/s9_aca_eval/09e73c7e2fa5c99f/s51",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__tabarena_363705/nnknn_aa_all_i/s9_aca_eval/09e73c7e2fa5c99f/s52",
+      "reference_rows": 3000,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 1,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    }
+  },
+  "regression__wine": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__wine/nnknn_aa_all_i/s9_aca_eval/b2265e0e88dc0a58/s50",
+      "reference_rows": 3897,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": null,
+        "lambda_case_bias": 10,
+        "lambda_expdist": 1
+      }
+    },
+    "51": {
+      "source": "t1/sota_gap_20261213_r760/regression__wine/nnknn_aa_all_i/s9_aca_eval/3e2d6fa188d0dc06/s51",
+      "reference_rows": 3897,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "tau": 0.25,
+        "lr_bias": 0.001,
+        "lr_weights": 0.001,
+        "lr_feature": null,
+        "lambda_case_bias": 10,
+        "lambda_expdist": 1
+      }
+    },
+    "52": {
+      "source": "t1/ac_radius_20261217/regression__wine/nnknn_aa_all_i/radius/7577c2f201c44ff2/s52",
+      "reference_rows": 3897,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 1,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 10,
+        "lambda_expdist": 1
+      }
+    }
+  },
+  "regression__yacht": {
+    "50": {
+      "source": "t1/sota_gap_20261213_r760/regression__yacht/nnknn_aa_all_i/s9_aca_eval/d95f6b5dbfc225d3/s50",
+      "reference_rows": 184,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 1,
+        "tau": 0.25,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "51": {
+      "source": "t1/ac_radius_20261217/regression__yacht/nnknn_aa_all_i/radius/decc5c573524f1eb/s51",
+      "reference_rows": 184,
+      "params": {
+        "representation": "raw",
+        "glocal_fw_set_num": 4,
+        "radius_divisor": 8,
+        "lr_bias": 0.05,
+        "lr_weights": 0.05,
+        "lr_feature": null,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    },
+    "52": {
+      "source": "t1/sota_gap_20261213_r760/regression__yacht/nnknn_aa_all_i/s9_aca_eval/cfde95c32fcb9400/s52",
+      "reference_rows": 184,
+      "params": {
+        "representation": "mlp",
+        "glocal_fw_set_num": 4,
+        "tau": 0.5,
+        "lr_bias": 0.01,
+        "lr_weights": 0.01,
+        "lr_feature": 0.001,
+        "lambda_case_bias": 0.1,
+        "lambda_expdist": 0.1
+      }
+    }
+  }
+}

@@ -340,7 +340,7 @@ class Retriever:
 
 
 @torch.no_grad()
-def extend_context(context: dict, model: acf.AllCaseFix, X, y, *, batch_size: int = 128) -> dict:
+def extend_context(context: dict, model: acf.AllCaseFix, X, y=None, *, batch_size: int = 128) -> dict:
     """The adapter context of ``context`` (built on the core) with the case base of ``model`` (the core with cases
     inserted or removed) and a ``test`` part of the rows X: ``case_z`` / ``case_targets`` of the model's active cases
     with the CORE's feature mean and std, the core's class prior and K. The forest is applied unchanged."""
@@ -369,8 +369,14 @@ def extend_context(context: dict, model: acf.AllCaseFix, X, y, *, batch_size: in
         raise ValueError("a query has no positive retrieval weight in its top K")
     part["weights"] = part["w_raw"] / top[:, None]
     part["mass"] = top / part["total"]
-    part["target"] = (y.cpu() if isinstance(y, torch.Tensor) else torch.as_tensor(y)).numpy()
+    if y is not None:
+        part["target"] = (y.cpu() if isinstance(y, torch.Tensor) else torch.as_tensor(y)).numpy()
     mean, std = context["feature_mean"], context["feature_std"]
+    if context.get("feature_space") == "common_input":
+        # OOF adapters share preprocessed input coordinates across independently
+        # trained encoders. Retrieve with the model but bypass its embedding here.
+        raw_case = base.cases[:n].cpu().numpy()
+        part["query_z"] = X.cpu().numpy()
     targets = labels_all.cpu().numpy().astype(np.float64)
     part["query_z"] = ((part["query_z"] - mean) / std).astype(np.float32)
     part["p0"] = (part["weights"][..., None] * targets[part["indices"]]).sum(1)

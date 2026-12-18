@@ -53,7 +53,6 @@ import json
 import math
 import os
 from pathlib import Path
-import resource
 import sys
 import time
 
@@ -1266,6 +1265,26 @@ def timing_key(study, arm, cid, device, epochs=TIMING_EPOCHS):
     return records.key(study, "s1timing", TIMING_TASK, arm, f"{cid}_{device}_e{int(epochs)}", f"s{TIMING_SEED}")
 
 
+def _peak_rss_gb() -> float | None:
+    """Keep the Linux timing convention. Windows reports its peak working set in bytes."""
+    try:
+        import resource
+    except ImportError:
+        if sys.platform != "win32":
+            return None
+        try:
+            import psutil
+        except ImportError:
+            return None
+        try:
+            memory = psutil.Process().memory_info()
+        except (psutil.Error, OSError):
+            return None
+        peak = getattr(memory, "peak_wset", None)
+        return peak / 1e9 if peak is not None else None
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
+
+
 def run_timing(study, arm, device="cpu", epochs=TIMING_EPOCHS, root=None, data=None):
     """Plan rule "timing before queueing": the arm's timing configurations on tabarena_363681 (seed 20, ``epochs``
     epochs, no early stop), seconds per epoch and peak memory (GPU: torch peak allocated; CPU: the process's peak
@@ -1306,7 +1325,7 @@ def run_timing(study, arm, device="cpu", epochs=TIMING_EPOCHS, root=None, data=N
                        seconds_per_epoch=float(np.mean(per)) if per is not None and len(per) else total / max(ep_run, 1),
                        first_epoch_seconds=float(per[0]) if per is not None and len(per) else None,
                        peak_gpu_gb=(torch.cuda.max_memory_allocated() / 1e9) if device.startswith("cuda") else None,
-                       peak_rss_gb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6,
+                       peak_rss_gb=_peak_rss_gb(),
                        params=records.jsonable(params))
             if family == "modernnca_q":
                 run.save_state("model", records.pack(model))
@@ -1333,8 +1352,9 @@ def cmd_timing(a) -> int:
     rows = run_timing(a.study, a.arm, a.device, a.epochs, a.root)
     for r in rows:
         gpu = f", peak GPU {r['peak_gpu_gb']:.2f} GB" if r.get("peak_gpu_gb") is not None else ""
+        rss = f"{r['peak_rss_gb']:.2f} GB" if r.get("peak_rss_gb") is not None else "unavailable"
         print(f"{r['arm']} {r['candidate_id']} on {r['device']}: {r['seconds_per_epoch']:.2f} s/epoch over "
-              f"{r['epochs_run']} epochs{gpu}, process peak RSS {r['peak_rss_gb']:.2f} GB", flush=True)
+              f"{r['epochs_run']} epochs{gpu}, process peak RSS {rss}", flush=True)
     return 0
 
 

@@ -51,6 +51,9 @@ checkpoints/regression_covid_physical_reg.h5
 /datasets/*
 !/datasets/*.py
 
-# Chinese versions of reports stay local.
+# Chinese reports belong in the unversioned hub at ../reports/zh/.
 *_ZH.md
 *_ZH_*.md
+/reports/*[-_][zZ][hH].md
+/reports/*[-_][zZ][hH][-_.]*
+/reports/[zZ][hH]/

@@ -159,6 +159,12 @@ def predict_pairs(model, context, part, *, family, batch_size=256):
 def metrics(prediction, target, task_type, p0=None):
     prediction, target = np.asarray(prediction), np.asarray(target)
     if task_type == "classification":
+        # A single-column target otherwise broadcasts a length-N prediction
+        # to an N-by-N array of comparisons, corrupting selection and counts.
+        if target.shape == (len(prediction), 1):
+            target = target[:, 0]
+        if target.shape != (len(prediction),):
+            raise ValueError("Expected one classification label per prediction")
         wrong = prediction.argmax(1) != target.astype(int)
         error = float(wrong.mean())
         loss = float(-np.log(np.clip(prediction[np.arange(len(target)), target.astype(int)], 1e-12, 1.)).mean())

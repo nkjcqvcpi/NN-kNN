@@ -123,7 +123,16 @@ def weighted_distance(q: torch.Tensor, c: torch.Tensor, W: torch.Tensor) -> torc
     return torch.sqrt(torch.relu(torch.sum(el, dim=-1)))
 
 
-def eval_rows(n_cases: int, dims: int) -> int:
+def fast_distance(q: torch.Tensor, c: torch.Tensor, W: torch.Tensor) -> torch.Tensor:
+    """Recompute every ambiguous pair by subtraction, even in large duplicate clusters."""
+    from model.t1.audit_radius import matrix_distance
+    return matrix_distance(q, c, W)
+
+
+def eval_rows(n_cases: int, dims: int, *, fast_distance: bool = False) -> int:
+    if fast_distance:
+        # Limit the number of query-case pairs, independent of feature width.
+        return max(1, min(1024, (1 << 22) // max(1, n_cases)))
     return max(1, min(EVAL_ROWS, ELEMENT_BUDGET // max(1, n_cases * dims)))
 
 
@@ -137,7 +146,7 @@ def case_labels(base, n: int) -> torch.Tensor:
 
 
 @torch.no_grad()
-def knn_mean_bias(base, weighting: str, k: int) -> float:
+def knn_mean_bias(base, weighting: str, k: int, *, fast: bool = False) -> float:
     """``core.kth_neighbor_learned_distance`` (mean k-th nearest non-self learned distance, identity excludes the
     self pair) with the family's own weights, row chunks within ``ELEMENT_BUDGET``; for ``leaky`` the same value
     as ``build_model``'s (the same row-wise operations)."""
@@ -145,12 +154,20 @@ def knn_mean_bias(base, weighting: str, k: int) -> float:
         raise ValueError("k must be positive")
     feats = active_case_features(base)
     n = feats.shape[0]
+    if n < 2:
+        return 0.0
     W = effective_weights(base, weighting, n)
-    step = eval_rows(n, feats.shape[1])
-    D = torch.cat([weighted_distance(part, feats, W) for part in feats.split(step)])
-    D.fill_diagonal_(float("inf"))
-    kk = min(k, D.shape[1] - 1)
-    r = torch.topk(D, kk, dim=1, largest=False).values[:, -1]
+    step = eval_rows(n, feats.shape[1], fast_distance=fast)
+    distance = fast_distance if fast else weighted_distance
+    kk = min(k, n - 1)
+    # Reduce each block to one radius per case before moving to the next.
+    r = feats.new_empty(n)
+    for start in range(0, n, step):
+        part = feats[start:start + step]
+        D = distance(part, feats, W)
+        D[:, start:start + len(part)].fill_diagonal_(float("inf"))
+        r[start:start + step] = torch.topk(D, kk, dim=1, largest=False).values[:, -1]
+        del D
     r = r[torch.isfinite(r)]
     return float(r.mean().item()) if r.numel() else 0.0
 
@@ -276,7 +293,7 @@ def build(X_train: torch.Tensor, y_train: torch.Tensor, cc: CoreConfig, classes,
     if cc.bias_init != "knn_mean":
         raise ValueError("allcase_fix uses the grid's knn_mean bias warm start")
     base = build_model(X_train, y_train, dataclasses.replace(cc, bias_init="manual"), classes)
-    init_bias = knn_mean_bias(base, spec["weighting"], cc.bias_init_k)
+    init_bias = knn_mean_bias(base, spec["weighting"], cc.bias_init_k, fast=spec.get("fast_distance", False))
     with torch.no_grad():
         base.biases.fill_(init_bias)
     base.case_default_bias = init_bias
@@ -292,7 +309,7 @@ def validation_loss(model: AllCaseFix, X: torch.Tensor, y: torch.Tensor) -> tupl
     was = base.training
     base.eval()
     n, dims = base.case_count(), base.feature_dim
-    step = min(512, eval_rows(n, dims))
+    step = eval_rows(n, dims, fast_distance=model.spec.get("fast_distance", False))
     if base.task_type == "classification" and model.spec["loss"] == "log_space":
         total, kept, skipped = 0.0, 0, 0
         for s in range(0, X.shape[0], step):
@@ -390,7 +407,7 @@ def predict_tensor(model: AllCaseFix, X: torch.Tensor) -> torch.Tensor:
     base = model.base
     was = base.training
     base.eval()
-    step = eval_rows(base.case_count(), base.feature_dim)
+    step = eval_rows(base.case_count(), base.feature_dim, fast_distance=model.spec.get("fast_distance", False))
     out = torch.cat([model(X[s:s + step]) for s in range(0, X.shape[0], step)])
     base.train(was)
     return out
@@ -411,7 +428,7 @@ def retrieval(model: AllCaseFix, X: torch.Tensor, *, query_case_ids=None, distan
     base = model.base
     was = base.training
     base.eval()
-    step = eval_rows(base.case_count(), base.feature_dim)
+    step = eval_rows(base.case_count(), base.feature_dim, fast_distance=model.spec.get("fast_distance", False))
     parts = []
     for s in range(0, X.shape[0], step):
         ids = None if query_case_ids is None else torch.as_tensor(query_case_ids).view(-1)[s:s + step]

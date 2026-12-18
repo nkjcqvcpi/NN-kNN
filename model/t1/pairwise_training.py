@@ -66,7 +66,7 @@ def fit_neural(context, pairs, config, *, seed, run):
     return model, dict(history=history, selected_epoch=best["epoch"], epochs_run=len(history))
 
 
-def fit_forest(context, pairs, config, *, seed, run):
+def fit_forest(context, pairs, config, *, seed, run, fit_jobs=1):
     from sklearn.ensemble import (
         ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor,
     )
@@ -97,8 +97,10 @@ def fit_forest(context, pairs, config, *, seed, run):
         history = resumed.state["history"]
         resumed.restore_rng()
     for count in range(model.n_estimators+config["tree_step"], config["n_estimators"]+1, config["tree_step"]):
-        model.set_params(n_estimators=count)
+        # Trees have independent, ordered seeds. Keep reductions and snapshots serial.
+        model.set_params(n_estimators=count, n_jobs=fit_jobs)
         model.fit(x, target, sample_weight=weight)
+        model.set_params(n_jobs=1)
         val_prediction = predict_pairs(model, context, context["val"], family="pair_trees")
         val = metrics(val_prediction, context["val"]["target"], kind)
         # A fixed bounded training probe supplies progress diagnostics.

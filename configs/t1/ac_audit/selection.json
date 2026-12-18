@@ -1,0 +1,611 @@
+[
+  {
+    "task": "classification__balance",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__balance/nnknn_aa_all_i/encoder/1cf15b565a9bd5e8/s50",
+    "result_digest": "a98ebc790a3b376b6992abcc80730f6d40e80fecc15c00b8528af5f5ad5f042d",
+    "arm": "encoder"
+  },
+  {
+    "task": "classification__balance",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__balance/nnknn_aa_all_i/joint/ad8032faf6a61fca/s51",
+    "result_digest": "f40ba65da5c2b38bbebba1bb0a2f94f48b5fd9e6dd3ff71c23edd63dd72e5f91",
+    "arm": "joint"
+  },
+  {
+    "task": "classification__balance",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__balance/nnknn_aa_all_i/nobias/4a4576f92a57d9b9/s52",
+    "result_digest": "4b1a3c5ccb421c691f9a1bef1307f8c0ccdea6dcf6d4e05b1f4314cb7eabdf83",
+    "arm": "nobias"
+  },
+  {
+    "task": "classification__breast_cancer",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__breast_cancer/nnknn_aa_all_i/nobias/c8973da92b1b3666/s50",
+    "result_digest": "a35807fc091209553f3845fe0b56e840e2d893285f4201ef31d417012392330d",
+    "arm": "nobias"
+  },
+  {
+    "task": "classification__breast_cancer",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__breast_cancer/nnknn_aa_all_i/encoder/712a9f1698c637ab/s51",
+    "result_digest": "130ac8f709ccf71e3020090a26d6d3d1f1cd385f3df1f5f86ffc4c85adda5002",
+    "arm": "encoder"
+  },
+  {
+    "task": "classification__breast_cancer",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__breast_cancer/nnknn_aa_all_i/nobias/c8973da92b1b3666/s52",
+    "result_digest": "f830feb7058cb15bb6f9ac4526faf6c12b00e6774fcce3d49e05fb24b7ae745e",
+    "arm": "nobias"
+  },
+  {
+    "task": "classification__digits",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__digits/nnknn_aa_all_i/soft/1c9dc2b6960780e5/s50",
+    "result_digest": "f4163edbaf92df7fde2f586649d0d7d92bd15fc04f5abbd3ce3d2979c8ba4d68",
+    "arm": "soft"
+  },
+  {
+    "task": "classification__digits",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__digits/nnknn_aa_all_i/joint/ee718c0f92666686/s51",
+    "result_digest": "3e4304413a7b6838f173928865be260f1f82fed13c25ce5c2fff20ec94cde660",
+    "arm": "joint"
+  },
+  {
+    "task": "classification__digits",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__digits/nnknn_aa_all_i/metric/c571a2004dbba223/s52",
+    "result_digest": "72eb92ffb9c659bfb3ed9b449231051cb7c2fdf2306ec14030e23ed73edb1b80",
+    "arm": "metric"
+  },
+  {
+    "task": "classification__iris",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__iris/nnknn_aa_all_i/metric/6a2cd883dc413e3d/s50",
+    "result_digest": "192521d7c058fe13c1e9b9a36bc44298fedc9d8b5ce50f2f61658e658a1de737",
+    "arm": "metric"
+  },
+  {
+    "task": "classification__iris",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__iris/nnknn_aa_all_i/nobias/6a6e67fc0cc502dc/s51",
+    "result_digest": "7c4a4dee4aeccdb810011b9f26f3b0a579dff80d176d3f4c3dec0ceda008b8e7",
+    "arm": "nobias"
+  },
+  {
+    "task": "classification__iris",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__iris/nnknn_aa_all_i/nobias/84f1094d7467b264/s52",
+    "result_digest": "190bcc9baae2d3219e35d06288708cc750738ea06714ac4503afdcf6b0b93af5",
+    "arm": "nobias"
+  },
+  {
+    "task": "classification__tabarena_363614",
+    "seed": 50,
+    "source": "t1/sota_gap_20261213_r760/classification__tabarena_363614/nnknn_aa_all_i/s9_aca_eval/e2fed2f554b0fb1b/s50",
+    "result_digest": "535b19d86679976091ef7542a7f01b434b85faf5d4ae5e1a1c755d65fb08f020",
+    "arm": "anchor"
+  },
+  {
+    "task": "classification__tabarena_363614",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__tabarena_363614/nnknn_aa_all_i/bias/f1c8d1ce431e2e11/s51",
+    "result_digest": "c1ad58afde8b3de5ee823cd5728547854e5373a85f83c901cef55bcf070dc375",
+    "arm": "bias"
+  },
+  {
+    "task": "classification__tabarena_363614",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__tabarena_363614/nnknn_aa_all_i/encoder/d0ffa766f7531aa6/s52",
+    "result_digest": "ec0551dc0a6cc369c3ca1b4d54a1b6df555e8172e206cf8504a4e23699452241",
+    "arm": "encoder"
+  },
+  {
+    "task": "classification__tabarena_363623",
+    "seed": 50,
+    "source": "t1/ac_radius_20261217/classification__tabarena_363623/nnknn_aa_all_i/radius/3f85b00eafcc86ab/s50",
+    "result_digest": "8176876150f9bf87df4f93b10311d66292950c7760dbb3e6c7371ccd0ba77058",
+    "arm": "anchor"
+  },
+  {
+    "task": "classification__tabarena_363623",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__tabarena_363623/nnknn_aa_all_i/soft/79db38554557a674/s51",
+    "result_digest": "14f7149afa6dcf87bff9fc0c4cc8d48cd5d68b7380b675e10cffe46a7749a7c6",
+    "arm": "soft"
+  },
+  {
+    "task": "classification__tabarena_363623",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__tabarena_363623/nnknn_aa_all_i/nobias/b36be62f848ba170/s52",
+    "result_digest": "278e026dc6f4e579de307bbfcba2dcd1417e9758c374a640666aa8df726c23f8",
+    "arm": "nobias"
+  },
+  {
+    "task": "classification__tabarena_363626",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__tabarena_363626/nnknn_aa_all_i/bias/6113e21b19f73d86/s50",
+    "result_digest": "5989a2350e83fe0fa36149ab566865e88972859ddb168633418e94a9457add38",
+    "arm": "bias"
+  },
+  {
+    "task": "classification__tabarena_363626",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__tabarena_363626/nnknn_aa_all_i/joint/b230e0dd2acc891f/s51",
+    "result_digest": "30e74abaedbbffe71b3063365fffef4ae9b283e88297e7755e29c813c90a4910",
+    "arm": "joint"
+  },
+  {
+    "task": "classification__tabarena_363626",
+    "seed": 52,
+    "source": "t1/sota_gap_20261213_r760/classification__tabarena_363626/nnknn_aa_all_i/s9_aca_eval/d067ddbb550e7373/s52",
+    "result_digest": "e962225f213be7c3b3b22a1b76059759da27bb78f4696038f2651bdb7472d93f",
+    "arm": "anchor"
+  },
+  {
+    "task": "classification__tabarena_363681",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__tabarena_363681/nnknn_aa_all_i/anchor/4f508223b3eee261/s50",
+    "result_digest": "e4c060e91d742f1186c7741902d8c9f6fe74b86eb5a62a5c5bf0ac07fa8892cd",
+    "arm": "anchor"
+  },
+  {
+    "task": "classification__tabarena_363681",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__tabarena_363681/nnknn_aa_all_i/nobias/7a2feabe74cbce8c/s51",
+    "result_digest": "25760e86cc8b16adc2245d9f62fc70225420412175c096e752680516786e9307",
+    "arm": "nobias"
+  },
+  {
+    "task": "classification__tabarena_363681",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__tabarena_363681/nnknn_aa_all_i/encoder/319abdd2041d0eeb/s52",
+    "result_digest": "157cf32de450a17eae826faf72262c542ed119242a96d9a7b548dd84e63b0e8e",
+    "arm": "encoder"
+  },
+  {
+    "task": "classification__tabarena_363702",
+    "seed": 50,
+    "source": "t1/sota_gap_20261213_r760/classification__tabarena_363702/nnknn_aa_all_i/s9_aca_eval/72470d53e0aca753/s50",
+    "result_digest": "3cebaed1a4372eeb04a25d41242565a2bc1b66459c764f9a3d0a1410ddc8e5cd",
+    "arm": "anchor"
+  },
+  {
+    "task": "classification__tabarena_363702",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__tabarena_363702/nnknn_aa_all_i/joint/c0a7ace2d1abd49f/s51",
+    "result_digest": "87bf801f09c81a7e0e2979d677b387ade37eca51c25eab42faea4635da0386e9",
+    "arm": "joint"
+  },
+  {
+    "task": "classification__tabarena_363702",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__tabarena_363702/nnknn_aa_all_i/metric/cab69bba90496faf/s52",
+    "result_digest": "a2c9e07ec26ab38459237b9a1c1d30355b6d06ad265132527df36b9c8e1ddd70",
+    "arm": "metric"
+  },
+  {
+    "task": "classification__tabarena_363704",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__tabarena_363704/nnknn_aa_all_i/soft/ec5f8ac755372068/s50",
+    "result_digest": "9f0a43863ce60e57a5972d683118023bce3fa97652ce28ca53455688abe5f6a7",
+    "arm": "soft"
+  },
+  {
+    "task": "classification__tabarena_363704",
+    "seed": 51,
+    "source": "t1/sota_gap_20261213_r760/classification__tabarena_363704/nnknn_aa_all_i/s9_aca_eval/64e8efd68406409e/s51",
+    "result_digest": "90405ae38ba1fcac7c1fa1adce5d3e41c6ac5852aff3495b95a8aa384f210585",
+    "arm": "anchor"
+  },
+  {
+    "task": "classification__tabarena_363704",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__tabarena_363704/nnknn_aa_all_i/encoder/531b34eb4b9976c5/s52",
+    "result_digest": "016a90d6f471ea1d38616b291f395c2eb3ec1fd2e2a9c16bf0f81475208c6644",
+    "arm": "encoder"
+  },
+  {
+    "task": "classification__tabarena_363711",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__tabarena_363711/nnknn_aa_all_i/nobias/7a2feabe74cbce8c/s50",
+    "result_digest": "d8cb75722badf3b52543d404e4fe7cce263faed573c524c6927e50efa9ed7567",
+    "arm": "nobias"
+  },
+  {
+    "task": "classification__tabarena_363711",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__tabarena_363711/nnknn_aa_all_i/bias/a59f3b8bd1d69da2/s51",
+    "result_digest": "78e3402a812573459d1004488b06ccade94a499046a6dad6c19940321650a8ac",
+    "arm": "bias"
+  },
+  {
+    "task": "classification__tabarena_363711",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__tabarena_363711/nnknn_aa_all_i/soft/686aea12ec9ca9c4/s52",
+    "result_digest": "251fb2a65fabc6f51b2050105b9d16716027cbe26ffe24e6ace4c9dd1645d174",
+    "arm": "soft"
+  },
+  {
+    "task": "classification__wine",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__wine/nnknn_aa_all_i/encoder/1cf15b565a9bd5e8/s50",
+    "result_digest": "513c546a48701bb3372a73f459c2ab8caffad1b628f6198c5afb8b11d07b7466",
+    "arm": "encoder"
+  },
+  {
+    "task": "classification__wine",
+    "seed": 51,
+    "source": "t1/ac_radius_20261217/classification__wine/nnknn_aa_all_i/radius/fbdb8d94f4eeb028/s51",
+    "result_digest": "cd51957ff3100cdc21ee4a1426d6f82d6fc48e5725470fe818103d38eb0302fb",
+    "arm": "anchor"
+  },
+  {
+    "task": "classification__wine",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__wine/nnknn_aa_all_i/encoder/f3f3a3c74c363187/s52",
+    "result_digest": "c380d3f6138224bc99d5b155188b2af68b8c98d86a49fea3c78428e1b440714b",
+    "arm": "encoder"
+  },
+  {
+    "task": "classification__zebra",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/classification__zebra/nnknn_aa_all_i/soft/ec5f8ac755372068/s50",
+    "result_digest": "651ecb804e54de37b0d68e4aceb8cca08e45583877dd7d0745403d0c6720b6d4",
+    "arm": "soft"
+  },
+  {
+    "task": "classification__zebra",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__zebra/nnknn_aa_all_i/joint/783b69d25fd24025/s51",
+    "result_digest": "d96f27c88e6a23a694770e0b8efa589bf3a9046b97a36b5e6f32a73108d28ffe",
+    "arm": "joint"
+  },
+  {
+    "task": "classification__zebra",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__zebra/nnknn_aa_all_i/metric/1da3e88ec290fe23/s52",
+    "result_digest": "81632f6069b0b44e7dc797db3081ae617e8feec1bc6d5bcf2d07fcaebbba0b48",
+    "arm": "metric"
+  },
+  {
+    "task": "classification__zebra_special",
+    "seed": 50,
+    "source": "t1/ac_radius_20261217/classification__zebra_special/nnknn_aa_all_i/radius/fbdb8d94f4eeb028/s50",
+    "result_digest": "87c79b02fe8947a19e508a128d03871be8bde337a6538ada5ae07efeb1248449",
+    "arm": "anchor"
+  },
+  {
+    "task": "classification__zebra_special",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/classification__zebra_special/nnknn_aa_all_i/metric/f52ee2085840ac8a/s51",
+    "result_digest": "79887044653bf62a48e6efe102557bbea1df380def7ae27f9c1dbc811338b277",
+    "arm": "metric"
+  },
+  {
+    "task": "classification__zebra_special",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/classification__zebra_special/nnknn_aa_all_i/metric/f52ee2085840ac8a/s52",
+    "result_digest": "6fb85a68c1dd9eec30184e230fa9ee68b888d6ac20782391fc2637e2db099cba",
+    "arm": "metric"
+  },
+  {
+    "task": "regression__abalone",
+    "seed": 50,
+    "source": "t1/sota_gap_20261213_r760/regression__abalone/nnknn_aa_all_i/s9_aca_eval/743230fe98dd5ac2/s50",
+    "result_digest": "9d6139b06f91c1b0ee9c1c82045746698bb785d0d9992da1391efabf69df244c",
+    "arm": "anchor"
+  },
+  {
+    "task": "regression__abalone",
+    "seed": 51,
+    "source": "t1/sota_gap_20261213_r760/regression__abalone/nnknn_aa_all_i/s9_aca_eval/6ab59210342ee4e3/s51",
+    "result_digest": "2f005b80914528e6499e2b73bf1024a469eb7953110ca5a7004aebfe5de198ac",
+    "arm": "anchor"
+  },
+  {
+    "task": "regression__abalone",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__abalone/nnknn_aa_all_i/none/1116d98c0f1c7052/s52",
+    "result_digest": "5636a9105c4d48992ec0c65243e005fc3e89a2056985dca000023c55d539e8f5",
+    "arm": "none"
+  },
+  {
+    "task": "regression__airfoil",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__airfoil/nnknn_aa_all_i/nolocal/a27b2698d9fb3939/s50",
+    "result_digest": "2c6f1d456d59d31c9a658e61447fa8df74de4919e45ce26e59e855da38ed4d1d",
+    "arm": "nolocal"
+  },
+  {
+    "task": "regression__airfoil",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__airfoil/nnknn_aa_all_i/soft/f7d63f26a3c2012e/s51",
+    "result_digest": "a606f6e2091da5e9aff55d2779d7bcfa357b8ba4b2c24fc35ea60386c1afa252",
+    "arm": "soft"
+  },
+  {
+    "task": "regression__airfoil",
+    "seed": 52,
+    "source": "t1/sota_gap_20261213_r760/regression__airfoil/nnknn_aa_all_i/s9_aca_eval/cfde95c32fcb9400/s52",
+    "result_digest": "a8bfb792681f7c9fcecfc5c24b9cc9052aaecfd906401160f5d97ced22702a14",
+    "arm": "anchor"
+  },
+  {
+    "task": "regression__body_fat",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__body_fat/nnknn_aa_all_i/soft/877bae51ab95c7ee/s50",
+    "result_digest": "7e5efd7c29ff4455baae74b5a2eab5a1cafa15065e714f1d87fd92f7a2debe94",
+    "arm": "soft"
+  },
+  {
+    "task": "regression__body_fat",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__body_fat/nnknn_aa_all_i/soft/d79fcef436b1b909/s51",
+    "result_digest": "44a10446e7028d3f72c2be46d448d58e157e0b76df3c7346600684881e041e99",
+    "arm": "soft"
+  },
+  {
+    "task": "regression__body_fat",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__body_fat/nnknn_aa_all_i/bias/657e9483e27665f4/s52",
+    "result_digest": "fe9d8016c67a02e753b36610265680e49fe10081793c8aeb7ef5b05d01d13ae8",
+    "arm": "bias"
+  },
+  {
+    "task": "regression__car",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__car/nnknn_aa_all_i/encoder/bada5fb1a002afe6/s50",
+    "result_digest": "12e1b1d2f0a149c3938ce4ff47e389da24dc3852e98c2dc9ae341498426cf4c7",
+    "arm": "encoder"
+  },
+  {
+    "task": "regression__car",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__car/nnknn_aa_all_i/soft/e06a42ae10a496d2/s51",
+    "result_digest": "489f61edd574ecefdf201a4757f191d0d29defe5d27eecbbcf64a89575cabd52",
+    "arm": "soft"
+  },
+  {
+    "task": "regression__car",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__car/nnknn_aa_all_i/nolocal/28a8b4bfa2a80ae9/s52",
+    "result_digest": "028d52af7b00d513b1e1fa0bbac82d9c671b2a031555d7084c5d2688e7e1cc77",
+    "arm": "nolocal"
+  },
+  {
+    "task": "regression__diabets",
+    "seed": 50,
+    "source": "t1/sota_gap_20261213_r760/regression__diabets/nnknn_aa_all_i/s9_aca_eval/38ddb197ba0d584f/s50",
+    "result_digest": "f4af37dd0e070992cc4c32a005c7ce49211c5c5f4e8a766c0f79b34352ea6a13",
+    "arm": "anchor"
+  },
+  {
+    "task": "regression__diabets",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__diabets/nnknn_aa_all_i/bias/1c82c0309af41383/s51",
+    "result_digest": "e7a92b4bd58fab637f643f0a11248f36e27a4a669aac343fe74f30f1c82e2bd3",
+    "arm": "bias"
+  },
+  {
+    "task": "regression__diabets",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__diabets/nnknn_aa_all_i/nolocal/db9df5edc4210451/s52",
+    "result_digest": "d3fb32ec3bb11fc2ee861cb2e46a3c23814358d288b888437c3a5c8e581b8f5b",
+    "arm": "nolocal"
+  },
+  {
+    "task": "regression__energy_efficiency",
+    "seed": 50,
+    "source": "t1/sota_gap_20261213_r760/regression__energy_efficiency/nnknn_aa_all_i/s9_aca_eval/1701b850eb249c38/s50",
+    "result_digest": "95d285e2deec6a9069934db9a7135b3dc707c0a10a6996747e591014253a223a",
+    "arm": "anchor"
+  },
+  {
+    "task": "regression__energy_efficiency",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__energy_efficiency/nnknn_aa_all_i/joint/2a926a94887eb25a/s51",
+    "result_digest": "daf2a2d6e0747d535e63967b8f03a276c35083ccd62db7d8356e2140eb5f9218",
+    "arm": "joint"
+  },
+  {
+    "task": "regression__energy_efficiency",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__energy_efficiency/nnknn_aa_all_i/metric/6905b7bb5c5d906b/s52",
+    "result_digest": "6133db193d4945c910ae5c5c34e153faa0e5ac3956717a452f803395e654afd1",
+    "arm": "metric"
+  },
+  {
+    "task": "regression__student_performance",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__student_performance/nnknn_aa_all_i/metric/9edf762dbd2750b8/s50",
+    "result_digest": "b303817d8ebca88cf670ee9d264179f6d01c9857b203bd403f3611d4c1671a0d",
+    "arm": "metric"
+  },
+  {
+    "task": "regression__student_performance",
+    "seed": 51,
+    "source": "t1/sota_gap_20261213_r760/regression__student_performance/nnknn_aa_all_i/s9_aca_eval/38bb576dca48adb0/s51",
+    "result_digest": "ff187b8d1dd5e673dbc4b9b63a339d7e2c9d9b17c9218335d7ed6564cc40dd8d",
+    "arm": "anchor"
+  },
+  {
+    "task": "regression__student_performance",
+    "seed": 52,
+    "source": "t1/sota_gap_20261213_r760/regression__student_performance/nnknn_aa_all_i/s9_aca_eval/a43c9272f3940c47/s52",
+    "result_digest": "498afd7c55a459d2e74a2cb1d433afb24c5b64875030fa2a79beacaa6c0d43f5",
+    "arm": "anchor"
+  },
+  {
+    "task": "regression__tabarena_363625",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__tabarena_363625/nnknn_aa_all_i/metric/ab8f3f69394f28cd/s50",
+    "result_digest": "f611741d9ae4e16c78c4c3b3ca99eb5bcbfcc90e7768d6c3e2ecd23717a7fda2",
+    "arm": "metric"
+  },
+  {
+    "task": "regression__tabarena_363625",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__tabarena_363625/nnknn_aa_all_i/soft/f199e566160d7e54/s51",
+    "result_digest": "d5583a66b3dc1c23f06de59920e79073ece862d49556394d787555ce8027777e",
+    "arm": "soft"
+  },
+  {
+    "task": "regression__tabarena_363625",
+    "seed": 52,
+    "source": "t1/sota_gap_20261213_r760/regression__tabarena_363625/nnknn_aa_all_i/s9_aca_eval/c7866dc3f4efa61f/s52",
+    "result_digest": "05534da8e5ea220ea034cbd78ca6293734e7bd6b09d2acd0c29d050a746997f2",
+    "arm": "anchor"
+  },
+  {
+    "task": "regression__tabarena_363631",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__tabarena_363631/nnknn_aa_all_i/none/0a98bab946d0c630/s50",
+    "result_digest": "e5f24e3a21fcafce2e9e03b449d618653bfabce19ca1cfc7d919237ff09a16d0",
+    "arm": "none"
+  },
+  {
+    "task": "regression__tabarena_363631",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__tabarena_363631/nnknn_aa_all_i/joint/d3f1081ed0afe2f9/s51",
+    "result_digest": "2170668acc42a0eee891a10b5fa9526ebd1e25c481e0611c9507a95b720c5a60",
+    "arm": "joint"
+  },
+  {
+    "task": "regression__tabarena_363631",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__tabarena_363631/nnknn_aa_all_i/joint/4b414aeaf225720e/s52",
+    "result_digest": "773d74f0e2daffb8410b991923ead8058c8e09be4939d68197d4737696222baa",
+    "arm": "joint"
+  },
+  {
+    "task": "regression__tabarena_363675",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__tabarena_363675/nnknn_aa_all_i/nolocal/c4859baf84cedbf7/s50",
+    "result_digest": "0e6ab6eb022ab79e81e68440e19416841c44aaf6b523714031c9b864a442116c",
+    "arm": "nolocal"
+  },
+  {
+    "task": "regression__tabarena_363675",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__tabarena_363675/nnknn_aa_all_i/nobias/7eb2b7b38186d63d/s51",
+    "result_digest": "f3e9a25813fdbdc1adba358fd09061f5fbdf0cbc619154e736d21dd953def379",
+    "arm": "nobias"
+  },
+  {
+    "task": "regression__tabarena_363675",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__tabarena_363675/nnknn_aa_all_i/nolocal/6a99a42f3aee04d6/s52",
+    "result_digest": "47e62df8218bc86279cfad6a0a88072b7e835a9fb58cb50abf1ec6d4d0caf66b",
+    "arm": "nolocal"
+  },
+  {
+    "task": "regression__tabarena_363686",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__tabarena_363686/nnknn_aa_all_i/anchor/73d18b1503518ddc/s50",
+    "result_digest": "082fc13341a279c9722f110819d8778e89455c49427dcc9dd67c87ae7363937e",
+    "arm": "anchor"
+  },
+  {
+    "task": "regression__tabarena_363686",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__tabarena_363686/nnknn_aa_all_i/bias/ec688bfd3ee8d568/s51",
+    "result_digest": "87f4eb727b41c41c1278ff784d85f7102c74c01514acf5afe40bf63bc0061866",
+    "arm": "bias"
+  },
+  {
+    "task": "regression__tabarena_363686",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__tabarena_363686/nnknn_aa_all_i/soft/7c82204ef98126c3/s52",
+    "result_digest": "931112b4cd8d30e1b712ed89e808c193e609dfdc18a5590e7ca39fb349e77892",
+    "arm": "soft"
+  },
+  {
+    "task": "regression__tabarena_363693",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__tabarena_363693/nnknn_aa_all_i/joint/b0f62d043c9f85ac/s50",
+    "result_digest": "e8827d84111e8f0f2640539bea208d35db9415a40b7a29123be6d07f954fb98c",
+    "arm": "joint"
+  },
+  {
+    "task": "regression__tabarena_363693",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__tabarena_363693/nnknn_aa_all_i/encoder/3687be7b6c061656/s51",
+    "result_digest": "005ce768779f8ee6113e87f891f78f8444b3ad3dc22b20e3dd676e4c6acd27ed",
+    "arm": "encoder"
+  },
+  {
+    "task": "regression__tabarena_363693",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__tabarena_363693/nnknn_aa_all_i/encoder/3687be7b6c061656/s52",
+    "result_digest": "c7e174427828f2b87339cba28f7f0c3073199cd5b0fc8a9b4f88fa8c7f5599ac",
+    "arm": "encoder"
+  },
+  {
+    "task": "regression__tabarena_363705",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__tabarena_363705/nnknn_aa_all_i/joint/c34012bce4731c0b/s50",
+    "result_digest": "cee363dda86f6392e39cd004efca9eed9305fdfa8eac8583da8f38a6b4afde48",
+    "arm": "joint"
+  },
+  {
+    "task": "regression__tabarena_363705",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__tabarena_363705/nnknn_aa_all_i/nolocal/db9df5edc4210451/s51",
+    "result_digest": "ca696a579834ef4e3a4a43e8024656248b369ed721b8df7c5cb1c83b8aebf3d3",
+    "arm": "nolocal"
+  },
+  {
+    "task": "regression__tabarena_363705",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__tabarena_363705/nnknn_aa_all_i/soft/d02d2fa4110225b7/s52",
+    "result_digest": "29b6e39029eeed8580acfb5d0881ceac75829e216188fb5812381197b55cccb5",
+    "arm": "soft"
+  },
+  {
+    "task": "regression__wine",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__wine/nnknn_aa_all_i/metric/e33984e7bb612690/s50",
+    "result_digest": "786ec47447390a9982614460df79567c2f2975322eeddb9e6e318c01c8ad6b69",
+    "arm": "metric"
+  },
+  {
+    "task": "regression__wine",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__wine/nnknn_aa_all_i/none/71b4b6be4aa4b07c/s51",
+    "result_digest": "d6728c8117365a18bd283d3c4f5dabeed13cd50e9a5e4a56625986eaadcd6d66",
+    "arm": "none"
+  },
+  {
+    "task": "regression__wine",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__wine/nnknn_aa_all_i/nolocal/f45aefe8a3c142aa/s52",
+    "result_digest": "55b2b1f2f50c6affea025c26d52cb5bf302a88ac7914ea76276023abdf86947d",
+    "arm": "nolocal"
+  },
+  {
+    "task": "regression__yacht",
+    "seed": 50,
+    "source": "t1/ac_final_20261217/regression__yacht/nnknn_aa_all_i/encoder/ad3f0d38cb7ed2f7/s50",
+    "result_digest": "34da1ff9cadc4a592aef28e4ebe6234507f9b916c74d83e9c19a79a45c9433e0",
+    "arm": "encoder"
+  },
+  {
+    "task": "regression__yacht",
+    "seed": 51,
+    "source": "t1/ac_final_20261217/regression__yacht/nnknn_aa_all_i/metric/eb4ff163d91d2841/s51",
+    "result_digest": "bd67487b813ae4c2837a8d8e3567f6ade834fe368594366469e008bfdc820c24",
+    "arm": "metric"
+  },
+  {
+    "task": "regression__yacht",
+    "seed": 52,
+    "source": "t1/ac_final_20261217/regression__yacht/nnknn_aa_all_i/nobias/e2b5df0a26e69095/s52",
+    "result_digest": "f7d47402fbbc0878ced5d658fefd99627c5c67ec031e8535c61e0adaa11dfb9a",
+    "arm": "nobias"
+  }
+]
